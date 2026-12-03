@@ -12,3 +12,5 @@ android/**/build/
 android/local.properties
 
 **/build/
+
+**/.kotlin/
