@@ -1,0 +1,1 @@
+{"subject":"example-family-member","resource":"calendar","action":"read","active":true,"grants":[{"subject":"example-family-member","resource":"calendar","action":"read","effect":"allow"}]}

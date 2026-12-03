@@ -1,0 +1,2 @@
+# Security
+Pre-release; do not use for real identities or as an authentication gateway. Do not report secrets or personal information in public issues. Use GitHub private vulnerability reporting if available. Report a minimal synthetic reproduction. No production default credentials or keys. Policy evaluation uses exact identifiers, explicit deny precedence, inactive subject rejection, and default denial. It is not an authentication mechanism.
