@@ -13,3 +13,5 @@ Independent, open-source, self-hosted identity and access management for persona
 - `docker compose up --build` (local status-only service; no production deployment)
 
 See [architecture](docs/architecture.md), [security](SECURITY.md), [research](docs/research.md), [acceptance](docs/acceptance.md), and [third-party notices](THIRD_PARTY.md).
+
+Staged PostgreSQL and PKCE storage work: see [storage contract](docs/storage.md). No production provider endpoints.
