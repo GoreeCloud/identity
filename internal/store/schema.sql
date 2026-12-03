@@ -1,0 +1,36 @@
+CREATE TABLE IF NOT EXISTS identity_schema (
+ version integer PRIMARY KEY CHECK (version = 1)
+);
+CREATE TABLE IF NOT EXISTS accounts (
+ id uuid PRIMARY KEY,
+ login text NOT NULL UNIQUE CHECK (login ~ '^[a-z0-9][a-z0-9._-]{2,63}$'),
+ active boolean NOT NULL DEFAULT true,
+ scheme text NOT NULL CHECK(scheme = 'argon2id-v1'),
+ salt bytea NOT NULL CHECK(octet_length(salt)=16),
+ digest bytea NOT NULL CHECK(octet_length(digest)=32),
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS grants (
+ subject uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+ resource text NOT NULL CHECK (resource ~ '^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$'),
+ action text NOT NULL CHECK (action ~ '^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$'),
+ effect text NOT NULL CHECK (effect IN ('allow','deny')),
+ PRIMARY KEY(subject,resource,action,effect)
+);
+CREATE TABLE IF NOT EXISTS oauth_clients (
+ id text PRIMARY KEY CHECK(id ~ '^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$'),
+ redirect_uri text NOT NULL,
+ active boolean NOT NULL DEFAULT true
+);
+CREATE TABLE IF NOT EXISTS authorization_codes (
+ digest bytea PRIMARY KEY CHECK(octet_length(digest)=32),
+ subject uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+ client_id text NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+ redirect_uri text NOT NULL,
+ challenge text NOT NULL CHECK (challenge ~ '^[A-Za-z0-9_-]{43}$'),
+ expires_at timestamptz NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ CHECK(expires_at > created_at)
+);
+CREATE INDEX IF NOT EXISTS authorization_codes_expiry ON authorization_codes(expires_at);
+INSERT INTO identity_schema(version) VALUES (1) ON CONFLICT DO NOTHING;
