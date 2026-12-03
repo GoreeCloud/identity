@@ -1,0 +1,14 @@
+*.apk
+*.aab
+*.jks
+*.keystore
+.env
+.env.*
+!*.env.example
+web/node_modules/
+web/dist/
+android/.gradle/
+android/**/build/
+android/local.properties
+
+**/build/

@@ -1,0 +1,2 @@
+# Third-party and shared components
+Original project code is licensed Apache-2.0. Shared GoreeCloud UI source is pinned at 25b873c121c72d0352136d245e5cb66863ba0be1 and its original license is retained in vendor/gc-ui/LICENSE. Only selected source is imported; preserve attribution and review source updates. Web dependencies are separately locked. Android uses Gradle-resolved AndroidX/Compose libraries; dependency verification and full license/SBOM admission are remaining gates. Protocol SDKs in the research document are candidates, not included dependencies.
