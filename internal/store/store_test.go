@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/GoreeCloud/identity/internal/policy"
 	"github.com/GoreeCloud/identity/internal/protocol"
+	"github.com/jackc/pgx/v5"
 	"os"
 	"strings"
 	"sync"
@@ -18,7 +19,8 @@ func TestPostgresIntegration(t *testing.T) {
 		t.Skip("isolated PostgreSQL fixture not configured")
 	}
 	// This test is deliberately restricted to a disposable database name.
-	if !strings.Contains(dsn, "/identity_test?") {
+	cfg, parseErr := pgx.ParseConfig(dsn)
+	if parseErr != nil || cfg.Database != "identity_test" || cfg.User != "identity_fixture" {
 		t.Fatal("expected disposable identity_test database")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -28,6 +30,14 @@ func TestPostgresIntegration(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer s.Close()
+	var database, user string
+	if e = s.db.QueryRowContext(ctx, "SELECT current_database(),current_user").Scan(&database, &user); e != nil || database != "identity_test" || user != "identity_fixture" {
+		t.Fatal("not an isolated fixture identity")
+	}
+	var count int
+	if e = s.db.QueryRowContext(ctx, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'").Scan(&count); e != nil || count != 0 {
+		t.Fatal("fixture must start with an empty database")
+	}
 	if e = s.Migrate(ctx); e != nil {
 		t.Fatal(e)
 	}
@@ -64,6 +74,18 @@ func TestPostgresIntegration(t *testing.T) {
 	if got, e := s.Evaluate(ctx, id, "calendar", "read"); e != nil || got.Allowed {
 		t.Fatal("deny precedence")
 	}
+	// Reopen the store and verify persisted state, not an in-memory substitute.
+	reopened, e := Open(ctx, dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer reopened.Close()
+	if got, e := reopened.Authenticate(ctx, "fixture.alice", []byte("only-synthetic-password")); e != nil || got != id {
+		t.Fatal("persistent account")
+	}
+	if got, e := reopened.Evaluate(ctx, id, "calendar", "read"); e != nil || got.Allowed {
+		t.Fatal("persistent deny")
+	}
 	redirect := "https://fixture.example/callback"
 	if e = s.RegisterClient(ctx, "fixture-client", redirect); e != nil {
 		t.Fatal(e)
@@ -75,6 +97,16 @@ func TestPostgresIntegration(t *testing.T) {
 	}
 	if _, e = s.IssueCode(ctx, id, "fixture-client", redirect+"/", challenge); e == nil {
 		t.Fatal("bad redirect")
+	}
+	expired, e := s.IssueCode(ctx, id, "fixture-client", redirect, challenge)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.db.ExecContext(ctx, "UPDATE authorization_codes SET created_at=now()-interval '2 minutes',expires_at=now()-interval '1 minute'"); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.RedeemCode(ctx, expired, "fixture-client", redirect, verifier); e == nil {
+		t.Fatal("expired code redeemed")
 	}
 	code, e := s.IssueCode(ctx, id, "fixture-client", redirect, challenge)
 	if e != nil {
