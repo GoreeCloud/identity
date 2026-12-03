@@ -1,0 +1,2 @@
+# Client readiness preview
+Web and Android have Overview, Applications and Security sections. Web verifies only the preview status contract; rejects a production-ready flag, unexpected product/version, invalid JSON, oversized response and redirects. The request is same-origin and credential-free. Android is a native offline navigation preview with no network or sensitive permissions. No fabricated account, session, device, consent or token. Actual login and administrator actions require the qualified provider, storage and session model first.
