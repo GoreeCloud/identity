@@ -8,3 +8,5 @@ MIPS: GC UI provides shared components/tokens; Identity issues and verifies iden
 Planned Android features: account overview, application launcher, session revocation, approval requests with explicit transaction binding, platform passkeys, recovery guidance. No password or token stored in this initial preview. Use external browser authorization code + PKCE, verified HTTPS App Links, Android Keystore and revocable tokens. Web uses server-side session/BFF, not browser localStorage tokens.
 
 Deployment: private staged test instance only after functional provider and security gates. No change to existing Authentik authority, DNS, proxy or applications before explicit acceptance.
+
+Initial security primitives: strict exact redirect registration checks (HTTPS; explicit IP loopback HTTP only), and versioned Argon2id password records. No credential persistence, account creation, authentication endpoint or token issuance is wired. OWASP: https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html .

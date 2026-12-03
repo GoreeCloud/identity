@@ -2,7 +2,7 @@
 
 Independent, open-source, self-hosted identity and access management for personal and family infrastructure. Greenfield development, not a fork or rebrand of Authentik or Keycloak.
 
-**0.1.0-dev — non-production foundation.** The policy evaluator, configuration checks and capability status service are implemented; no login, credential storage, token issuance, SAML, federation, or production authentication yet. Never place this service in front of protected resources.
+**0.1.0-dev — non-production foundation.** The policy evaluator, redirect validation, isolated Argon2id password-record primitive and capability status service are implemented; no login, credential storage, token issuance, SAML, federation, or production authentication yet. Never place this service in front of protected resources.
 
 ## Develop
 - `go test ./...` and `go vet ./...`

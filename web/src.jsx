@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import '../vendor/gc-ui/src/tokens.css';
-import '../vendor/gc-ui/src/components.css';
+import '../third_party/gc-ui/src/tokens.css';
+import '../third_party/gc-ui/src/components.css';
 import './style.css';
 const labels={policy_evaluator:'Policy evaluation',oidc:'OpenID Connect',saml:'SAML',ldap:'LDAP',passkeys:'Passkeys',accounts:'Accounts',sessions:'Sessions',mips:'MIPS integration'};
 function App(){
