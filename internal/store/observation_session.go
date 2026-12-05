@@ -97,6 +97,10 @@ type observationTarget struct{ Host, Kind, Resource, Request string }
 // Recheck before disclosure; the database snapshot alone cannot fence a
 // later concurrent policy change or establish tenant or transport trust.
 func (s *Store) checkContainersSession(ctx context.Context, cfg policy.ContainersTargetPolicy, v verifiedObservationContext, t observationTarget) (policy.Decision, error) {
+	return s.checkObservationSession(ctx, cfg, v, t, false)
+}
+
+func (s *Store) checkObservationSession(ctx context.Context, cfg policy.ContainersTargetPolicy, v verifiedObservationContext, t observationTarget, catalog bool) (policy.Decision, error) {
 	fail := func() (policy.Decision, error) {
 		return policy.Decision{Allowed: false, Reason: "observation_denied"}, ErrDenied
 	}
@@ -107,7 +111,16 @@ func (s *Store) checkContainersSession(ctx context.Context, cfg policy.Container
 		v.NotBefore.IsZero() || v.NotBefore.After(now) || !v.Expires.After(now) || !v.Expires.After(v.NotBefore) {
 		return fail()
 	}
-	resource, e := policy.ContainersResource(t.Host, t.Kind, t.Resource)
+	resourceKey, action, evaluate := policy.ContainersResource, policy.ContainersReadAction, policy.EvaluateContainersRead
+	if catalog {
+		if cfg.Audience != policy.CatalogAudience || cfg.Client != policy.CatalogClient {
+			return fail()
+		}
+		resourceKey, action, evaluate = policy.CatalogResource, policy.CatalogReadAction, policy.EvaluateCatalogRead
+	} else if cfg.Audience == policy.CatalogAudience || cfg.Client == policy.CatalogClient {
+		return fail()
+	}
+	resource, e := resourceKey(t.Host, t.Kind, t.Resource)
 	if e != nil {
 		return fail()
 	}
@@ -119,7 +132,7 @@ func (s *Store) checkContainersSession(ctx context.Context, cfg policy.Container
  EXISTS(SELECT 1 FROM grants g WHERE g.subject=os.subject AND g.resource=$6 AND g.action=$7 AND g.effect='deny')
  FROM observation_sessions os JOIN accounts a ON a.id=os.subject JOIN oauth_clients c ON c.id=os.client_id
  WHERE os.id=$1 AND os.subject=$2 AND os.client_id=$3 AND os.issuer=$4 AND os.audience=$5
- AND os.not_before<=statement_timestamp() AND os.expires_at>statement_timestamp()`, v.Session, v.Subject, cfg.Client, cfg.Issuer, cfg.Audience, resource, policy.ContainersReadAction).Scan(&r.Session, &r.Subject, &r.Client, &r.Issuer, &r.Audience, &r.NotBefore, &r.Expires, &r.Active, &r.Revoked, &allow, &deny)
+ AND os.not_before<=statement_timestamp() AND os.expires_at>statement_timestamp()`, v.Session, v.Subject, cfg.Client, cfg.Issuer, cfg.Audience, resource, action).Scan(&r.Session, &r.Subject, &r.Client, &r.Issuer, &r.Audience, &r.NotBefore, &r.Expires, &r.Active, &r.Revoked, &allow, &deny)
 	if e != nil || ctx.Err() != nil || !v.Expires.After(time.Now()) {
 		return fail()
 	}
@@ -131,12 +144,12 @@ func (s *Store) checkContainersSession(ctx context.Context, cfg policy.Container
 	}
 	r.Host, r.Kind, r.Resource, r.Request = t.Host, t.Kind, t.Resource, t.Request
 	if allow {
-		r.Grants = append(r.Grants, policy.Grant{Subject: r.Subject, Resource: resource, Action: policy.ContainersReadAction, Effect: "allow"})
+		r.Grants = append(r.Grants, policy.Grant{Subject: r.Subject, Resource: resource, Action: action, Effect: "allow"})
 	}
 	if deny {
-		r.Grants = append(r.Grants, policy.Grant{Subject: r.Subject, Resource: resource, Action: policy.ContainersReadAction, Effect: "deny"})
+		r.Grants = append(r.Grants, policy.Grant{Subject: r.Subject, Resource: resource, Action: action, Effect: "deny"})
 	}
-	d, e := policy.EvaluateContainersRead(cfg, r)
+	d, e := evaluate(cfg, r)
 	if e != nil || !d.Allowed || ctx.Err() != nil {
 		return fail()
 	}
