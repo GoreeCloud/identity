@@ -48,5 +48,6 @@ CREATE TABLE IF NOT EXISTS observation_sessions (
 CREATE INDEX IF NOT EXISTS observation_sessions_subject ON observation_sessions(subject);
 CREATE INDEX IF NOT EXISTS observation_sessions_expiry ON observation_sessions(expires_at);
 CREATE INDEX IF NOT EXISTS observation_sessions_client ON observation_sessions(client_id);
+CREATE INDEX IF NOT EXISTS observation_sessions_retention ON observation_sessions(client_id,issuer,audience,expires_at,id);
 CREATE INDEX IF NOT EXISTS authorization_codes_client ON authorization_codes(client_id);
 INSERT INTO identity_schema(version) VALUES (1) ON CONFLICT DO NOTHING;

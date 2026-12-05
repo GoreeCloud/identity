@@ -72,3 +72,27 @@ test. Local offline compilation and 14 policy/configuration test and
 subtest passes were repeated. Local PostgreSQL fixture remains absent;
 new-head real database and hosted acceptance remain pending. No changes
 to production accounts, tokens, Authentik, or deployed services.
+
+## Bounded expiry maintenance
+
+The exact prior 91c425c head passed six hosted checks, including explicit
+PASS markers for PostgreSQL persistent observation sessions and concurrent
+disable-versus-issuance-and-redemption (47501483798, job 145616285480).
+The new private maintenance method removes only expired observation
+session metadata for one exact configured client/issuer/audience tuple,
+using database time and at most 64 rows per invocation. It preserves
+unexpired revoked rows, skips locked rows, rechecks scope and expiry at
+deletion, and returns only an aggregate deletion count after commit.
+There is no scheduled worker, public endpoint, caller-selected cutoff,
+production data deletion or authorization-code cleanup. The two-second
+context is cooperative; ambiguous commit outcomes require reconciliation.
+This is a proposed development retention boundary, not an approved
+production retention schedule, audit erasure rule or backup policy.
+
+Local offline build and 15 policy/store test and subtest passes; database
+fixture unavailable locally. Hosted mandatory PostgreSQL regression now
+covers bounded batches, locked rows, foreign client/issuer/audience,
+unexpired revocation preservation, repeat empty cleanup, and refusal of
+a missing session reference. New-head hosted qualification is required.
+The existing OIDC dependency provides PKCE; provider endpoints and
+verified access-token/session binding still require separate review.
