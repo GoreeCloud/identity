@@ -13,8 +13,8 @@ import (
 
 // Private development consumer of a durable, one-use approval record.
 // This package does NOT create approvals from caller assertions or expose
-// an approval/issuance API. Only the isolated test fixture currently writes
-// approval rows. A real authenticated and consented flow must be qualified
+// an approval/issuance API. Approval creation requires the separate private consent boundary or
+// isolated synthetic test fixtures. A real authenticated and consented flow must be qualified
 // before any non-fixture code can call this operation.
 func (s *Store) issueObservationCode(ctx context.Context, cfg policy.ContainersTargetPolicy, approval, subject, redirect, challenge string) (string, error) {
 	if s == nil || s.db == nil || ctx == nil || ctx.Err() != nil || !validObservationConfig(cfg) ||

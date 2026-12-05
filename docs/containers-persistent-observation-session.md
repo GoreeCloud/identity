@@ -200,3 +200,36 @@ consent. The dependent CLI Library draft #8 requires its own distinct
 purpose-bound approval integration before merging with this revision;
 do not reuse Containers approval for catalog access or silently
 promote dependent changes.
+
+## Independent consent evidence and approval retention
+
+Prior d4e1c1a passed all six hosted checks, including explicit PostgreSQL
+observation-purpose-approval (47510083723 job 145643120102).
+New private approval creation requires separate server-owned authentication
+and consent adapters, exact flow/subject/client/issuer/audience/purpose/
+redirect/challenge binding, affirmative fresh evidence and the earlier
+absolute evidence expiry. Active account and client rows are checked in
+the insert transaction. One flow ID creates at most one approval while
+its record is retained. No live adapter is implemented; synthetic tests
+exercise the boundary. A caller assertion is not verified consent.
+GoreeShield #49 is synthetic and cannot be substituted for a real
+authenticated consent provider. The eventual provider must prevent
+renewed/replayed flow evidence after cleanup, establish tenant isolation,
+and enforce withdrawal/disclosure fencing. A cooperative context is not
+a hard deadline. Ambiguous commit results require reconciliation.
+
+Private expiry maintenance removes only expired purpose-bound codes and
+expired unreferenced approvals for the exact configured client, issuer
+and audience. A shared 64-row maximum budget covers both types, using
+database time and SKIP LOCKED. Preserve approval references to all
+remaining sessions (including revoked sessions) and generic codes.
+Existing session cleanup must remove expired sessions first where needed.
+No automatic worker, production retention approval, audit or backup
+erasure, public endpoint or production migration. Local offline compile
+and 21 test/subtest passes; the isolated PostgreSQL fixture is absent
+locally. Mandatory hosted tests cover dual-evidence refusals, concurrency,
+absolute expiry, replay, consent-bound redemption/withdrawal, bounded
+retention, locked rows, linked sessions and foreign/generic isolation.
+Latest hosted database qualification remains required.
+Dependent CLI Library #8 remains on its own reviewed draft; no
+Containers-purpose reuse for catalog access.
