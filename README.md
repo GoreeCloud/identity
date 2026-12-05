@@ -13,3 +13,7 @@ Independent, open-source, self-hosted identity and access management for persona
 - `docker compose up --build` (local status-only service; no production deployment)
 
 See [architecture](docs/architecture.md), [security](SECURITY.md), [research](docs/research.md), [acceptance](docs/acceptance.md), and [third-party notices](THIRD_PARTY.md).
+
+## License
+
+GoreeCloud-owned source is covered by the [Apache License 2.0](LICENSE). Existing third-party terms and notices remain applicable; see [third-party notices](THIRD_PARTY.md).
