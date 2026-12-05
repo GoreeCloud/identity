@@ -56,6 +56,10 @@ func EvaluateContainersRead(cfg ContainersTargetPolicy, r ContainersRead) (Decis
 }
 
 func evaluateContainersReadAt(cfg ContainersTargetPolicy, r ContainersRead, now time.Time) (Decision, error) {
+	return evaluateObservationReadAt(cfg, r, now, ContainersResource, ContainersReadAction)
+}
+
+func evaluateObservationReadAt(cfg ContainersTargetPolicy, r ContainersRead, now time.Time, resourceKey func(string, string, string) (string, error), action string) (Decision, error) {
 	fail := func() (Decision, error) { return Decision{false, "observation_denied"}, errContainersDenied }
 	if cfg.Issuer == "" || cfg.Audience == "" || cfg.Client == "" ||
 		len(cfg.Issuer) > 512 || len(cfg.Audience) > 128 || len(cfg.Client) > 128 ||
@@ -66,11 +70,11 @@ func evaluateContainersReadAt(cfg ContainersTargetPolicy, r ContainersRead, now 
 		!r.Expires.After(r.NotBefore) {
 		return fail()
 	}
-	target, e := ContainersResource(r.Host, r.Kind, r.Resource)
+	target, e := resourceKey(r.Host, r.Kind, r.Resource)
 	if e != nil {
 		return fail()
 	}
-	d, e := Evaluate(Request{Subject: r.Subject, Resource: target, Action: ContainersReadAction, Active: true, Grants: r.Grants})
+	d, e := Evaluate(Request{Subject: r.Subject, Resource: target, Action: action, Active: true, Grants: r.Grants})
 	if e != nil || !d.Allowed {
 		return fail()
 	}
