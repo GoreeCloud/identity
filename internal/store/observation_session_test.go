@@ -121,14 +121,30 @@ func testObservationSession(t *testing.T, ctx context.Context, s, reopened *Stor
 	}
 	v = verified(redeem())
 	allowed(s, v, target)
-	if _, e = s.db.ExecContext(ctx, "UPDATE oauth_clients SET active=false WHERE id=$1", cfg.Client); e != nil {
-		t.Fatal(e)
+	outstanding := issue()
+	if e = s.disableClient(ctx, cfg.Client); e != nil {
+		t.Fatal("client disable failed")
 	}
 	denied(reopened, v, target)
+	if _, e = s.IssueCode(ctx, subject, cfg.Client, redirect, challenge); e == nil {
+		t.Fatal("disabled client issued code")
+	}
+	if e = s.disableClient(ctx, cfg.Client); e == nil {
+		t.Fatal("duplicate disable accepted")
+	}
 	if _, e = s.db.ExecContext(ctx, "UPDATE oauth_clients SET active=true WHERE id=$1", cfg.Client); e != nil {
 		t.Fatal(e)
 	}
-	// Reenable only in this disposable database to test independent expiry/grants.
+	// Only this disposable fixture reactivates the client; no enable API.
+	denied(reopened, v, target)
+	if _, e = s.redeemObservationSession(ctx, cfg, outstanding, redirect, verifier); e == nil {
+		t.Fatal("old code revived")
+	}
+	if _, e = s.RedeemCode(ctx, outstanding, cfg.Client, redirect, verifier); e == nil {
+		t.Fatal("old code revived via legacy path")
+	}
+	v = verified(redeem())
+	allowed(reopened, v, target)
 	if _, e = s.db.ExecContext(ctx, "UPDATE observation_sessions SET not_before=statement_timestamp()-interval '5 minutes',expires_at=statement_timestamp()-interval '1 second' WHERE id=$1", v.Session); e != nil {
 		t.Fatal(e)
 	}
@@ -149,6 +165,43 @@ func testObservationSession(t *testing.T, ctx context.Context, s, reopened *Stor
 		t.Fatal(e)
 	}
 	allowed(reopened, v, target)
+	t.Run("disable-versus-issuance-and-redemption", func(t *testing.T) {
+		// Dedicated synthetic client, isolated from the parent fixture.
+		c := cfg
+		c.Client = "fixture-race-client"
+		if e := s.RegisterClient(ctx, c.Client, redirect); e != nil {
+			t.Fatal(e)
+		}
+		code, e := s.IssueCode(ctx, subject, c.Client, redirect, challenge)
+		if e != nil {
+			t.Fatal(e)
+		}
+		start := make(chan struct{})
+		var race sync.WaitGroup
+		race.Add(3)
+		errs := make(chan error, 1)
+		go func() { defer race.Done(); <-start; _, _ = s.IssueCode(ctx, subject, c.Client, redirect, challenge) }()
+		go func() {
+			defer race.Done()
+			<-start
+			_, _ = s.redeemObservationSession(ctx, c, code, redirect, verifier)
+		}()
+		go func() { defer race.Done(); <-start; errs <- s.disableClient(ctx, c.Client) }()
+		close(start)
+		race.Wait()
+		if e := <-errs; e != nil {
+			t.Fatal("concurrent disable failed")
+		}
+		var codes, active int
+		if e := s.db.QueryRowContext(ctx, "SELECT count(*) FROM authorization_codes WHERE client_id=$1", c.Client).Scan(&codes); e != nil || codes != 0 {
+			t.Fatal("code survived disable")
+		}
+		if e := s.db.QueryRowContext(ctx, "SELECT count(*) FROM observation_sessions WHERE client_id=$1 AND revoked_at IS NULL", c.Client).Scan(&active); e != nil || active != 0 {
+			t.Fatal("session survived disable")
+		}
+		// A different client retains its independent session.
+		allowed(reopened, v, target)
+	})
 	// Existing parent test disables the account after this helper; preserve
 	// a row for that test and verify the actual persisted revocation there.
 }

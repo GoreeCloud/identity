@@ -46,3 +46,29 @@ persisted grant checks across store connections, wrong target or
 session claims, revocation, client disable, expiry, deny precedence
 and account-disable revocation. Hosted PostgreSQL acceptance remains
 required. No new dependencies and no production changes.
+
+## Client lifecycle hardening
+
+The prior d7cf157 head passed all six hosted checks across runs
+47500738638 and 47500758220, including the configured disposable
+PostgreSQL race suite. The new private disableClient operation updates
+the client and permanently revokes its observation sessions and deletes
+its outstanding authorization codes in one transaction. IssueCode and
+legacy RedeemCode now acquire the same active account/client row share
+locks used by the observation-session redemption path. This serializes
+the supported disable operation with code issuance and redemption;
+the losing transaction must refuse or its issued metadata is invalidated
+by disable. Indexes bound the client-specific lookups. No public
+administrative route or reactivation API is added. A future trusted
+administrator must be independently authorized; direct out-of-band SQL
+updates are not a supported lifecycle operation.
+
+The existing disposable PostgreSQL suite now verifies refusal after
+fixture-only reactivation, refusal of old codes through both redemption
+paths, newly issued session behavior, concurrent disable/issuance/
+redemption and unrelated client isolation. CI requires its database
+fixture and verbose output, rather than accepting a skipped database
+test. Local offline compilation and 14 policy/configuration test and
+subtest passes were repeated. Local PostgreSQL fixture remains absent;
+new-head real database and hosted acceptance remain pending. No changes
+to production accounts, tokens, Authentik, or deployed services.

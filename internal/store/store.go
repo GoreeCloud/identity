@@ -190,8 +190,15 @@ func (s *Store) IssueCode(ctx context.Context, subject, clientID, redirect, chal
 	code := base64.RawURLEncoding.EncodeToString(raw[:])
 	clear(raw[:])
 	sum := sha256.Sum256([]byte(code))
-	res, e := s.db.ExecContext(ctx, `INSERT INTO authorization_codes(digest,subject,client_id,redirect_uri,challenge,expires_at)
- SELECT $1,a.id,c.id,c.redirect_uri,$5,now()+interval '2 minutes' FROM accounts a CROSS JOIN oauth_clients c WHERE a.id=$2 AND a.active AND c.id=$3 AND c.active AND c.redirect_uri=$4`, sum[:], subject, clientID, redirect, challenge)
+	// Lock both active parents until this statement commits. A concurrent
+	// disable either rejects issuance or deletes the newly issued code.
+	res, e := s.db.ExecContext(ctx, `WITH eligible AS MATERIALIZED (
+ SELECT a.id AS subject,c.id AS client_id,c.redirect_uri FROM accounts a CROSS JOIN oauth_clients c
+ WHERE a.id=$2 AND a.active AND c.id=$3 AND c.active AND c.redirect_uri=$4
+ FOR SHARE OF a,c
+ )
+ INSERT INTO authorization_codes(digest,subject,client_id,redirect_uri,challenge,expires_at)
+ SELECT $1,subject,client_id,redirect_uri,$5,statement_timestamp()+interval '2 minutes' FROM eligible`, sum[:], subject, clientID, redirect, challenge)
 	if e != nil {
 		return "", ErrDenied
 	}
@@ -214,9 +221,17 @@ func (s *Store) RedeemCode(ctx context.Context, code, clientID, redirect, verifi
 	}
 	sum := sha256.Sum256([]byte(code))
 	var subject string
-	e = s.db.QueryRowContext(ctx, `DELETE FROM authorization_codes ac USING accounts a,oauth_clients c
- WHERE ac.digest=$1 AND ac.client_id=$2 AND ac.redirect_uri=$3 AND ac.challenge=$4 AND ac.expires_at>now()
- AND a.id=ac.subject AND a.active AND c.id=ac.client_id AND c.active AND c.redirect_uri=ac.redirect_uri RETURNING ac.subject`, sum[:], clientID, redirect, challenge).Scan(&subject)
+	e = s.db.QueryRowContext(ctx, `WITH eligible AS MATERIALIZED (
+ SELECT a.id AS subject,c.id AS client_id FROM authorization_codes ac
+ JOIN accounts a ON a.id=ac.subject JOIN oauth_clients c ON c.id=ac.client_id
+ WHERE ac.digest=$1 AND ac.client_id=$2 AND ac.redirect_uri=$3 AND ac.challenge=$4
+ AND ac.expires_at>statement_timestamp() AND a.active AND c.active AND c.redirect_uri=ac.redirect_uri
+ FOR SHARE OF a,c
+ )
+ DELETE FROM authorization_codes ac USING eligible
+ WHERE ac.digest=$1 AND ac.client_id=$2 AND ac.redirect_uri=$3 AND ac.challenge=$4
+ AND ac.expires_at>statement_timestamp() AND ac.subject=eligible.subject AND ac.client_id=eligible.client_id
+ RETURNING ac.subject`, sum[:], clientID, redirect, challenge).Scan(&subject)
 	if e != nil {
 		return "", ErrDenied
 	}

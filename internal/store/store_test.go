@@ -16,6 +16,9 @@ import (
 func TestPostgresIntegration(t *testing.T) {
 	dsn := os.Getenv("IDENTITY_TEST_DATABASE_URL")
 	if dsn == "" {
+		if os.Getenv("IDENTITY_REQUIRE_DATABASE_TEST") == "1" {
+			t.Fatal("required isolated PostgreSQL fixture missing")
+		}
 		t.Skip("isolated PostgreSQL fixture not configured")
 	}
 	// This test is deliberately restricted to a disposable database name.
