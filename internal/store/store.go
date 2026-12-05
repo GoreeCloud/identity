@@ -107,6 +107,9 @@ func (s *Store) DisableAccount(ctx context.Context, id string) error {
 	if e != nil || n != 1 {
 		return ErrDenied
 	}
+	if _, e = tx.ExecContext(ctx, "UPDATE observation_approvals SET withdrawn_at=statement_timestamp() WHERE subject=$1 AND withdrawn_at IS NULL", id); e != nil {
+		return e
+	}
 	if _, e = tx.ExecContext(ctx, "DELETE FROM authorization_codes WHERE subject=$1", id); e != nil {
 		return e
 	}
@@ -226,6 +229,7 @@ func (s *Store) RedeemCode(ctx context.Context, code, clientID, redirect, verifi
  JOIN accounts a ON a.id=ac.subject JOIN oauth_clients c ON c.id=ac.client_id
  WHERE ac.digest=$1 AND ac.client_id=$2 AND ac.redirect_uri=$3 AND ac.challenge=$4
  AND ac.expires_at>statement_timestamp() AND a.active AND c.active AND c.redirect_uri=ac.redirect_uri
+ AND NOT EXISTS(SELECT 1 FROM observation_code_approvals oc WHERE oc.digest=ac.digest)
  FOR SHARE OF a,c
  )
  DELETE FROM authorization_codes ac USING eligible

@@ -50,4 +50,29 @@ CREATE INDEX IF NOT EXISTS observation_sessions_expiry ON observation_sessions(e
 CREATE INDEX IF NOT EXISTS observation_sessions_client ON observation_sessions(client_id);
 CREATE INDEX IF NOT EXISTS observation_sessions_retention ON observation_sessions(client_id,issuer,audience,expires_at,id);
 CREATE INDEX IF NOT EXISTS authorization_codes_client ON authorization_codes(client_id);
+CREATE TABLE IF NOT EXISTS observation_approvals (
+ id uuid PRIMARY KEY,
+ subject uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+ client_id text NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+ issuer text NOT NULL CHECK(length(issuer) BETWEEN 1 AND 512),
+ audience text NOT NULL CHECK(length(audience) BETWEEN 1 AND 128),
+ purpose text NOT NULL CHECK(purpose='containers.read'),
+ redirect_uri text NOT NULL,
+ challenge text NOT NULL CHECK(challenge ~ '^[A-Za-z0-9_-]{43}$'),
+ approved_at timestamptz NOT NULL,
+ expires_at timestamptz NOT NULL,
+ used_at timestamptz,
+ withdrawn_at timestamptz,
+ CHECK(expires_at > approved_at AND expires_at <= approved_at + interval '2 minutes')
+);
+CREATE TABLE IF NOT EXISTS observation_code_approvals (
+ digest bytea PRIMARY KEY REFERENCES authorization_codes(digest) ON DELETE CASCADE,
+ approval_id uuid NOT NULL UNIQUE REFERENCES observation_approvals(id)
+);
+CREATE TABLE IF NOT EXISTS observation_session_approvals (
+ session_id uuid PRIMARY KEY REFERENCES observation_sessions(id) ON DELETE CASCADE,
+ approval_id uuid NOT NULL UNIQUE REFERENCES observation_approvals(id)
+);
+CREATE INDEX IF NOT EXISTS observation_approvals_subject ON observation_approvals(subject);
+CREATE INDEX IF NOT EXISTS observation_approvals_client ON observation_approvals(client_id);
 INSERT INTO identity_schema(version) VALUES (1) ON CONFLICT DO NOTHING;

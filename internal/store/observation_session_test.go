@@ -22,11 +22,7 @@ func testObservationSession(t *testing.T, ctx context.Context, s, reopened *Stor
 	}
 	issue := func() string {
 		t.Helper()
-		code, e := s.IssueCode(ctx, subject, cfg.Client, redirect, challenge)
-		if e != nil {
-			t.Fatal("fixture issuance failed")
-		}
-		return code
+		return fixtureObservationCode(t, ctx, s, cfg, subject, redirect, challenge)
 	}
 	redeem := func() observationSession {
 		t.Helper()
@@ -89,7 +85,13 @@ func testObservationSession(t *testing.T, ctx context.Context, s, reopened *Stor
 	if _, e := s.RedeemCode(ctx, code, cfg.Client, redirect, verifier); e == nil {
 		t.Fatal("consumed code redeemed via old path")
 	}
-	legacy := issue()
+	legacy, e := s.IssueCode(ctx, subject, cfg.Client, redirect, challenge)
+	if e != nil {
+		t.Fatal("generic code issuance failed")
+	}
+	if _, e = s.redeemObservationSession(ctx, cfg, legacy, redirect, verifier); e == nil {
+		t.Fatal("generic code accepted by observation path")
+	}
 	if _, e := s.RedeemCode(ctx, legacy, cfg.Client, redirect, verifier); e != nil {
 		t.Fatal("legacy redemption failed")
 	}
@@ -172,15 +174,17 @@ func testObservationSession(t *testing.T, ctx context.Context, s, reopened *Stor
 		if e := s.RegisterClient(ctx, c.Client, redirect); e != nil {
 			t.Fatal(e)
 		}
-		code, e := s.IssueCode(ctx, subject, c.Client, redirect, challenge)
-		if e != nil {
-			t.Fatal(e)
-		}
+		code := fixtureObservationCode(t, ctx, s, c, subject, redirect, challenge)
+		approval := fixtureObservationApproval(t, ctx, s, c, subject, redirect, challenge)
 		start := make(chan struct{})
 		var race sync.WaitGroup
 		race.Add(3)
 		errs := make(chan error, 1)
-		go func() { defer race.Done(); <-start; _, _ = s.IssueCode(ctx, subject, c.Client, redirect, challenge) }()
+		go func() {
+			defer race.Done()
+			<-start
+			_, _ = s.issueObservationCode(ctx, c, approval, subject, redirect, challenge)
+		}()
 		go func() {
 			defer race.Done()
 			<-start

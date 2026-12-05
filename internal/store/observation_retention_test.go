@@ -23,10 +23,7 @@ func testObservationRetention(t *testing.T, ctx context.Context, s, reopened *St
 	}
 	makeSession := func(c policy.ContainersTargetPolicy) observationSession {
 		t.Helper()
-		code, e := s.IssueCode(ctx, subject, c.Client, redirect, challenge)
-		if e != nil {
-			t.Fatal("fixture code")
-		}
+		code := fixtureObservationCode(t, ctx, s, c, subject, redirect, challenge)
 		r, e := s.redeemObservationSession(ctx, c, code, redirect, verifier)
 		if e != nil {
 			t.Fatal("fixture session")

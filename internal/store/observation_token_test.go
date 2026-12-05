@@ -111,10 +111,7 @@ func testObservationTokenStore(t *testing.T, ctx context.Context, s *Store, subj
 	if e := s.RegisterClient(ctx, cfg.Client, redirect); e != nil {
 		t.Fatal(e)
 	}
-	code, e := s.IssueCode(ctx, subject, cfg.Client, redirect, challenge)
-	if e != nil {
-		t.Fatal(e)
-	}
+	code := fixtureObservationCode(t, ctx, s, cfg, subject, redirect, challenge)
 	row, e := s.redeemObservationSession(ctx, cfg, code, redirect, verifier)
 	if e != nil {
 		t.Fatal(e)

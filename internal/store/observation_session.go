@@ -57,22 +57,33 @@ func (s *Store) redeemObservationSession(ctx context.Context, cfg policy.Contain
 	}
 	defer tx.Rollback()
 	var out observationSession
+	var approval string
 	e = tx.QueryRowContext(ctx, `WITH eligible AS MATERIALIZED (
- SELECT a.id AS subject,c.id AS client_id FROM authorization_codes ac
+ SELECT a.id AS subject,c.id AS client_id,p.id AS approval_id FROM authorization_codes ac
  JOIN accounts a ON a.id=ac.subject JOIN oauth_clients c ON c.id=ac.client_id
+ JOIN observation_code_approvals oc ON oc.digest=ac.digest
+ JOIN observation_approvals p ON p.id=oc.approval_id
  WHERE ac.digest=$1 AND ac.client_id=$2 AND ac.redirect_uri=$3 AND ac.challenge=$4
  AND ac.expires_at>statement_timestamp() AND a.active AND c.active AND c.redirect_uri=ac.redirect_uri
- FOR SHARE OF a,c
+ AND p.subject=a.id AND p.client_id=c.id AND p.issuer=$6 AND p.audience=$7
+ AND p.purpose='containers.read' AND p.redirect_uri=$3 AND p.challenge=$4
+ AND p.used_at IS NOT NULL AND p.withdrawn_at IS NULL AND p.expires_at>statement_timestamp()
+ FOR SHARE OF a,c,p
  ), consumed AS (
  DELETE FROM authorization_codes ac USING eligible
  WHERE ac.digest=$1 AND ac.client_id=$2 AND ac.redirect_uri=$3 AND ac.challenge=$4
  AND ac.expires_at>statement_timestamp() AND ac.subject=eligible.subject AND ac.client_id=eligible.client_id
- RETURNING ac.subject,ac.client_id
- )
+ RETURNING ac.subject,ac.client_id,eligible.approval_id
+ ), created AS (
  INSERT INTO observation_sessions(id,subject,client_id,issuer,audience,not_before,expires_at)
  SELECT $5,subject,client_id,$6,$7,statement_timestamp(),statement_timestamp()+interval '5 minutes'
  FROM consumed
- RETURNING id::text,subject::text,not_before,expires_at`, digest[:], cfg.Client, redirect, challenge, session, cfg.Issuer, cfg.Audience).Scan(&out.ID, &out.Subject, &out.NotBefore, &out.Expires)
+ RETURNING id::text,subject::text,not_before,expires_at
+ )
+ SELECT created.*,consumed.approval_id::text FROM created CROSS JOIN consumed`, digest[:], cfg.Client, redirect, challenge, session, cfg.Issuer, cfg.Audience).Scan(&out.ID, &out.Subject, &out.NotBefore, &out.Expires, &approval)
+	if e == nil {
+		_, e = tx.ExecContext(ctx, "INSERT INTO observation_session_approvals(session_id,approval_id) VALUES($1,$2)", out.ID, approval)
+	}
 	if e != nil || ctx.Err() != nil {
 		return fail()
 	}
@@ -118,6 +129,10 @@ func (s *Store) checkContainersSession(ctx context.Context, cfg policy.Container
  EXISTS(SELECT 1 FROM grants g WHERE g.subject=os.subject AND g.resource=$6 AND g.action=$7 AND g.effect='allow'),
  EXISTS(SELECT 1 FROM grants g WHERE g.subject=os.subject AND g.resource=$6 AND g.action=$7 AND g.effect='deny')
  FROM observation_sessions os JOIN accounts a ON a.id=os.subject JOIN oauth_clients c ON c.id=os.client_id
+ JOIN observation_session_approvals osa ON osa.session_id=os.id
+ JOIN observation_approvals p ON p.id=osa.approval_id AND p.subject=os.subject AND p.client_id=os.client_id
+ AND p.issuer=os.issuer AND p.audience=os.audience AND p.purpose='containers.read'
+ AND p.withdrawn_at IS NULL AND p.used_at IS NOT NULL
  WHERE os.id=$1 AND os.subject=$2 AND os.client_id=$3 AND os.issuer=$4 AND os.audience=$5
  AND os.not_before<=statement_timestamp() AND os.expires_at>statement_timestamp()`, v.Session, v.Subject, cfg.Client, cfg.Issuer, cfg.Audience, resource, policy.ContainersReadAction).Scan(&r.Session, &r.Subject, &r.Client, &r.Issuer, &r.Audience, &r.NotBefore, &r.Expires, &r.Active, &r.Revoked, &allow, &deny)
 	if e != nil || ctx.Err() != nil || !v.Expires.After(time.Now()) {

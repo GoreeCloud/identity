@@ -164,3 +164,39 @@ authorization code purpose, intended audience and consent at issuance,
 enforce one-time redemption and independently approved signer custody.
 Durable key-policy revision/freshness, compromise response, discovery,
 OIDC conformance and actual remote acceptance remain open.
+
+## Purpose-bound approval and code isolation
+
+Prior 192c077 passed six hosted checks including PostgreSQL signed-session
+and key-overlap tests (47509406147 job 145640985772). The new private
+development store path consumes a one-use durable approval record for
+the exact Containers read purpose, subject, client, issuer, audience,
+redirect, S256 challenge and bounded approval lifetime. Only test code
+creates synthetic approval records; no authenticated consent producer
+or token issuance is exposed. Code issuance consumes the approval
+and records the digest plus its purpose binding in one transaction.
+Generic code redemption excludes purpose-bound codes and Containers
+redemption excludes generic codes, mismatched or withdrawn approvals.
+Session creation links the same approval transactionally; subsequent
+authorization requires the binding and current unwithdrawn approval
+in addition to existing current grant and revocation checks. Old
+unbound session records are not authorized. Account/client disable
+withdraws outstanding approvals; exact approval withdrawal deletes
+unused associated codes and revokes associated observation sessions.
+These are local store operations, not a public consent endpoint.
+
+Local offline build and 19 test/subtest passes; the local PostgreSQL
+fixture is unavailable. Mandatory hosted database tests now cover
+one-use concurrency, issuer/audience/subject/redirect/challenge mismatch,
+generic/purpose redemption separation, missing/expired/withdrawn
+approval, persistent withdrawal and unbound session refusal. The
+existing retention and signed-token tests use synthetic approvals.
+New schema tables are confined to the unreleased development schema;
+no production migration, login change or credentials accessed.
+Retention for expired approval metadata, real consent and authenticated
+approval creation, signer custody, release fencing and protocol
+acceptance remain open. A database row is not independently verified
+consent. The dependent CLI Library draft #8 requires its own distinct
+purpose-bound approval integration before merging with this revision;
+do not reuse Containers approval for catalog access or silently
+promote dependent changes.

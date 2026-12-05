@@ -23,6 +23,9 @@ func (s *Store) disableClient(ctx context.Context, clientID string) error {
 	if e != nil || n != 1 {
 		return ErrDenied
 	}
+	if _, e = tx.ExecContext(ctx, "UPDATE observation_approvals SET withdrawn_at=statement_timestamp() WHERE client_id=$1 AND withdrawn_at IS NULL", clientID); e != nil {
+		return ErrDenied
+	}
 	if _, e = tx.ExecContext(ctx, "DELETE FROM authorization_codes WHERE client_id=$1", clientID); e != nil {
 		return ErrDenied
 	}
