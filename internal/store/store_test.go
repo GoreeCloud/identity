@@ -138,6 +138,7 @@ func TestPostgresIntegration(t *testing.T) {
 	}
 	t.Run("persistent-observation-session", func(t *testing.T) { testObservationSession(t, ctx, s, reopened, id, redirect, verifier, challenge) })
 	t.Run("observation-retention", func(t *testing.T) { testObservationRetention(t, ctx, s, reopened, id, redirect, verifier, challenge) })
+	t.Run("signed-observation-session", func(t *testing.T) { testObservationTokenStore(t, ctx, s, id, redirect, verifier, challenge) })
 	code, e = s.IssueCode(ctx, id, "fixture-client", redirect, challenge)
 	if e != nil {
 		t.Fatal(e)

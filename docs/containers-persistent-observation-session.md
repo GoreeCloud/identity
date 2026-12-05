@@ -96,3 +96,37 @@ unexpired revocation preservation, repeat empty cleanup, and refusal of
 a missing session reference. New-head hosted qualification is required.
 The existing OIDC dependency provides PKCE; provider endpoints and
 verified access-token/session binding still require separate review.
+
+## Signed observation-token verification (isolated development)
+
+The exact prior 1ba526f head passed all six hosted checks, including
+the explicit PostgreSQL observation-retention test (47504729642,
+job 145626324940). This increment adds a private read authorization
+boundary using the already pinned Zitadel OIDC v3.53.2 parsing and
+signature-validation primitives and existing go-jose v4.1.9 signature
+verification. No custom cryptographic algorithm or dependency version
+change. A trusted constructor copies one configured RSA public key and
+requires an exact key ID and RS256. No token-controlled key location or
+network lookup. The deliberately narrow development token profile
+requires at+jwt, exact supported header and claims schema, one audience,
+configured issuer/client, exact containers.read scope, UUID subject,
+session and token ID, integer time claims and at most five minutes of
+validity. Duplicate, missing, unexpected or null fields refuse. All
+claims used for decisions are checked after signature verification.
+The strict subset is not an assertion of general OIDC interoperability.
+A successful verification is followed by current persistent session
+and exact grant verification; token verification alone cannot allow a
+read. No token or raw error is returned to callers or logged.
+
+The existing local offline build and 16 store/policy test and subtest
+passes include actual signatures generated with ephemeral fixture keys,
+invalid issuer/audience/client/scope/time/identifier rejection,
+duplicate claims, altered signatures, wrong key and cancellation.
+The mandatory PostgreSQL suite now includes a signed fixture with an
+actual persisted session, exact host grant and subsequent revocation.
+Local PostgreSQL unavailable; new hosted database qualification
+pending. Key custody, rotation and admitted issuer, authentication and
+consent flow, protocol conformance, tenant trust, transport, replay
+policy and atomic decision/disclosure fencing remain open. No issuer,
+login, listener, public route, production credential or deployment is
+introduced. All fixture keys are ephemeral and generated only in tests.
