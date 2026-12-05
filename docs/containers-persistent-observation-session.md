@@ -130,3 +130,37 @@ consent flow, protocol conformance, tenant trust, transport, replay
 policy and atomic decision/disclosure fencing remain open. No issuer,
 login, listener, public route, production credential or deployment is
 introduced. All fixture keys are ephemeral and generated only in tests.
+
+## Public-key overlap and retirement verification
+
+The exact a96e093 head passed all six hosted checks, including
+TestObservationSignedToken and the explicit PostgreSQL
+signed-observation-session subtest (47505667187 job 145629251760).
+The new private verification snapshot admits one or two independently
+configured, copied RSA public keys with unique IDs and moduli. Each
+has a second-aligned half-open issuance window and a verification
+retirement deadline no more than five minutes beyond issuance close.
+The signed issue time must fall within the authorized issuance window,
+and token expiry and current verification time must satisfy retirement.
+Only an exact configured key ID can select a key; no network lookup,
+unknown-key fallback or caller-controlled trust is admitted. Removing
+the old key from the snapshot refuses its previously valid signatures.
+This is immutable public-key verification configuration, not persistent
+rotation, configuration freshness enforcement, key generation,
+private-key custody or token issuance. A compromised key must be
+removed immediately rather than relying on its issuance timestamp:
+a holder of that key could backdate a signature during overlap.
+
+The rotating verifier reuses current persisted session/grant checks.
+The mandatory PostgreSQL fixture now verifies overlapping signatures,
+old-key removal and denial of a revoked session under the new key.
+Local offline build and 18 test/subtest passes (including two new
+rotation tests); PostgreSQL was unavailable locally. Latest hosted
+qualification is pending. No private production key or real account
+was accessed. Purpose-bound authenticated consent and a dedicated code
+flow must precede issuance; the existing generic code/fixture paths
+are not an approved issuance authority. The next increment must bind
+authorization code purpose, intended audience and consent at issuance,
+enforce one-time redemption and independently approved signer custody.
+Durable key-policy revision/freshness, compromise response, discovery,
+OIDC conformance and actual remote acceptance remain open.

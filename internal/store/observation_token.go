@@ -86,7 +86,14 @@ type observationClaims struct {
 }
 
 func (v *observationVerifier) verify(ctx context.Context, token string) (verifiedObservationContext, error) {
-	fail := func() (verifiedObservationContext, error) { return verifiedObservationContext{}, ErrDenied }
+	principal, _, err := v.verifyWithIssueTime(ctx, token)
+	return principal, err
+}
+
+func (v *observationVerifier) verifyWithIssueTime(ctx context.Context, token string) (verifiedObservationContext, time.Time, error) {
+	fail := func() (verifiedObservationContext, time.Time, error) {
+		return verifiedObservationContext{}, time.Time{}, ErrDenied
+	}
 	if v == nil || v.key == nil || ctx == nil || ctx.Err() != nil || len(token) == 0 || len(token) > 8192 {
 		return fail()
 	}
@@ -145,7 +152,7 @@ func (v *observationVerifier) verify(ctx context.Context, token string) (verifie
 		!exp.After(now) || !exp.After(nbf) || exp.Sub(iat) > 5*time.Minute {
 		return fail()
 	}
-	return verifiedObservationContext{Session: c.SessionID, Subject: c.Subject, Issuer: c.Issuer, Audience: c.Audience[0], Client: c.ClientID, NotBefore: nbf, Expires: exp}, nil
+	return verifiedObservationContext{Session: c.SessionID, Subject: c.Subject, Issuer: c.Issuer, Audience: c.Audience[0], Client: c.ClientID, NotBefore: nbf, Expires: exp}, iat, nil
 }
 
 // Reverify the signed token and reload current persistent authorization on

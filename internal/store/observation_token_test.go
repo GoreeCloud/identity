@@ -137,6 +137,32 @@ func testObservationTokenStore(t *testing.T, ctx context.Context, s *Store, subj
 	if d, e := s.checkObservationToken(ctx, v, token, other); e != ErrDenied || d.Allowed {
 		t.Fatal("wrong host allowed")
 	}
+	now := time.Now().Truncate(time.Second)
+	newKey, newSigner := rotationSigner(t, "next-fixture-key")
+	windows := []observationKeyWindow{
+		{v.kid, v.key, now.Add(-time.Minute), now.Add(time.Minute), now.Add(3 * time.Minute)},
+		{"next-fixture-key", newKey, now.Add(-time.Minute), now.Add(time.Minute), now.Add(3 * time.Minute)},
+	}
+	rotating, e := newObservationRotation(cfg, windows)
+	if e != nil {
+		t.Fatal("fixture rotation refused")
+	}
+	nextToken := signFixture(t, newSigner, claims)
+	for _, signed := range []string{token, nextToken} {
+		if d, e := s.checkRotatingObservationToken(ctx, rotating, signed, target); e != nil || !d.Allowed {
+			t.Fatal("rotating signed session refused")
+		}
+	}
+	retired, e := newObservationRotation(cfg, windows[1:])
+	if e != nil {
+		t.Fatal("retirement configuration refused")
+	}
+	if d, e := s.checkRotatingObservationToken(ctx, retired, token, target); e != ErrDenied || d.Allowed {
+		t.Fatal("retired signed session allowed")
+	}
+	if d, e := s.checkRotatingObservationToken(ctx, retired, nextToken, target); e != nil || !d.Allowed {
+		t.Fatal("current signed session refused")
+	}
 	p, e := v.verify(ctx, token)
 	if e != nil {
 		t.Fatal(e)
@@ -147,4 +173,8 @@ func testObservationTokenStore(t *testing.T, ctx context.Context, s *Store, subj
 	if d, e := s.checkObservationToken(ctx, v, token, target); e != ErrDenied || d.Allowed {
 		t.Fatal("revoked signed session allowed")
 	}
+	if d, e := s.checkRotatingObservationToken(ctx, retired, nextToken, target); e != ErrDenied || d.Allowed {
+		t.Fatal("rotation revived revoked session")
+	}
+
 }
