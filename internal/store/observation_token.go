@@ -91,6 +91,11 @@ func (v *observationVerifier) verify(ctx context.Context, token string) (verifie
 }
 
 func (v *observationVerifier) verifyWithIssueTime(ctx context.Context, token string) (verifiedObservationContext, time.Time, error) {
+	return v.verifyScope(ctx, token, policy.ContainersReadAction)
+}
+
+// The expected scope is supplied only by fixed private entrypoints, not token claims.
+func (v *observationVerifier) verifyScope(ctx context.Context, token, expectedScope string) (verifiedObservationContext, time.Time, error) {
 	fail := func() (verifiedObservationContext, time.Time, error) {
 		return verifiedObservationContext{}, time.Time{}, ErrDenied
 	}
@@ -146,7 +151,7 @@ func (v *observationVerifier) verifyWithIssueTime(ctx context.Context, token str
 	now := time.Now()
 	iat, nbf, exp := c.GetIssuedAt(), c.NotBefore.AsTime(), c.GetExpiration()
 	if c.Issuer != v.cfg.Issuer || len(c.Audience) != 1 || c.Audience[0] != v.cfg.Audience ||
-		c.ClientID != v.cfg.Client || c.Scope != policy.ContainersReadAction ||
+		c.ClientID != v.cfg.Client || c.Scope != expectedScope ||
 		!observationUUID.MatchString(c.Subject) || !observationUUID.MatchString(c.SessionID) || !observationUUID.MatchString(c.JWTID) ||
 		iat.IsZero() || nbf.IsZero() || exp.IsZero() || iat.After(now) || nbf.After(now) || nbf.Before(iat) ||
 		!exp.After(now) || !exp.After(nbf) || exp.Sub(iat) > 5*time.Minute {
