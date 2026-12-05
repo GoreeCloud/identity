@@ -1,0 +1,48 @@
+# Persistent observation session metadata — staged integration
+
+Development-only stacked proposal for Identity #2, #3, #6 and Containers
+#6/#226. Base is the exact storage/protocol draft #3 head d13cb05; the
+reviewed policy-only #6 commit 11bb8d3 is included verbatim by cherry-pick
+0e23df6 for integration testing. Do not independently promote duplicate
+policy changes or assume either prerequisite has merged.
+
+The private store operation consumes an existing one-time, exact-client,
+exact-redirect S256 PKCE code and inserts a five-minute observation
+session metadata row in the same PostgreSQL transaction. Account and
+client row share locks serialize account disable with session insertion.
+The code digest, not the raw code, is queried. A session reference is
+not a token, cookie, authentication proof or enrollment credential.
+No public route or protocol handler calls this private method.
+
+The read operation requires independently verified session context
+(subject, session, issuer, audience, client and validity interval) and
+trusted server configuration. An exact database statement reloads
+session validity/revocation, account and client status, and both
+allow/deny effects for the derived host or native-resource read grant.
+The existing policy evaluator rejects missing or conflicting grants,
+wrong binding, expiry and inactive/revoked records. An earlier valid
+decision is not cached. Account disable revokes the subject's stored
+observation sessions in the same transaction. Internal exact-session
+revocation does not authorize a caller or expose a logout endpoint.
+
+The table addition is confined to the existing unreleased development
+schema; no production migration performed. Metadata only, no raw tokens,
+passwords, receipts or workload data added. Before actual integration:
+qualified OIDC verifier and issuance flow, dedicated client enrollment
+and intended audience/scope, durable tenant/session trust and revocation
+(including permanent revocation on client disable before any supported
+reactivation), expiry cleanup/retention policy, decision-to-disclosure
+fencing, source authorization and independent recovery tests. An internal
+struct is not verified authentication. No arbitrary client-selected
+issuer/audience, real sessions, refresh tokens, or alternative login
+path is introduced.
+
+Local offline store/policy build and 14 test/subtest passes under the
+previously reviewed patched toolchain. The existing PostgreSQL test
+skipped because no isolated database fixture was configured locally.
+New database cases are wired into that existing fixture and test exact
+code binding, eight concurrent redemptions, old/new path replay,
+persisted grant checks across store connections, wrong target or
+session claims, revocation, client disable, expiry, deny precedence
+and account-disable revocation. Hosted PostgreSQL acceptance remains
+required. No new dependencies and no production changes.

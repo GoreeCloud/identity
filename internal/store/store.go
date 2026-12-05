@@ -110,6 +110,9 @@ func (s *Store) DisableAccount(ctx context.Context, id string) error {
 	if _, e = tx.ExecContext(ctx, "DELETE FROM authorization_codes WHERE subject=$1", id); e != nil {
 		return e
 	}
+	if _, e = tx.ExecContext(ctx, "UPDATE observation_sessions SET revoked_at=statement_timestamp() WHERE subject=$1 AND revoked_at IS NULL", id); e != nil {
+		return e
+	}
 	return tx.Commit()
 }
 func (s *Store) Authenticate(ctx context.Context, login string, password []byte) (string, error) {

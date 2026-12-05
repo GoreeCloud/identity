@@ -33,4 +33,18 @@ CREATE TABLE IF NOT EXISTS authorization_codes (
  CHECK(expires_at > created_at)
 );
 CREATE INDEX IF NOT EXISTS authorization_codes_expiry ON authorization_codes(expires_at);
+CREATE TABLE IF NOT EXISTS observation_sessions (
+ id uuid PRIMARY KEY,
+ subject uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+ client_id text NOT NULL REFERENCES oauth_clients(id) ON DELETE CASCADE,
+ issuer text NOT NULL CHECK(length(issuer) BETWEEN 1 AND 512),
+ audience text NOT NULL CHECK(length(audience) BETWEEN 1 AND 128),
+ not_before timestamptz NOT NULL,
+ expires_at timestamptz NOT NULL,
+ revoked_at timestamptz,
+ CHECK(expires_at > not_before),
+ CHECK(expires_at <= not_before + interval '5 minutes')
+);
+CREATE INDEX IF NOT EXISTS observation_sessions_subject ON observation_sessions(subject);
+CREATE INDEX IF NOT EXISTS observation_sessions_expiry ON observation_sessions(expires_at);
 INSERT INTO identity_schema(version) VALUES (1) ON CONFLICT DO NOTHING;
