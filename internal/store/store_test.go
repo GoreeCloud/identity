@@ -16,6 +16,9 @@ import (
 func TestPostgresIntegration(t *testing.T) {
 	dsn := os.Getenv("IDENTITY_TEST_DATABASE_URL")
 	if dsn == "" {
+		if os.Getenv("IDENTITY_REQUIRE_DATABASE_TEST") == "1" {
+			t.Fatal("required isolated PostgreSQL fixture missing")
+		}
 		t.Skip("isolated PostgreSQL fixture not configured")
 	}
 	// This test is deliberately restricted to a disposable database name.
@@ -133,6 +136,12 @@ func TestPostgresIntegration(t *testing.T) {
 	if successes.Load() != 1 {
 		t.Fatalf("redemptions=%d", successes.Load())
 	}
+	t.Run("persistent-observation-session", func(t *testing.T) { testObservationSession(t, ctx, s, reopened, id, redirect, verifier, challenge) })
+	t.Run("observation-purpose-approval", func(t *testing.T) { testObservationApproval(t, ctx, s, reopened, id, redirect, verifier, challenge) })
+	t.Run("consent-evidence-creation", func(t *testing.T) { testConsentCreation(t, ctx, s, reopened, id, redirect, verifier, challenge) })
+	t.Run("approval-retention", func(t *testing.T) { testApprovalRetention(t, ctx, s, reopened, id, redirect, verifier, challenge) })
+	t.Run("observation-retention", func(t *testing.T) { testObservationRetention(t, ctx, s, reopened, id, redirect, verifier, challenge) })
+	t.Run("signed-observation-session", func(t *testing.T) { testObservationTokenStore(t, ctx, s, id, redirect, verifier, challenge) })
 	code, e = s.IssueCode(ctx, id, "fixture-client", redirect, challenge)
 	if e != nil {
 		t.Fatal(e)
@@ -140,6 +149,11 @@ func TestPostgresIntegration(t *testing.T) {
 	if e = s.DisableAccount(ctx, id); e != nil {
 		t.Fatal(e)
 	}
+	var unrevoked int
+	if e = s.db.QueryRowContext(ctx, "SELECT count(*) FROM observation_sessions WHERE subject=$1 AND revoked_at IS NULL", id).Scan(&unrevoked); e != nil || unrevoked != 0 {
+		t.Fatal("account disable did not revoke persisted observation sessions")
+	}
+
 	if _, e = s.Authenticate(ctx, "fixture.alice", []byte("only-synthetic-password")); e == nil {
 		t.Fatal("disabled account")
 	}
