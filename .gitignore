@@ -4,3 +4,5 @@
 **/js/node/
 *.log
 .env
+__pycache__/
+*.py[cod]

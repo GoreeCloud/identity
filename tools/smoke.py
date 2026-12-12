@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import secrets
+import ssl
 import subprocess
 import tempfile
 import time
@@ -50,13 +51,25 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
     assert len(launchers) == 1
     server = launchers[0]
     port = 18765
-    base = f"http://127.0.0.1:{port}"
+    base = f"https://127.0.0.1:{port}"
     callback = "http://127.0.0.1:18766/callback"
     password = secrets.token_urlsafe(32)
     user_password = secrets.token_urlsafe(32)
     env = {k:v for k,v in os.environ.items() if not k.startswith("KC_")}
     env.update(KC_BOOTSTRAP_ADMIN_USERNAME="ci-admin", KC_BOOTSTRAP_ADMIN_PASSWORD=password)
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    # A fresh fixture-only certificate: validate both trust and IP SAN.
+    # Never disable certificate checks or relax the server's Secure cookies.
+    cert, key = work / "tls.crt", work / "tls.key"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                    "-days", "1", "-subj", "/CN=127.0.0.1",
+                    "-addext", "subjectAltName=IP:127.0.0.1",
+                    "-keyout", str(key), "-out", str(cert)],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    context = ssl.create_default_context(cafile=str(cert))
+    def new_opener(*handlers):
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}),
+            urllib.request.HTTPSHandler(context=context), NoRedirect(), *handlers)
+    opener = new_opener()
     def request(path, *, data=None, payload=None, token=None, expected=200, accept="application/json", client=opener, with_headers=False):
         assert path.startswith("/") and not path.startswith("//")
         headers = {"Accept": accept}
@@ -80,7 +93,8 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
 
     log = work / "server.log"
     with log.open("wb") as output:
-        process = subprocess.Popen(["bash", str(server), "start-dev", "--http-host=127.0.0.1", f"--http-port={port}"], env=env, stdout=output, stderr=subprocess.STDOUT)
+        process = subprocess.Popen(["bash", str(server), "start-dev", "--http-host=127.0.0.1", "--http-enabled=false", f"--https-port={port}",
+                                    f"--https-certificate-file={cert}", f"--https-certificate-key-file={key}"], env=env, stdout=output, stderr=subprocess.STDOUT)
         try:
             discovery = "/realms/master/.well-known/openid-configuration"
             for _ in range(120):
@@ -127,8 +141,8 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             def authorize():
                 verifier = secrets.token_urlsafe(48)
                 state = secrets.token_urlsafe(24)
-                browser = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
-                    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+                jar = http.cookiejar.CookieJar()
+                browser = new_opener(urllib.request.HTTPCookieProcessor(jar))
                 query = urllib.parse.urlencode({"client_id":"native-ci", "response_type":"code", "scope":"openid",
                     "redirect_uri":callback, "state":state, "code_challenge":challenge(verifier),
                     "code_challenge_method":"S256"})
@@ -136,7 +150,8 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
                 form.feed(request(auth_path + "?" + query, accept="text/html", client=browser).decode())
                 assert form.action, "Browser login form missing"
                 action = urllib.parse.urlsplit(urllib.parse.urljoin(base, form.action))
-                assert (action.scheme, action.netloc) == ("http", f"127.0.0.1:{port}")
+                assert (action.scheme, action.netloc) == ("https", f"127.0.0.1:{port}")
+                assert any(c.name == "AUTH_SESSION_ID" and c.secure for c in jar), "Secure login session cookie missing"
                 assert action.path.startswith(prefix + "/login-actions/")
                 _, headers = request(action.path + "?" + action.query, accept="text/html", client=browser,
                     data={"username":"native-user", "password":user_password}, expected=302, with_headers=True)
