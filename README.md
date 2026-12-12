@@ -23,6 +23,12 @@ The server distribution is produced in `quarkus/dist/target`. Compilation alone 
 
 Use standard OIDC authorization code flow with PKCE and an external user agent, not embedded passwords or client secrets in native apps. Use the retained REST APIs through authorized clients. Future engine adapters must preserve issuer, token, session and authorization semantics. All six MIPS integrations remain unqualified; Identity itself is the owning authentication system. No private GoreeCloud endpoints or credentials are required or supplied.
 
+## Project documentation
+
+[Roadmap](docs/ROADMAP.md) · [Features](docs/FEATURES.md) · [Objectives](docs/OBJECTIVES.md) · [Engineering gates](docs/ENGINEERING.md)
+
+Independent deployments must use their own infrastructure, accounts, storage, TLS certificates and credentials. Linux/JDK 21 is the observed hosted build target; other operating systems and production installations are unqualified.
+
 ## License
 
 Apache-2.0; see [LICENSE](LICENSE), [NOTICE](NOTICE) and [upstream provenance](UPSTREAM.md). Imported code retains its attribution. No endorsement by upstream is implied.

@@ -124,13 +124,25 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             realm = "identity-ci"
             request("/admin/realms", token=token, expected=201, payload={
                 "realm": realm, "enabled": True,
-                "clients": [{"clientId":"native-ci", "enabled":True, "publicClient":True,
-                             "standardFlowEnabled":True, "directAccessGrantsEnabled":False,
-                             "protocol":"openid-connect", "redirectUris":[callback],
-                             "attributes":{"pkce.code.challenge.method":"S256"}}],
-                "users":[{"username":"native-user", "enabled":True, "email":"native@example.invalid",
-                          "emailVerified":True, "firstName":"Native", "lastName":"Fixture",
-                          "credentials":[{"type":"password","value":user_password,"temporary":False}]}]
+                "clients": [{"clientId": client_id, "enabled": True, "publicClient": True,
+                             "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
+                             "fullScopeAllowed": False, "protocol": "openid-connect",
+                             "redirectUris": [callback],
+                             "defaultClientScopes": ["profile", "email", "roles"] if client_id == "native-ci" else ["profile", "email"],
+                             "optionalClientScopes": [],
+                             "attributes": {"pkce.code.challenge.method": "S256"},
+                             "protocolMappers": [{"name": "account-api-audience", "protocol": "openid-connect",
+                                                  "protocolMapper": "oidc-audience-mapper",
+                                                  "config": {"included.client.audience": "account",
+                                                             "access.token.claim": "true",
+                                                             "introspection.token.claim": "true",
+                                                             "id.token.claim": "false"}}] if client_id == "native-ci" else []}
+                            for client_id in ("native-ci", "unscoped-ci")],
+                "clientScopeMappings": {"account": [{"client": "native-ci", "roles": ["view-profile"]}]},
+                "users": [{"username": "native-user", "enabled": True, "email": "native@example.invalid",
+                           "emailVerified": True, "firstName": "Native", "lastName": "Fixture",
+                           "clientRoles": {"account": ["view-profile"]},
+                           "credentials": [{"type": "password", "value": user_password, "temporary": False}]}]
             })
             prefix = f"/realms/{realm}"
             request(prefix + "/account/", expected=401)
@@ -138,12 +150,12 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             auth_path = prefix + "/protocol/openid-connect/auth"
             native_token = prefix + "/protocol/openid-connect/token"
 
-            def authorize():
+            def authorize(client_id="native-ci"):
                 verifier = secrets.token_urlsafe(48)
                 state = secrets.token_urlsafe(24)
                 jar = http.cookiejar.CookieJar()
                 browser = new_opener(urllib.request.HTTPCookieProcessor(jar))
-                query = urllib.parse.urlencode({"client_id":"native-ci", "response_type":"code", "scope":"openid",
+                query = urllib.parse.urlencode({"client_id":client_id, "response_type":"code", "scope":"openid profile email",
                     "redirect_uri":callback, "state":state, "code_challenge":challenge(verifier),
                     "code_challenge_method":"S256"})
                 form = LoginForm()
@@ -159,7 +171,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
                 assert location._replace(query="", fragment="").geturl() == callback and not location.fragment
                 args = urllib.parse.parse_qs(location.query)
                 assert args.get("state") == [state] and len(args.get("code", [])) == 1
-                return {"grant_type":"authorization_code", "client_id":"native-ci", "redirect_uri":callback,
+                return {"grant_type":"authorization_code", "client_id":client_id, "redirect_uri":callback,
                         "code":args["code"][0], "code_verifier":verifier}
 
             invalid = authorize()
@@ -170,13 +182,16 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             assert tokens.get("access_token") and tokens.get("refresh_token") and tokens.get("id_token")
             user = json.loads(request(prefix + "/protocol/openid-connect/userinfo", token=tokens["access_token"]))
             assert user.get("preferred_username") == "native-user"
+            # A successful login alone does not authorize this resource.
+            unscoped = json.loads(request(native_token, data=authorize("unscoped-ci")))
+            request(prefix + "/account/", token=unscoped["access_token"], expected=401)
             account = json.loads(request(prefix + "/account/", token=tokens["access_token"]))
             assert account.get("username") == "native-user"
             request("/admin/realms", token=tokens["access_token"], expected=401)
             refreshed = json.loads(request(native_token, data={"grant_type":"refresh_token","client_id":"native-ci","refresh_token":tokens["refresh_token"]}))
             assert refreshed.get("access_token")
             check_oauth_error(request(native_token, data=valid, expected=400), "invalid_grant")
-            print("Browser login, PKCE S256, wrong verifier and code replay denial, userinfo, account REST, refresh and admin isolation passed.", flush=True)
+            print("Browser login, PKCE S256, wrong verifier and code replay denial, userinfo, account REST with explicit audience/role, missing-audience denial, refresh and admin isolation passed.", flush=True)
         finally:
             process.terminate()
             try:
