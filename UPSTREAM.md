@@ -14,3 +14,5 @@ Changes: remove UI Maven artifacts and JavaScript build entries; disable unavail
 Review upstream security fixes against the pinned source and integrate via scoped reviewed commits. Reassess dependency and asset notices before any distribution.
 
 Runtime product display name and distribution archive prefix are GoreeCloud Identity; upstream package names, theme names, protocol identifiers, source attribution and build launcher stay compatible. Some upstream authentication visuals remain until native replacement.
+
+Account REST routing is independent of console theme initialization; removed console routes fail closed. The base account/admin localization theme remains available for API messages. Build display metadata uses GoreeCloud Identity.

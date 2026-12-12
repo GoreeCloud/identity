@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Isolated runtime check of a built GoreeCloud Identity distribution."""
+"""Isolated identity server, REST, and native-client protocol qualification."""
+import base64
+import hashlib
+import http.cookiejar
 import json
 import os
 import pathlib
@@ -11,6 +14,27 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from html.parser import HTMLParser
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+class LoginForm(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.action = None
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form" and attrs.get("id") == "kc-form-login":
+            self.action = attrs.get("action")
+
+def check_oauth_error(body, error):
+    value = json.loads(body)
+    assert value.get("error") == error and "access_token" not in value, "Unexpected OAuth error contract"
+
+def challenge(verifier):
+    return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).decode("ascii").rstrip("=")
 
 root = pathlib.Path(__file__).resolve().parents[1]
 dist = root / "engines/keycloak/quarkus/dist/target"
@@ -25,25 +49,35 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
     launchers = list(work.glob("*/bin/kc.sh"))
     assert len(launchers) == 1
     server = launchers[0]
-    # Dedicated CI runner; no real service, data, or credential is used.
     port = 18765
     base = f"http://127.0.0.1:{port}"
+    callback = "http://127.0.0.1:18766/callback"
     password = secrets.token_urlsafe(32)
-    env = dict(os.environ, KC_BOOTSTRAP_ADMIN_USERNAME="ci-admin", KC_BOOTSTRAP_ADMIN_PASSWORD=password)
-    def request(path, *, data=None, token=None, expected=200):
-        headers = {}
+    user_password = secrets.token_urlsafe(32)
+    env = {k:v for k,v in os.environ.items() if not k.startswith("KC_")}
+    env.update(KC_BOOTSTRAP_ADMIN_USERNAME="ci-admin", KC_BOOTSTRAP_ADMIN_PASSWORD=password)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    def request(path, *, data=None, payload=None, token=None, expected=200, accept="application/json", client=opener, with_headers=False):
+        assert path.startswith("/") and not path.startswith("//")
+        headers = {"Accept": accept}
         if token:
             headers["Authorization"] = "Bearer " + token
         if data is not None:
+            assert payload is None
             data = urllib.parse.urlencode(data).encode()
+        if payload is not None:
+            data = json.dumps(payload).encode()
+            headers["Content-Type"] = "application/json"
         req = urllib.request.Request(base + path, data=data, headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=10) as response:
-                assert response.status == expected, (path, response.status)
-                return response.read()
+            with client.open(req, timeout=10) as response:
+                status, body, response_headers = response.status, response.read(), response.headers
         except urllib.error.HTTPError as exc:
-            assert exc.code == expected, (path, exc.code)
-            return b""
+            with exc:
+                status, body, response_headers = exc.code, exc.read(), exc.headers
+        assert status == expected, (path.split("?")[0], status, expected)
+        return (body, response_headers) if with_headers else body
+
     log = work / "server.log"
     with log.open("wb") as output:
         process = subprocess.Popen(["bash", str(server), "start-dev", "--http-host=127.0.0.1", f"--http-port={port}"], env=env, stdout=output, stderr=subprocess.STDOUT)
@@ -62,12 +96,72 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             assert metadata["issuer"] == base + "/realms/master"
             assert "S256" in metadata["code_challenge_methods_supported"]
             request("/admin/realms", expected=401)
+            request("/admin/master/console/", expected=404, accept="text/html")
             token_path = "/realms/master/protocol/openid-connect/token"
-            request(token_path, data={"grant_type":"password", "client_id":"admin-cli", "username":"ci-admin", "password":"invalid"}, expected=401)
-            token = json.loads(request(token_path, data={"grant_type":"password", "client_id":"admin-cli", "username":"ci-admin", "password":password}))["access_token"]
+            # Legacy admin CLI direct grant is used only in the disposable fixture.
+            credentials = {"grant_type":"password", "client_id":"admin-cli", "username":"ci-admin", "password":"invalid"}
+            check_oauth_error(request(token_path, data=credentials, expected=400), "invalid_grant")
+            credentials["password"] = password
+            token = json.loads(request(token_path, data=credentials))["access_token"]
             realms = json.loads(request("/admin/realms", token=token))
             assert any(r["realm"] == "master" for r in realms)
-            print("Discovery, S256, authentication denial, authenticated admin REST and console artifact absence passed.")
+            print("Discovery, admin authentication/denial and console exclusion passed.", flush=True)
+
+            realm = "identity-ci"
+            request("/admin/realms", token=token, expected=201, payload={
+                "realm": realm, "enabled": True,
+                "clients": [{"clientId":"native-ci", "enabled":True, "publicClient":True,
+                             "standardFlowEnabled":True, "directAccessGrantsEnabled":False,
+                             "protocol":"openid-connect", "redirectUris":[callback],
+                             "attributes":{"pkce.code.challenge.method":"S256"}}],
+                "users":[{"username":"native-user", "enabled":True, "email":"native@example.invalid",
+                          "emailVerified":True, "firstName":"Native", "lastName":"Fixture",
+                          "credentials":[{"type":"password","value":user_password,"temporary":False}]}]
+            })
+            prefix = f"/realms/{realm}"
+            request(prefix + "/account/", expected=401)
+            request(prefix + "/account/", expected=404, accept="text/html")
+            auth_path = prefix + "/protocol/openid-connect/auth"
+            native_token = prefix + "/protocol/openid-connect/token"
+
+            def authorize():
+                verifier = secrets.token_urlsafe(48)
+                state = secrets.token_urlsafe(24)
+                browser = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
+                    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+                query = urllib.parse.urlencode({"client_id":"native-ci", "response_type":"code", "scope":"openid",
+                    "redirect_uri":callback, "state":state, "code_challenge":challenge(verifier),
+                    "code_challenge_method":"S256"})
+                form = LoginForm()
+                form.feed(request(auth_path + "?" + query, accept="text/html", client=browser).decode())
+                assert form.action, "Browser login form missing"
+                action = urllib.parse.urlsplit(urllib.parse.urljoin(base, form.action))
+                assert (action.scheme, action.netloc) == ("http", f"127.0.0.1:{port}")
+                assert action.path.startswith(prefix + "/login-actions/")
+                _, headers = request(action.path + "?" + action.query, accept="text/html", client=browser,
+                    data={"username":"native-user", "password":user_password}, expected=302, with_headers=True)
+                location = urllib.parse.urlsplit(headers["Location"])
+                assert location._replace(query="", fragment="").geturl() == callback and not location.fragment
+                args = urllib.parse.parse_qs(location.query)
+                assert args.get("state") == [state] and len(args.get("code", [])) == 1
+                return {"grant_type":"authorization_code", "client_id":"native-ci", "redirect_uri":callback,
+                        "code":args["code"][0], "code_verifier":verifier}
+
+            invalid = authorize()
+            invalid["code_verifier"] = secrets.token_urlsafe(48)
+            check_oauth_error(request(native_token, data=invalid, expected=400), "invalid_grant")
+            valid = authorize()
+            tokens = json.loads(request(native_token, data=valid))
+            assert tokens.get("access_token") and tokens.get("refresh_token") and tokens.get("id_token")
+            user = json.loads(request(prefix + "/protocol/openid-connect/userinfo", token=tokens["access_token"]))
+            assert user.get("preferred_username") == "native-user"
+            account = json.loads(request(prefix + "/account/", token=tokens["access_token"]))
+            assert account.get("username") == "native-user"
+            request("/admin/realms", token=tokens["access_token"], expected=401)
+            refreshed = json.loads(request(native_token, data={"grant_type":"refresh_token","client_id":"native-ci","refresh_token":tokens["refresh_token"]}))
+            assert refreshed.get("access_token")
+            check_oauth_error(request(native_token, data=valid, expected=400), "invalid_grant")
+            print("Browser login, PKCE S256, wrong verifier and code replay denial, userinfo, account REST, refresh and admin isolation passed.", flush=True)
         finally:
             process.terminate()
             try:

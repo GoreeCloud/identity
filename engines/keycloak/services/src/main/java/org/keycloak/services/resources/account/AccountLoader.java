@@ -30,6 +30,7 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.UriInfo;
 
+import org.keycloak.common.Profile;
 import org.keycloak.common.enums.AccountRestApiVersion;
 import org.keycloak.events.EventBuilder;
 import org.keycloak.http.HttpRequest;
@@ -81,20 +82,22 @@ public class AccountLoader {
         MediaType content = headers.getMediaType();
         List<MediaType> accepts = headers.getAcceptableMediaTypes();
 
-        Theme theme = getTheme(session);
         UriInfo uriInfo = session.getContext().getUri();
 
-        AccountResourceProvider accountResourceProvider = getAccountResourceProvider(theme);
-        
+        // GoreeCloud Identity: API negotiation must not initialize an absent browser console.
         if (request.getHttpMethod().equals(HttpMethod.OPTIONS)) {
             return new CorsPreflightService();
         } else if ((accepts.contains(MediaType.APPLICATION_JSON_TYPE) || MediaType.APPLICATION_JSON_TYPE.equals(content)) && !uriInfo.getPath().endsWith("keycloak.json")) {
             return getAccountRestService(client, null);
-        } else if (accountResourceProvider != null) {
-            return accountResourceProvider.getResource();
-        } else {
+        }
+        if (!Profile.isFeatureEnabled(Profile.Feature.ACCOUNT_V3)) {
             throw new NotFoundException();
         }
+        AccountResourceProvider accountResourceProvider = getAccountResourceProvider(getTheme(session));
+        if (accountResourceProvider != null) {
+            return accountResourceProvider.getResource();
+        }
+        throw new NotFoundException();
     }
 
     @Path("{version : v\\d[0-9a-zA-Z_\\-]*}")

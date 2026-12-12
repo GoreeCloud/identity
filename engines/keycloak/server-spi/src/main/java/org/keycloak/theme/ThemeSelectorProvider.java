@@ -44,12 +44,13 @@ public interface ThemeSelectorProvider extends Provider {
             return name;
         }
 
-        if ((type == Theme.Type.ACCOUNT) && Profile.isFeatureEnabled(Profile.Feature.ACCOUNT_V3)) {
-            return DEFAULT_V3;
+        // Keep base localization resources available for the REST APIs without console artifacts.
+        if (type == Theme.Type.ACCOUNT) {
+            return Profile.isFeatureEnabled(Profile.Feature.ACCOUNT_V3) ? DEFAULT_V3 : "base";
         }
 
-        if ((type == Theme.Type.ADMIN) && Profile.isFeatureEnabled(Profile.Feature.ADMIN_V2)) {
-            return DEFAULT_V2;
+        if (type == Theme.Type.ADMIN) {
+            return Profile.isFeatureEnabled(Profile.Feature.ADMIN_V2) ? DEFAULT_V2 : "base";
         }
 
         if ((type == Theme.Type.LOGIN) && Profile.isFeatureEnabled(Profile.Feature.LOGIN_V2)) {

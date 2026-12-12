@@ -6,3 +6,5 @@
 - Keep independent UI, Mesh, Open Sync, Wardveil and GoreeShield integrations unqualified until tested. Identity owns authentication and authorization; do not invent cryptography.
 - Confirm license inventory and dependency/security scans; verify exact revision in CI before review or merge.
 - Rollback: do not merge the draft until acceptance; no existing runtime is modified.
+
+The runtime qualification harness creates a disposable realm and public native client with S256 PKCE; it verifies login form submission, state, correct and wrong verifier, code replay denial, token refresh, userinfo, account REST, and admin denial. The legacy admin CLI password grant is used only to bootstrap the isolated fixture, not as a recommended native login flow.
