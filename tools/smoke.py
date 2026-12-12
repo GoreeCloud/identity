@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import http.cookiejar
+import io
 import json
 import os
 import pathlib
@@ -46,6 +47,14 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
     with zipfile.ZipFile(archives[0]) as archive:
         names = archive.namelist()
         assert not any("keycloak-admin-ui-" in n or "keycloak-account-ui-" in n for n in names), "Excluded console artifact present"
+        vendor_jars = [n for n in names if "keycloak-themes-vendor-" in n and n.endswith(".jar")]
+        assert len(vendor_jars) == 1, "Expected exactly one shared theme vendor JAR"
+        with zipfile.ZipFile(io.BytesIO(archive.read(vendor_jars[0]))) as vendor:
+            assets = vendor.namelist()
+            assert not any("/vendor/react/" in n or "/vendor/react-dom/" in n for n in assets), "Unused React console assets retained"
+            for required in ("vendor/web-crypto-shim/web-crypto-shim.js", "vendor/rfc4648/rfc4648.js",
+                             "vendor/patternfly-v5/patternfly.min.css"):
+                assert any(n.endswith(required) for n in assets), f"Required authentication asset missing: {required}"
         archive.extractall(work)
     launchers = list(work.glob("*/bin/kc.sh"))
     assert len(launchers) == 1

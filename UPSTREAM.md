@@ -16,3 +16,5 @@ Review upstream security fixes against the pinned source and integrate via scope
 Runtime product display name and distribution archive prefix are GoreeCloud Identity; upstream package names, theme names, protocol identifiers, source attribution and build launcher stay compatible. Some upstream authentication visuals remain until native replacement.
 
 Account REST routing is independent of console theme initialization; removed console routes fail closed. The base account/admin localization theme remains available for API messages. Build display metadata uses GoreeCloud Identity.
+
+The console-free vendor build excludes React, React DOM, the associated Rollup replacement plugin, and unused console-era root JavaScript development dependencies. The refreshed pnpm 11.1.1 lockfile contains 101 package resolutions (previously 1,004); no new resolutions or changed retained resolution integrity were observed. PatternFly variants, rfc4648 and the existing upstream OIDC iframe crypto shim remain because retained authentication resources reference them. Independent security review of the iframe fallback is outstanding.
