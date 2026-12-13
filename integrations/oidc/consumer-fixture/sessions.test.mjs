@@ -64,3 +64,14 @@ test("local termination requires session-bound CSRF and preserves other sessions
     assert.equal(store.terminate(b,tb),false);
     assert.equal(store.logoutToken(b),undefined);
 });
+
+test("fresh authentication mode is bound to the one-time server transaction",()=>{
+    const store=new FixtureSessions();
+    const normal=store.create(), fresh=store.create({fresh:true});
+    assert.equal(store.begin(normal.id,normal.csrf).fresh,false);
+    const tx=store.begin(fresh.id,fresh.csrf);
+    assert.equal(tx.fresh,true);
+    tx.fresh=false;
+    assert.equal(store.consume(fresh.id,tx.state).tx.fresh,true);
+    assert.throws(()=>store.create({fresh:"true"}));
+});

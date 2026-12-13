@@ -34,8 +34,9 @@ async function handle(req,res) {
     if(req.headers.host!==new URL(origin).host || !req.url.startsWith("/") || req.url.startsWith("//"))return reply(res,400);
     const url=new URL(req.url,origin);
     if(url.origin!==origin)return reply(res,400);
-    if(req.method==="GET" && url.pathname==="/" && !url.search) {
-        const pre=sessions.create();
+    if(req.method==="GET" && ["/","/reauthenticate"].includes(url.pathname) && !url.search) {
+        if(sessions.subject(getCookie(req,"consumer_session")))return reply(res,409);
+        const pre=sessions.create({fresh:url.pathname==="/reauthenticate"});
         if(!pre)return reply(res,503);
         return reply(res,200,input.form.replace(input.csrf,pre.csrf),{"Content-Type":"text/html; charset=utf-8","Set-Cookie":cookie("consumer_pre",pre.id)});
     }
@@ -63,6 +64,7 @@ async function handle(req,res) {
     }
     if(req.method==="POST" && url.pathname==="/auth/identity/start" && !url.search) {
         if(req.headers.origin!==origin)return reply(res,403);
+        if(sessions.subject(getCookie(req,"consumer_session")))return reply(res,409);
         if(req.headers["content-type"]!=="application/x-www-form-urlencoded" || !/^\d+$/.test(req.headers["content-length"]||"") || Number(req.headers["content-length"])>1024)return reply(res,400);
         let size=0; const parts=[];
         for await(const part of req){size+=part.length;if(size>1024)return reply(res,400);parts.push(part);}
@@ -70,9 +72,10 @@ async function handle(req,res) {
         if([...values.keys()].length!==1 || !values.has("csrf_token"))return reply(res,403);
         const tx=sessions.begin(getCookie(req,"consumer_pre"),values.get("csrf_token"));
         if(!tx)return reply(res,403);
-        const {verifier,state,nonce}=tx;
+        const {verifier,state,nonce,fresh}=tx;
         const target=oidc.buildAuthorizationUrl(config,{redirect_uri:origin+"/callback",scope:"openid",
-            code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:"S256",state,nonce});
+            code_challenge:await oidc.calculatePKCECodeChallenge(verifier),code_challenge_method:"S256",state,nonce,
+            ...(fresh?{prompt:"login",max_age:"0"}:{})});
         return reply(res,303,"",{Location:target.href});
     }
     if(req.method==="GET" && url.pathname==="/callback") {
@@ -80,7 +83,9 @@ async function handle(req,res) {
         const result=sessions.consume(getCookie(req,"consumer_pre"),url.searchParams.get("state"));
         if(result.status!==200)return reply(res,result.status);
         const {tx}=result;
-        const tokens=await oidc.authorizationCodeGrant(config,url,{expectedState:tx.state,expectedNonce:tx.nonce,pkceCodeVerifier:tx.verifier});
+        if(sessions.subject(getCookie(req,"consumer_session")))return reply(res,409);
+        const tokens=await oidc.authorizationCodeGrant(config,url,{expectedState:tx.state,expectedNonce:tx.nonce,pkceCodeVerifier:tx.verifier,
+            ...(tx.fresh?{maxAge:0}:{})});
         const claims=tokens.claims();
         assert(claims && typeof claims.sub==="string" && claims.sub.length>0);
         const info=await oidc.fetchUserInfo(config,tokens.access_token,claims.sub);

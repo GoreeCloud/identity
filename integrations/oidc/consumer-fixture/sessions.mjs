@@ -26,18 +26,19 @@ export class FixtureSessions {
             for (const [key,value] of map)
                 if(value.expires<=now) map.delete(key);
     }
-    create() {
+    create({fresh=false}={}) {
+        if(typeof fresh!=="boolean") throw new Error("Invalid authentication mode");
         this.#prune();
         if(this.#prelogin.size+this.#sessions.size>=this.#limit) return null;
         const id=randomState(), csrf=randomState();
-        this.#prelogin.set(id,{csrf,expires:this.#now()+120000});
+        this.#prelogin.set(id,{csrf,fresh,expires:this.#now()+120000});
         return {id,csrf};
     }
     begin(id,csrf) {
         this.#prune();
         const record=this.#prelogin.get(id);
         if(!record || !matches(csrf,record.csrf) || record.tx) return null;
-        const tx={verifier:randomPKCECodeVerifier(),state:randomState(),nonce:randomNonce()};
+        const tx={verifier:randomPKCECodeVerifier(),state:randomState(),nonce:randomNonce(),fresh:record.fresh};
         record.tx=tx;
         return {...tx};
     }

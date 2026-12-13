@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.11 |
+| Internal document revision | rev.12 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T13:56:32+00:00 |
+| Last edited | 2026-12-13T14:01:42+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -71,6 +71,12 @@ The disposable relying party now implements a distinct local sign-out action. It
 The expanded runtime fixture attempts cross-user CSRF use, a foreign origin, a missing session, and reuse of the original cookie after sign-out. It then attempts a fresh authorization using the existing Identity browser session, with no new password submission, checks a new local session identifier, rejects the old sign-out token and confirms the other account remains signed in. These are runtime assertions awaiting hosted qualification, not proof of production reauthentication, account recovery or global session revocation.
 
 One additional local unit test verifies session-bound termination, replay rejection, isolation, expiration and replacement-token separation. All 30 local regression tests, syntax, source-integrity and diff checks passed. The state remains bounded, in-memory and fixture-only; consumer production services must use reviewed session storage and lifecycle controls.
+
+## Explicit fresh authentication
+
+The disposable relying party distinguishes SSO re-entry from a new authentication ceremony. While a valid application session is present, the ordinary and fresh sign-in routes reject a new start (HTTP 409), and the callback rejects an overlapping active session before exchanging a code. This avoids the normal sequential session-overwrite path; it is not a complete multi-process concurrency or session-fixation assessment.
+
+After application-local sign-out, the separate `/reauthenticate` route creates a server-bound one-time transaction with fresh authentication mode. The OIDC request sets `prompt=login` and `max_age=0`, and the maintained client library checks `auth_time` with `maxAge:0` using its normal clock tolerance. The mode is stored server-side, not accepted from callback or form input. The runtime fixture checks actual credential-prompt rendering, successful fresh authentication for the intended synthetic subject and unaffected access for the other account. This is not MFA step-up or account recovery. One additional unit test and all 30 prior local regressions passed; hosted runtime verification remains necessary. No new runtime dependency or production interface is introduced.
 
 ## Qualification
 

@@ -86,9 +86,9 @@ def qualify_consumer(request, new_opener, LoginForm, base, realm, admin_token, u
                 if tag == "input" and attrs.get("name") == "csrf_token":
                     self.values.append(attrs.get("value"))
 
-        def begin_form(agent, cookies):
+        def begin_form(agent, cookies, *, fresh=False):
             app_request("/session", client=agent, expected=401)
-            body, _ = app_request("/", client=agent)
+            body, _ = app_request("/reauthenticate" if fresh else "/", client=agent)
             assert b"Sign In with Identity" in body
             form = CsrfForm()
             form.feed(body.decode())
@@ -197,6 +197,22 @@ def qualify_consumer(request, new_opener, LoginForm, base, realm, admin_token, u
         app_request("/session", client=replay_agent, expected=401)
         assert json.loads(app_request("/session", client=second)[0])["sub"] == expected_subjects[other_user]
         print("Sign In with Identity: app-local logout, cross-session CSRF denial, stale session denial and SSO re-entry passed.", flush=True)
+
+        # Reject overlapping login while an app session is active. Explicit
+        # fresh authentication is a separate, server-selected transaction.
+        app_request("/", expected=409)
+        app_request("/reauthenticate", expected=409)
+        app_request("/auth/identity/start", data={"csrf_token": first_csrf}, expected=409)
+        app_request("/sign-out", data={"csrf_token": logout_token(browser)}, expected=204)
+        target = start(browser, begin_form(browser, jar, fresh=True))
+        query = urllib.parse.parse_qs(target.query)
+        assert query.get("prompt") == ["login"] and query.get("max_age") == ["0"]
+        path = authorize(browser, target, username, password)
+        _, headers = app_request(path, expected=303)
+        assert headers["Location"] == "/session"
+        assert json.loads(app_request("/session")[0])["sub"] == expected_subjects[username]
+        assert json.loads(app_request("/session", client=second)[0])["sub"] == expected_subjects[other_user]
+        print("Sign In with Identity: explicit fresh authentication, library-enforced auth_time and active-session guard passed.", flush=True)
     finally:
         if app.poll() is None:
             app.terminate()
