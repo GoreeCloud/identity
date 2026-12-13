@@ -1,0 +1,52 @@
+# GoreeCloud Identity — distribution rights and branding gates
+
+| Document control | Value |
+| --- | --- |
+| Internal document revision | rev.1 |
+| External document version | 0.1 (development draft) |
+| Last edited | 2026-12-13T14:53:14+00:00 |
+| Status | Development evidence; redistribution clearance outstanding |
+| Owning source | GoreeCloud/identity/docs/DISTRIBUTION-RIGHTS.md |
+
+## Exact qualification baseline
+
+Identity commit `2b9d7efd9bb2ea065f476e424303057b35d57452` passed both mandatory hosted checks in [run 49123591449](https://github.com/GoreeCloud/identity/actions/runs/49123591449), including actual HTTPS website transport and negative transport assertions in embedded and MariaDB fixtures. The distribution evidence ZIP SHA-256 is `1a2bceeb5f2a3a00b5fd0b8470a27247832bc1866f2d8557135c05fb2354ec1a`. It contains 481 JAR inventory entries, 993 SBOM entries (514 Maven library entries and 479 file entries), 509 matching regular ZIP/TAR files and seven reviewed supplemental notices. The Syft/Trivy scan reports no findings; this is not redistribution, reachability, trademark or release clearance. Evidence is historical at the exact source revision, not a claim about subsequent commits.
+
+## Reconciliation of retained review evidence
+
+| Review item | Exact observed result | Limitation |
+| --- | --- | --- |
+| Maven component identity | 514 entries, 487 distinct PURLs; PURL multiset identical to the original 432683e distribution | Package identity is not byte or rights equivalence |
+| Packaged JARs | 481 matching paths, 440 identical SHA-256 digests, 41 changed digests | Investigate changed artifacts and embedded notices before carrying earlier conclusions forward; cause not established |
+| SBOM license declarations | 310 library entries declare license metadata; 204 Maven entries lack declarations in this SBOM | Declarations and earlier source/POM leads are not legal clearance |
+| Prior artifact review | Four previously Maven Central byte-matched JARs (Angus Mail 2.0.5, Nashorn 15.4, Graal SDK nativeimage and word 25.0.4.1) still match their earlier digests | Supplemental notices retained; file-specific terms and applicable source-delivery obligations remain open |
+| Packaged font files | 194/194 path/digest matches to reviewed 6492f05 inventory | Earlier byte provenance applies to these same files, not necessarily all asset license obligations |
+| PatternFly fonts | 52 v3, 108 v4, 34 v5; 86 prior exact source-blob matches overall | v4 exact source/notice provenance incomplete; font-specific terms and SVG assets not cleared |
+| Non-Maven file entries | 479 | Separate inventory and applicable rights assessment needed; do not count these as Maven libraries |
+
+Earlier POM/source correlation supplied preliminary license candidates for 506 of 514 Maven entries and specific source leads for the remaining eight. The later four-artifact review and supplemental notices improved evidence for those entries, but neither constitutes complete artifact-level compliance. Do not equate source reference, SPDX declaration, package version or byte match with permission for a particular distribution.
+
+## Residual upstream branding
+
+The following six tracked theme asset paths remain under `engines/keycloak/themes/src/main/resources/theme/`. They are source inventory, not a claim that every asset is reachable or packaged:
+
+| Relative path | Required review |
+| --- | --- |
+| keycloak.v2/login/resources/img/keycloak-logo-text.svg | Referenced by v2 login CSS |
+| keycloak/common/resources/img/favicon.ico | Favicon inheritance and template reference |
+| keycloak/login/resources/img/keycloak-logo-text.png | Referenced by legacy login CSS |
+| keycloak/login/resources/img/keycloak-logo.png | Determine reachability and necessity |
+| keycloak/welcome/resources/background.svg | Referenced by welcome template |
+| keycloak/welcome/resources/logo.svg | Referenced by welcome template |
+
+The base and v2 login templates refer to favicon resources; the welcome template refers to the common favicon, background and logo. No trademark permission or approved replacement asset has been established by this audit. Preserve attribution, upstream provenance and license notices. Keep protocol identifiers, Java/Maven namespaces and compatibility-sensitive paths distinct from user-visible branding. Do not rename them wholesale. Replace or remove branding only with reviewed rights-cleared original assets and verify inherited themes, browser login, welcome behavior and archive contents. The complete native UI is outside this import checkpoint.
+
+## Remaining acceptance gates
+
+- Establish a versioned, artifact-level inventory including changed and shaded JARs, embedded dependency notices, corresponding-source obligations where applicable, the remaining non-Maven files, all fonts and images.
+- Reconcile PatternFly v4 exact provenance and font-specific license evidence; verify notices remain present in both archives.
+- Identify approved GoreeCloud Identity visual assets and resolve retained upstream marks without erasing attribution.
+- Preserve backend REST and login protocol compatibility; qualify any source/asset removal in both databases and browser flows.
+- Complete independent review, signing, operational MIPS and release gates. Do not publish runtime distribution artifacts or assert Stable/Anchor on this evidence.
+
+This document consolidates existing retained evidence and a scoped source/inventory comparison. No license change, asset deletion, new third-party source download or distribution publication was performed.
