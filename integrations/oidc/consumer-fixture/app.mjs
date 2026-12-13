@@ -36,7 +36,7 @@ async function handle(req,res) {
     if(url.origin!==origin)return reply(res,400);
     if(req.method==="GET" && ["/","/reauthenticate"].includes(url.pathname) && !url.search) {
         if(sessions.subject(getCookie(req,"consumer_session")))return reply(res,409);
-        const pre=sessions.create({fresh:url.pathname==="/reauthenticate"});
+        const pre=sessions.create({fresh:url.pathname==="/reauthenticate",previous:getCookie(req,"consumer_pre")});
         if(!pre)return reply(res,503);
         return reply(res,200,input.form.replace(input.csrf,pre.csrf),{"Content-Type":"text/html; charset=utf-8","Set-Cookie":cookie("consumer_pre",pre.id)});
     }
@@ -83,15 +83,24 @@ async function handle(req,res) {
         const result=sessions.consume(getCookie(req,"consumer_pre"),url.searchParams.get("state"));
         if(result.status!==200)return reply(res,result.status);
         const {tx}=result;
-        if(sessions.subject(getCookie(req,"consumer_session")))return reply(res,409);
-        const tokens=await oidc.authorizationCodeGrant(config,url,{expectedState:tx.state,expectedNonce:tx.nonce,pkceCodeVerifier:tx.verifier,
-            ...(tx.fresh?{maxAge:0}:{})});
-        const claims=tokens.claims();
-        assert(claims && typeof claims.sub==="string" && claims.sub.length>0);
-        const info=await oidc.fetchUserInfo(config,tokens.access_token,claims.sub);
-        assert.deepEqual(Object.keys(info).sort(),["sub"]);
-        const session=sessions.establish(claims.sub);
-        if(!session)return reply(res,503);
+        const clearPre={"Set-Cookie":cookie("consumer_pre","",0)};
+        if(sessions.subject(getCookie(req,"consumer_session")))return reply(res,409,"",clearPre);
+        let subject;
+        try {
+            const tokens=await oidc.authorizationCodeGrant(config,url,{expectedState:tx.state,expectedNonce:tx.nonce,pkceCodeVerifier:tx.verifier,
+                ...(tx.fresh?{maxAge:0}:{})});
+            const claims=tokens.claims();
+            assert(claims && typeof claims.sub==="string" && claims.sub.length>0);
+            const info=await oidc.fetchUserInfo(config,tokens.access_token,claims.sub);
+            assert.deepEqual(Object.keys(info).sort(),["sub"]);
+            subject=claims.sub;
+        } catch {
+            // Do not reflect provider error details, authorization codes or tokens.
+            // The matched transaction is already consumed; require a new start.
+            return reply(res,400,"Sign-in did not complete. Start again.",clearPre);
+        }
+        const session=sessions.establish(subject);
+        if(!session)return reply(res,503,"",clearPre);
         return reply(res,303,"",{Location:"/session","Set-Cookie":[cookie("consumer_pre","",0),cookie("consumer_session",session)]});
     }
     return reply(res,404);

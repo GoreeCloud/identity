@@ -26,9 +26,12 @@ export class FixtureSessions {
             for (const [key,value] of map)
                 if(value.expires<=now) map.delete(key);
     }
-    create({fresh=false}={}) {
+    create({fresh=false, previous}={}) {
         if(typeof fresh!=="boolean") throw new Error("Invalid authentication mode");
         this.#prune();
+        // Replace only the pre-login record identified by this browser's cookie.
+        // Never remove an authenticated session or a different browser's record.
+        this.#prelogin.delete(previous);
         if(this.#prelogin.size+this.#sessions.size>=this.#limit) return null;
         const id=randomState(), csrf=randomState();
         this.#prelogin.set(id,{csrf,fresh,expires:this.#now()+120000});

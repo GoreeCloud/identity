@@ -75,3 +75,19 @@ test("fresh authentication mode is bound to the one-time server transaction",()=
     assert.equal(store.consume(fresh.id,tx.state).tx.fresh,true);
     assert.throws(()=>store.create({fresh:"true"}));
 });
+
+test("replacement pre-login cancels stale transactions but preserves independent users",()=>{
+    const store=new FixtureSessions({limit:3});
+    const a=store.create(),b=store.create(),c=store.establish("synthetic-c");
+    const tx=store.begin(a.id,a.csrf),other=store.begin(b.id,b.csrf);
+    assert.equal(store.create(),null);
+    const replacement=store.create({previous:a.id});
+    assert(replacement && replacement.id!==a.id);
+    assert.equal(store.consume(a.id,tx.state).status,403);
+    assert.equal(store.begin(replacement.id,a.csrf),null);
+    assert(store.begin(replacement.id,replacement.csrf));
+    assert.equal(store.consume(b.id,other.state).status,200);
+    assert.equal(store.subject(c),"synthetic-c");
+    assert(store.create({previous:c}));
+    assert.equal(store.subject(c),"synthetic-c");
+});

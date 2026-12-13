@@ -213,6 +213,48 @@ def qualify_consumer(request, new_opener, LoginForm, base, realm, admin_token, u
         assert json.loads(app_request("/session")[0])["sub"] == expected_subjects[username]
         assert json.loads(app_request("/session", client=second)[0])["sub"] == expected_subjects[other_user]
         print("Sign In with Identity: explicit fresh authentication, library-enforced auth_time and active-session guard passed.", flush=True)
+
+        # A cancelled or failed authorization must not establish a local
+        # session, reflect provider details or leave its transaction reusable.
+        app_request("/sign-out", data={"csrf_token": logout_token(browser)}, expected=204)
+        target = start(browser, begin_form(browser, jar))
+        state = urllib.parse.parse_qs(target.query)["state"][0]
+        cancelled = "/callback?" + urllib.parse.urlencode({"state": state, "iss": issuer, "error": "access_denied",
+                                                           "error_description": "synthetic-untrusted-description"})
+        body, _ = app_request(cancelled, expected=400)
+        assert body == b"Sign-in did not complete. Start again."
+        assert not any(c.name == "consumer_pre" for c in jar)
+        app_request("/session", expected=401)
+        app_request(cancelled, expected=403)
+
+        target = start(browser, begin_form(browser, jar))
+        state = urllib.parse.parse_qs(target.query)["state"][0]
+        failed = "/callback?" + urllib.parse.urlencode({"state": state, "iss": issuer, "code": "synthetic-invalid-code"})
+        body, _ = app_request(failed, expected=400)
+        assert body == b"Sign-in did not complete. Start again."
+        assert not any(c.name == "consumer_pre" for c in jar)
+        app_request("/session", expected=401)
+        app_request(failed, expected=403)
+
+        target = start(browser, begin_form(browser, jar))
+        old_state = urllib.parse.parse_qs(target.query)["state"][0]
+        old_pre = copy(next(c for c in jar if c.name == "consumer_pre"))
+        stale_jar = http.cookiejar.CookieJar()
+        stale_jar.set_cookie(old_pre)
+        stale_agent = new_opener(urllib.request.HTTPCookieProcessor(stale_jar))
+        replacement_csrf = begin_form(browser, jar)
+        app_request("/callback?" + urllib.parse.urlencode({"state": old_state, "error": "access_denied"}),
+                    client=stale_agent, expected=403)
+        target = start(browser, replacement_csrf)
+        _, headers = request(target.path + "?" + target.query, client=browser,
+                             accept="text/html", expected=302, with_headers=True)
+        result = urllib.parse.urlsplit(headers["Location"])
+        assert result._replace(query="", fragment="").geturl() == callback and not result.fragment
+        _, headers = app_request(result.path + "?" + result.query, expected=303)
+        assert headers["Location"] == "/session"
+        assert json.loads(app_request("/session")[0])["sub"] == expected_subjects[username]
+        assert json.loads(app_request("/session", client=second)[0])["sub"] == expected_subjects[other_user]
+        print("Sign In with Identity: cancelled/invalid authorization recovery, stale transaction rejection and fresh SSO retry passed.", flush=True)
     finally:
         if app.poll() is None:
             app.terminate()

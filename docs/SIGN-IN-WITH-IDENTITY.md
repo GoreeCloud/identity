@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.12 |
+| Internal document revision | rev.13 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T14:01:42+00:00 |
+| Last edited | 2026-12-13T14:04:49+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -77,6 +77,12 @@ One additional local unit test verifies session-bound termination, replay reject
 The disposable relying party distinguishes SSO re-entry from a new authentication ceremony. While a valid application session is present, the ordinary and fresh sign-in routes reject a new start (HTTP 409), and the callback rejects an overlapping active session before exchanging a code. This avoids the normal sequential session-overwrite path; it is not a complete multi-process concurrency or session-fixation assessment.
 
 After application-local sign-out, the separate `/reauthenticate` route creates a server-bound one-time transaction with fresh authentication mode. The OIDC request sets `prompt=login` and `max_age=0`, and the maintained client library checks `auth_time` with `maxAge:0` using its normal clock tolerance. The mode is stored server-side, not accepted from callback or form input. The runtime fixture checks actual credential-prompt rendering, successful fresh authentication for the intended synthetic subject and unaffected access for the other account. This is not MFA step-up or account recovery. One additional unit test and all 30 prior local regressions passed; hosted runtime verification remains necessary. No new runtime dependency or production interface is introduced.
+
+## Sign-in failure recovery
+
+The disposable relying party now replaces the earlier pre-login record when the same browser starts a new form. The replacement invalidates the old transaction without touching other browsers' transactions or authenticated sessions. A matched callback consumes its transaction once; a failed exchange or validation returns generic retry guidance and expires the pre-login cookie, without reflecting provider errors or token material. Invalid state does not consume the unrelated valid transaction. This is ordinary sign-in retry handling, not account or credential recovery.
+
+The runtime driver supplies synthetic cancellation and invalid-code responses with the expected issuer and state, verifies no application session is established, rejects replay, replaces an abandoned transaction, rejects its old cookie, and attempts a successful new SSO transaction while preserving the other account's session. These synthetic failure inputs are not evidence of actual provider consent UI or a browser cancellation flow. One additional unit test verifies replacement at capacity, stale transaction rejection and independent session preservation. All 32 local regression tests, syntax, source and diff checks passed; full hosted runtime acceptance is pending. The bounded single-process store remains a test fixture, not a production session-management implementation.
 
 ## Qualification
 
