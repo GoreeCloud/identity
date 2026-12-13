@@ -17,6 +17,14 @@ jobs:
       - run: python3 tools/check-source.py
       - run: python3 tools/test-distribution-evidence.py
       - run: python3 integrations/oidc/test_client_registration.py
+      - run: python3 integrations/web/test_sign_in.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/gc-ui
+          ref: bdef9afce94e60ac5845f6378c08eedec18244ca
+          path: .gc-ui-review
+          persist-credentials: false
+      - run: python3 integrations/web/verify_gc_ui.py .gc-ui-review
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.9.0'

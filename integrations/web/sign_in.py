@@ -1,0 +1,30 @@
+"""Server-rendered GC UI sign-in control; delegates authentication to the app."""
+from html import escape
+import re
+
+_PATH = re.compile(r"/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*\Z")
+_CSRF = re.compile(r"[A-Za-z0-9._~+/=-]{16,512}\Z")
+
+
+def render_sign_in_form(action, csrf_token, *, available=True):
+    """Return native HTML. The app must validate CSRF and own the OIDC flow.
+
+    The action is a same-origin, root-relative application POST endpoint.
+    No issuer, password, token exchange or external navigation is implemented here.
+    Use a trusted server-generated CSRF token. Render unavailable controls disabled.
+    """
+    if type(available) is not bool:
+        raise ValueError("available must be a boolean")
+    if not isinstance(action, str) or len(action) > 200 or not _PATH.fullmatch(action):
+        raise ValueError("Expected a canonical same-origin POST route")
+    if not isinstance(csrf_token, str) or not _CSRF.fullmatch(csrf_token):
+        raise ValueError("Expected a server-generated CSRF token")
+    disabled = "" if available else " disabled"
+    status = "" if available else '<p class="gc-support" role="status">Identity sign-in is unavailable.</p>'
+    return (
+        f'<form method="post" action="{escape(action, quote=True)}">'
+        f'<input type="hidden" name="csrf_token" value="{escape(csrf_token, quote=True)}">'
+        f'<button class="gc-button gc-button--lg" type="submit"{disabled}>'
+        'Sign In with Identity</button>'
+        f'{status}</form>'
+    )
