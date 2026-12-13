@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: '24.9.0'
       - name: Session iframe security regression tests
-        run: node --test tools/session-iframe.test.mjs
+        run: node --test tools/session-iframe.test.mjs tools/verify-id-token.test.mjs
   engine:
     name: engine-build-and-smoke
     runs-on: ubuntu-latest
@@ -34,6 +34,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.9.0'
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test

@@ -1,0 +1,37 @@
+# Sign In with Identity
+
+| Document control | Value |
+| --- | --- |
+| Internal document revision | rev.1 |
+| External document version | 0.1 (development draft) |
+| Last edited | 2026-12-13 |
+| Status | Integration contract proposal; isolated conformance fixture; no deployment |
+
+Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
+
+## Consumer integration
+
+| Setting | Native public client | Confidential server-side web client |
+| --- | --- | --- |
+| Client identity | Unique per app/platform | Unique per service |
+| Client authentication | None; no embedded client secret | Server-held credential; never sent to frontend |
+| Flow | Authorization code, PKCE S256 | Authorization code, PKCE S256 |
+| Redirect | Platform-claimed HTTPS URI or approved native redirect; desktop loopback where appropriate | Exact HTTPS callback |
+| Session | System authentication browser, protected OS token storage | Backend session, Secure/HttpOnly cookies |
+| Initial scope | openid; profile only when required | openid; profile only when required |
+
+Register each client through an authorized administrator with precise redirects and least privilege. Disable implicit and resource-owner password grants for consumer clients; no wildcard callbacks or open dynamic registration. Obtain the approved issuer and discover endpoints via its `/.well-known/openid-configuration`. No operational issuer/domain is approved by this document.
+
+On the user-facing Sign In with Identity action, create a transaction-bound random state, nonce and PKCE verifier; launch the authorization endpoint using the discovered issuer. On callback, compare state, enforce the redirect and issuer, exchange the code with the verifier, and validate the signed ID token against the trusted issuer's JWKS, allowed algorithms, issuer, audience/authorized party, nonce and lifetime. Use a maintained platform OIDC library; the test verifier in tools is not a production SDK. Keep access tokens audience-scoped; identity keys are issuer plus subject, not email. Do not use an ID token as an API bearer token. App roles and API authorization are separately enforced.
+
+The first interactive authentication establishes an Identity browser session. Other registered clients may reuse it when policy, consent, session lifetime and the user agent permit. An unauthenticated silent request returns login_required; do not bypass interactive login. Applications can request step-up or reauthentication when appropriate. Logout and revocation use supported OIDC/OAuth endpoints; individual app sessions and offline JWT expiration still require enforcement. Service-to-service credentials are a distinct authorization flow, not a user sign-in button.
+
+## UI and privacy
+
+Exact visible label: **Sign In with Identity**. Final design uses approved GoreeCloud UI components and official assets; no invented brand mark. Native/system authentication, accessibility, consent, account selection, MFA/passkeys and recovery must be qualified. No app collects the Identity password directly. Limit scopes and disclosures; no advertising or tracking. First-party clients are admitted by authorized registration; external third-party onboarding requires separately approved trust and privacy review.
+
+## Qualification
+
+The isolated two-client fixture uses a public native client and a confidential web client, different exact redirects, shared browser-cookie session, PKCE, nonce, signature verification and per-client ID token audience. Tests include no-session silent denial, invalid redirect rejection, cross-client SSO without entering a password twice, and denial of account/admin access. Both embedded and MariaDB smoke runs exercise it. The fixture does not represent actual deployed apps, physical browser/native-device compatibility, MFA, consent UI or production session enforcement. Existing protected branches, MIPS and release gates remain unchanged.
+
+References: https://openid.net/specs/openid-connect-core-1_0.html ; https://www.rfc-editor.org/rfc/rfc8252 ; https://www.rfc-editor.org/rfc/rfc9700 .
