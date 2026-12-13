@@ -1,12 +1,14 @@
 """Actual pinned Dynamic Websites request handler over disposable loopback TLS."""
 from copy import copy
 from html.parser import HTMLParser
+import http.client
 import http.cookiejar
 import json
 import os
 from pathlib import Path
 import secrets
 import select
+import ssl
 import subprocess
 import urllib.error
 import urllib.parse
@@ -115,6 +117,29 @@ def qualify_website(request, new_opener, LoginForm, base, realm, token, username
             assert result._replace(query="", fragment="").geturl() == callback and not result.fragment
             return result.path + "?" + result.query
 
+        # Exercise the transport boundary before beginning authentication.
+        # All requests stay on the disposable loopback listener, even when
+        # the supplied Host header is deliberately incorrect.
+        for headers, target, body, expected in (
+            ({"Host": "foreign.example.invalid"}, "/auth/identity/start", None, 400),
+            ({"Forwarded": "host=foreign.example.invalid;proto=https"}, "/auth/identity/start", None, 400),
+            ({"X-Forwarded-Host": "foreign.example.invalid"}, "/auth/identity/start", None, 400),
+            ({}, "/auth/identity/../identity/start", None, 400),
+            ({}, "/auth/identity/start#fragment", None, 400),
+            ({"Content-Type": "application/x-www-form-urlencoded"}, "/auth/identity/start", b"x" * 1025, 413),
+        ):
+            # urllib removes URL fragments locally; send the raw target via
+            # HTTPSConnection to test rejection at the listener itself.
+            conn = http.client.HTTPSConnection(parsed.hostname, parsed.port,
+                                                context=ssl.create_default_context(cafile=str(cert)), timeout=10)
+            try:
+                conn.request("POST" if body is not None else "GET", target, body=body, headers=headers)
+                result = conn.getresponse()
+                assert result.status == expected, "Website transport denial mismatch"
+                assert result.getheader("Cache-Control") == "no-store"
+                assert result.read() == b""
+            finally:
+                conn.close()
         path = "/api/v1/private/status"
         app(path, 401)
         csrf, headers = form("/auth/identity/start")

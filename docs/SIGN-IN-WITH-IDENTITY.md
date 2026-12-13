@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.18 |
+| Internal document revision | rev.19 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T14:41:28+00:00 |
+| Last edited | 2026-12-13T14:44:28+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -117,6 +117,12 @@ Exact Identity 04c13ebbf304520d6306fec7e6bf90c3451c2cf1 passed both mandatory ho
 This candidate pins that newer consumer revision, retains the previously qualified protocol assertions and adds a disposable loopback HTTPS listener importing the original Fetch request boundary directly. The fixture checks the exact consumer source revision and tracked worktree; uses the ephemeral fixture TLS certificate, trusted origin, bounded request headers/body and timeouts, canonical raw target checks, no forwarded headers, exact synthetic confidential registration and explicit synthetic subject permission. It preserves distinct Set-Cookie headers. The protocol driver uses certificate validation and separate application/issuer cookie jars on the shared loopback hostname. It exercises actual engine sign-in, same-origin initiation, cross-browser CSRF and callback rejection, secure host-only cookie attributes, session rotation, protected GET/HEAD access, callback replay, active session guard, local sign-out, stale-cookie denial and SSO re-entry. The listener is disposable, not a production web server. Separate cookie jars do not establish real browser SameSite behavior or cross-site cookie isolation.
 
 All 32 existing Identity regressions and seven focused consumer tests passed locally; syntax, source and diff checks passed. The actual HTTPS transport suite is pending hosted embedded and MariaDB qualification. No runtime dependency or consumer source change, public website route activation, persistent session storage, live credential or account change, deployment or release. Rollback via reviewed revert to the prior fully qualified revision.
+
+## Transport denial coverage and browser trust boundary
+
+The preceding HTTPS candidate 9d84bd47cff9458491a0883c6ad5a66ce2995876 passed hosted source integrity, pinned consumer installation/audit and consumer tests in [run 49122996485](https://github.com/GoreeCloud/identity/actions/runs/49122996485); engine build and runtime remain pending at observation. The follow-up adds six negative HTTPS transport assertions before sign-in: incorrect Host, Forwarded and X-Forwarded-Host headers, noncanonical dot-segment and fragment-bearing raw targets, and a body exceeding 1024 bytes. All requests target only the disposable loopback TLS listener with certificate verification. Each must return the expected denial, no-store and an empty body. No listener behavior or production configuration changed. Python syntax, source and diff checks passed; the added network assertions have not executed locally.
+
+The local installed Chromium is available, but the certutil utility for preparing an isolated certificate trust database is absent. Real-browser TLS and SameSite acceptance are therefore deferred pending a reviewed scoped trust setup. Do not disable certificate verification, modify the user's trust store or infer real-browser behavior from separate Python cookie jars. Retain the follow-up separately until the preceding exact hosted result is known.
 
 ## Qualification
 
