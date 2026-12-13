@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T14:58:17+00:00 |
+| Last edited | 2026-12-13T15:03:00+00:00 |
 | Status | Development evidence; redistribution clearance outstanding |
 | Owning source | GoreeCloud/identity/docs/DISTRIBUTION-RIGHTS.md |
 
@@ -33,6 +33,14 @@ The 41 changed digests between 432683e and 2b9d7ef are exclusively paths for imp
 Distribution evidence schema 3 now retains each whole-JAR SHA-256 and a secondary SHA-256 of a canonical sorted JSON list of relative file paths and their uncompressed content SHA-256 digests. It records file counts and candidate license/notice paths and hashes, without copying their contents to CI evidence. The fingerprint ignores entry ordering, compression and ZIP timestamps; it is not an archive signature, legal clearance, a complete nested dependency inventory or proof of reproducible executable behavior. The existing whole-archive, SBOM, vendor boundaries and ZIP/TAR parity checks remain intact. Invalid ZIPs and unsafe or duplicate paths fail rather than silently receiving a fingerprint.
 
 Seven distribution-evidence tests and all 26 other local regressions passed, including equivalence across archive metadata changes, changed file content/path detection, notice inventory and invalid archive rejection. Actual full-distribution schema 3 evidence requires hosted qualification. Future comparisons must use the same fingerprint schema; old reports cannot be upgraded without the original archive bytes.
+
+## Qualified content evidence and expanded asset inventory
+
+Exact 57a96b6471718bc2e62fc59010d1f4f3bc65c777 passed both mandatory hosted checks in [run 49124723465](https://github.com/GoreeCloud/identity/actions/runs/49124723465), including actual HTTPS website and authorization smoke in embedded and MariaDB environments. Schema 3 evidence verifies fingerprints for all 481 JARs and covers 97,257 regular file entries. It found 289 candidate notice paths in 218 JARs (87 distinct notice digests). This is a filename-based candidate inventory, not a determination that the other JARs lack applicable notices or that any notice satisfies redistribution duties. The ZIP SHA-256 is 0556b8eba065326b560ecbb83a2d2a421e9c22f0fbb282819d3edb70442e2c95; the SBOM contains 993 entries (514 Maven), no reported findings, seven supplemental notices and 509 matching archive files.
+
+Schema 4 extends the same content fingerprint without changing its algorithm. Every regular non-JAR file in the outer distribution is now recorded with path, byte count and digest, reusing the complete ZIP hash map for TAR parity. Each JAR records candidate theme asset paths, sizes and digests for common image and font extensions, including SVG. An SVG candidate may be an image, font or executable markup; no rendering or content-type or rights determination is implied. The inventory covers matching paths under theme/ in directly packaged JARs; it is not a complete recursive inventory of embedded archives, images outside theme paths, or assets without recognized extensions. Existing font and notice inventories and gates are preserved. All 33 local regressions, syntax, source and diff checks passed, including candidate inclusion/exclusion, loose-file attribution and complete outer-file counts in the synthetic fixture. Actual schema 4 distribution acceptance awaits hosted CI.
+
+PatternFly v4 npm registry metadata for 4.224.5 confirms MIT declaration and SHA-512 integrity exactly matching the retained pnpm lockfile. It provides no gitHead, and exact version tag prefix queries v4.224 and 4.224 returned no refs in the upstream patternfly/patternfly repository at this checkpoint. This is a scoped lookup, not proof that no corresponding commit exists. Exact source mapping and asset-specific terms remain open; no license notice is synthesized or copied from an unrelated release.
 
 ## Residual upstream branding
 

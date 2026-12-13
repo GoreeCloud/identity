@@ -73,9 +73,18 @@ def jar_content_evidence(data):
         notices = [record for record in records if re.match(
             r"^(LICENSE|LICENCE|NOTICE|COPYING|COPYRIGHT|ADDITIONAL_LICENSE_INFO)([._-]|$)",
             PurePosixPath(record["path"]).name, re.IGNORECASE)]
+        # SVG can contain image, font or executable markup: record it as a
+        # candidate without parsing, rendering or asserting its rights.
+        assets = [dict(record, bytes=jar.getinfo(record["path"]).file_size)
+                  for record in records
+                  if record["path"].startswith("theme/")
+                  and PurePosixPath(record["path"]).suffix.lower() in {
+                      ".svg", ".png", ".ico", ".jpg", ".jpeg", ".gif", ".webp",
+                      ".avif", ".bmp", ".woff", ".woff2", ".ttf", ".otf", ".eot"}]
         return {"content_sha256": digest(json.dumps(records, ensure_ascii=True,
                                                     separators=(",", ":")).encode("ascii")),
-                "content_files": len(records), "notice_candidates": notices}
+                "content_files": len(records), "notice_candidates": notices,
+                "theme_asset_candidates": assets}
 
 
 def verify_tar_parity(tar_path, expected):
@@ -168,11 +177,15 @@ def inspect(archive_path, source_commit, extract_to, tar_path=None):
             if path not in archive.namelist() or digest(archive.read(path)) != expected:
                 raise ValueError("Missing or modified distribution attribution: " + name)
             attribution.append({"path": path, "sha256": expected})
-        tar_report = verify_tar_parity(tar_path, zip_file_hashes(archive)) if tar_path is not None else None
+        hashes = zip_file_hashes(archive)
+        loose_files = [{"path": name, "bytes": archive.getinfo(name).file_size, "sha256": value}
+                       for name, value in sorted(hashes.items()) if not name.endswith(".jar")]
+        tar_report = verify_tar_parity(tar_path, hashes) if tar_path is not None else None
         archive.extractall(extract_to)
-    return {"schema": 3, "source_commit": source_commit,
+    return {"schema": 4, "source_commit": source_commit,
             "distribution": {"filename": archive_path.name, "sha256": file_digest(archive_path), "bytes": archive_path.stat().st_size},
             "jars": sorted(jars, key=lambda x: x["path"]),
+            "loose_files": loose_files,
             "vendor_javascript": sorted(vendor_scripts),
             "reviewed_license_notices": notices,
             "root_attribution": attribution,

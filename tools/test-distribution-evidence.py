@@ -22,6 +22,8 @@ class DistributionEvidenceTests(unittest.TestCase):
             if extra:
                 vendor.writestr(prefix + extra, "fixture")
             vendor.writestr(prefix + "vendor/patternfly-v5/assets/fonts/example.woff2", b"synthetic font fixture")
+            vendor.writestr(prefix + "vendor/patternfly-v5/assets/images/example.svg", b"<svg/>")
+            vendor.writestr("unrelated/other.png", b"not a theme asset")
         path = directory / "fixture.zip"
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr("server/lib/keycloak-themes-vendor-26.8.2.jar", jar.getvalue())
@@ -51,7 +53,16 @@ class DistributionEvidenceTests(unittest.TestCase):
             report = evidence.inspect(archive, "a"*40, p/"unpacked")
             self.assertEqual(report["distribution"]["sha256"], evidence.file_digest(archive))
             self.assertEqual(len(report["jars"]), 3)
-            self.assertEqual(report["schema"], 3)
+            self.assertEqual(report["schema"], 4)
+            assets = [a for j in report["jars"] for a in j["theme_asset_candidates"]]
+            self.assertEqual(len(assets), 2)
+            self.assertEqual({Path(a["path"]).suffix for a in assets}, {".svg", ".woff2"})
+            self.assertEqual(next(a for a in assets if a["path"].endswith(".svg"))["sha256"],
+                             evidence.digest(b"<svg/>"))
+            self.assertEqual(len(report["loose_files"]), 9)
+            self.assertTrue(all(not f["path"].endswith(".jar") for f in report["loose_files"]))
+            self.assertEqual(next(f for f in report["loose_files"] if f["path"] == "server/NOTICE")["sha256"],
+                             evidence.file_digest(evidence.ROOT / "NOTICE"))
             for jar in report["jars"]:
                 self.assertEqual(len(jar["content_sha256"]), 64)
                 self.assertGreater(jar["content_files"], 0)
@@ -138,6 +149,8 @@ class DistributionEvidenceTests(unittest.TestCase):
                     with zipfile.ZipFile(archive) as source:
                         self.assertEqual(report["tar_distribution"]["matching_files"], len(source.namelist()))
                     self.assertEqual(report["tar_distribution"]["sha256"], evidence.file_digest(tar))
+                    self.assertEqual(len(report["loose_files"]) + len(report["jars"]),
+                                     report["tar_distribution"]["matching_files"])
 
     def test_missing_root_attribution(self):
         with tempfile.TemporaryDirectory() as work:
