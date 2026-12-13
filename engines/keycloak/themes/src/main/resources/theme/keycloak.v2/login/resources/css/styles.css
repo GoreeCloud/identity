@@ -1,5 +1,4 @@
 :root {
-    --keycloak-bg-logo-url: url("../img/keycloak-bg-darken.svg");
     --keycloak-card-top-color: var(--pf-v5-global--palette--blue-400);
 }
 
@@ -24,8 +23,8 @@
 /* Info section */
 
 .login-pf body {
-    background: var(--keycloak-bg-logo-url) no-repeat center center fixed;
-    background-size: cover;
+    /* Neutral fallback; no upstream background artwork. */
+    background: #1b1b1b;
     height: 100%;
 }
 

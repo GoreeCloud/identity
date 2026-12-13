@@ -172,7 +172,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             welcome = request("/", accept="text/html").decode()
             assert "<title>Welcome to GoreeCloud Identity</title>" in welcome
             assert '<p class="kc-brand">GoreeCloud Identity</p>' in welcome
-            assert "/logo.svg" not in welcome
+            assert "/logo.svg" not in welcome and "/background.svg" not in welcome
             print("Discovery, admin authentication/denial, console exclusion and text-first welcome branding passed.", flush=True)
 
             realm = "identity-ci"

@@ -1,6 +1,6 @@
-.pf-v5-c-background-image {
-  /* Change background size so that the image covers the entire background. */
-  --pf-v5-c-background-image--BackgroundSize: cover;
+body[data-page-id="welcome"] {
+  background: #1b1b1b;
+  min-height: 100vh;
 }
 
 .pf-v5-c-login__container {

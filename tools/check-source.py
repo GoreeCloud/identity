@@ -44,9 +44,12 @@ theme = engine / "themes/src/main/resources/theme"
 for rel in ("keycloak/login/resources/css/login.css", "keycloak.v2/login/resources/css/styles.css"):
     css = (theme / rel).read_text()
     assert "keycloak-logo-text." not in css and "--keycloak-logo-url" not in css, rel
+    assert "keycloak-bg" not in css and "background: #1b1b1b;" in css, rel
     assert not re.search(r"div\.kc-logo-text\s+span\s*\{[^}]*display\s*:\s*none", css), rel
 welcome = (theme / "keycloak/welcome/index.ftl").read_text()
 assert '<p class="kc-brand">${productName}</p>' in welcome and '/logo.svg"' not in welcome
+assert "/background.svg" not in welcome and "pf-v5-c-background-image" not in welcome
+assert "background: #1b1b1b;" in (theme / "keycloak/welcome/resources/css/welcome.css").read_text()
 # Keep the exact build exclusions aligned with the distribution evidence gate.
 excluded_logos = {
     'theme/keycloak.v2/login/resources/img/keycloak-logo-text.svg',

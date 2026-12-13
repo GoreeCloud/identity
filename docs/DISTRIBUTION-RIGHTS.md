@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T15:14:51+00:00 |
+| Last edited | 2026-12-13T15:18:34+00:00 |
 | Status | Development evidence; redistribution clearance outstanding |
 | Owning source | GoreeCloud/identity/docs/DISTRIBUTION-RIGHTS.md |
 
@@ -76,6 +76,12 @@ Exact 9c84f928fd8f24ca8d6d02f39cc3cb1a1667501d passed both mandatory hosted chec
 Four obsolete default logo files remain in that qualified package: v2 login keycloak-logo-text.svg (7,009 bytes), legacy login keycloak-logo-text.png (19,994 bytes), legacy login keycloak-logo.png (5,281 bytes), and welcome logo.svg (7,009 bytes). A scoped tracked-source reference search after the text-first change found no active references to those paths in the retained engine. The follow-up excludes exactly those four resource paths in the themes Maven module, totaling 39,293 uncompressed bytes in the prior package. Original tracked source files, upstream attribution and Git history remain intact. The distribution evidence gate rejects their exact paths in directly packaged JARs and matching loose outer files; unrelated custom logos, shared favicon, backgrounds, fonts and other resources remain allowed. Tests cover every excluded path, a loose-file reintroduction and permitted unrelated logo/favicon fixtures. This is not a general trademark filter, nor a source deletion.
 
 All 34 local regressions, syntax, source and diff checks passed. Hosted archive absence, actual login/SSO regression and distribution acceptance await the new candidate. Third-party custom themes that directly reference these obsolete image URLs may require migration to their own rights-cleared resources. No installed or production themes were assessed or changed. Rollback is a reviewed revert of the narrow resource exclusions and corresponding gate. Retained backgrounds, favicon, asset rights, browser visual review and native GC UI conformance remain separate work.
+
+## Neutral fallback backgrounds
+
+The logo-exclusion candidate f2251803b5087b077f4e65f0fa7fbd60563b2fb4 passed source integrity, the imported-server build and embedded runtime in [run 49126470985](https://github.com/GoreeCloud/identity/actions/runs/49126470985); MariaDB and distribution assessment were pending at observation. The subsequent local candidate replaces the three active default upstream background-image references in legacy login, v2 login and welcome with a neutral solid background (#1b1b1b). The existing legacy mobile background rule and realm-specific display names remain intact. The welcome background-image element is removed and a page-scoped CSS rule provides the solid background. This is a minimal fallback, not a final approved visual identity. Source assertions prohibit reintroduction of the referenced background artwork in the two default login styles and welcome template; actual-server smoke checks that the rendered welcome HTML omits the obsolete image URL.
+
+All 34 local regressions, source, syntax and diff checks passed. The original artwork files remain tracked and the background resources are still packaged until the replacement is independently qualified. Shared favicon and all other authentication resources remain unchanged. Real browser appearance, contrast across all supported modes, responsive behavior and custom-theme dependencies remain unqualified. No production configuration, asset deletion or dependency change. Rollback via reviewed revert. Retain the new candidate separately until the preceding exact hosted result is known.
 
 ## Remaining acceptance gates
 
