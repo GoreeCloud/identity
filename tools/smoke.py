@@ -22,6 +22,7 @@ from sso_fixture import qualify_sso
 from consumer_fixture import qualify_consumer
 from dynamic_consumer import qualify_dynamic
 from dynamic_website import qualify_website
+from mariadb_recovery import restore_database
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -76,11 +77,16 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
     if db_fixture is not None:
         assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
         assert re.fullmatch(r"[0-9]{1,5}", db_fixture) and 1 <= int(db_fixture) <= 65535
-        db_password = os.environ["IDENTITY_CI_MARIADB_PASSWORD"]
+        db_password = os.environ.pop("IDENTITY_CI_MARIADB_PASSWORD")
+        recovery = {name: os.environ.pop("IDENTITY_CI_RECOVERY_" + name)
+                    for name in ("SOURCE", "TARGET", "NONCE", "PORT", "PASSWORD")}
         assert len(db_password) >= 32
         env.update(KC_DB="mariadb", KC_DB_URL=f"jdbc:mariadb://127.0.0.1:{db_fixture}/identity_ci?sslMode=disable",
                    KC_DB_USERNAME="identity_ci", KC_DB_PASSWORD=db_password)
         env.pop("IDENTITY_CI_MARIADB_PASSWORD", None)
+        for name in tuple(env):
+            if name.startswith("IDENTITY_CI_RECOVERY_"):
+                env.pop(name)
 
     # A fresh fixture-only certificate: validate both trust and IP SAN.
     # Never disable certificate checks or relax the server's Secure cookies.
@@ -301,5 +307,41 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
                 persisted_account = json.loads(request(prefix + "/account/", token=fresh_tokens["access_token"]))
                 assert persisted_account["username"] == "native-user"
                 print("MariaDB realm, native user, client and account access persisted across Identity restart.", flush=True)
+
+                # Capture nonsecret identity and signing-key evidence before a
+                # clean stop. Restore into a distinct, empty synthetic DB.
+                def recovery_state(admin):
+                    realm_record = json.loads(request("/admin/realms/" + realm, token=admin))
+                    account_records = json.loads(request("/admin/realms/" + realm + "/users?username=native-user&exact=true", token=admin))
+                    client_records = json.loads(request("/admin/realms/" + realm + "/clients?clientId=native-ci", token=admin))
+                    assert len(account_records) == len(client_records) == 1
+                    assert account_records[0]["username"] == "native-user"
+                    assert client_records[0]["clientId"] == "native-ci"
+                    keys = json.loads(request(prefix + "/protocol/openid-connect/certs"))["keys"]
+                    signing = sorted((k["kid"], k["n"], k["e"]) for k in keys if k.get("kty") == "RSA" and k.get("use") == "sig")
+                    assert signing
+                    return (realm_record["id"], account_records[0]["id"], client_records[0]["id"], signing)
+
+                expected_state = recovery_state(fresh_admin)
+                stop_server(process)
+                target_port = recovery["PORT"]
+                target_password = recovery["PASSWORD"]
+                assert re.fullmatch(r"[0-9]{1,5}", target_port) and len(target_password) >= 32
+                restore_database(work, recovery["SOURCE"],
+                                 recovery["TARGET"], recovery["NONCE"],
+                                 db_fixture, target_port)
+                env.update(KC_DB_URL=f"jdbc:mariadb://127.0.0.1:{target_port}/identity_ci?sslMode=disable",
+                           KC_DB_PASSWORD=target_password)
+                process = start_server(output)
+                assert wait_for_discovery(process)["issuer"] == base + "/realms/master"
+                restored_admin = json.loads(request(token_path, data=credentials))["access_token"]
+                assert recovery_state(restored_admin) == expected_state
+                recovered = json.loads(request(native_token, data=authorize()))
+                recovered_user = json.loads(request(prefix + "/protocol/openid-connect/userinfo", token=recovered["access_token"]))
+                assert recovered_user["sub"] == expected_state[1]
+                recovered_account = json.loads(request(prefix + "/account/", token=recovered["access_token"]))
+                assert recovered_account["username"] == "native-user"
+                request(prefix + "/account/", expected=401)
+                print("MariaDB logical backup and isolated restore: realm, user, client, signing keys and fresh native account access verified.", flush=True)
         finally:
             stop_server(process)

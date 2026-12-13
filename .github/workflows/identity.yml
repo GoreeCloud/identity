@@ -16,6 +16,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: python3 tools/check-source.py
       - run: python3 tools/test-distribution-evidence.py
+      - run: python3 tools/test-mariadb-recovery.py
       - run: python3 integrations/oidc/test_client_registration.py
       - run: python3 integrations/web/test_sign_in.py
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -80,7 +81,7 @@ jobs:
         env:
           IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
         run: python3 tools/smoke.py
-      - name: MariaDB native authentication and persistence
+      - name: MariaDB authentication, persistence and isolated recovery
         env:
           IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
         run: python3 tools/smoke-mariadb.py

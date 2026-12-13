@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T14:53:14+00:00 |
+| Last edited | 2026-12-13T15:29:29+00:00 |
 | Status | Development candidate; not release-qualified |
 | Owning source | GoreeCloud/identity/docs/ROADMAP.md |
 
@@ -23,7 +23,7 @@ The backend source import, isolated authentication/session lifecycle, registrati
 | Native product experience | Approved GC UI, system browser, OS credential storage, platform redirect and physical-device acceptance; official branding and accessibility verification |
 | Account security | Independently qualify MFA/passkeys, recovery, reauthentication, lockout and privacy/security boundaries |
 | Release rights and supply chain | Complete third-party notices, source-delivery and asset-rights review, current dependency and vulnerability qualification, signed artifacts/commits and review gates; see [distribution rights and branding gates](DISTRIBUTION-RIGHTS.md) |
-| Independent self-hosting | Reviewed deployment, TLS, least privilege, backup and verified restore, upgrade/rollback and storage architecture; maintain existing service continuity |
+| Independent self-hosting | Reviewed deployment, TLS, least privilege, backup and verified restore, upgrade/rollback and storage architecture; maintain existing service continuity. Disposable MariaDB logical recovery fixture implemented, exact hosted acceptance pending; see [engineering gates](ENGINEERING.md). |
 | Original features and engines | Requirements, provenance, license review, interoperability and independent acceptance before additional imports |
 
 ## Mandatory integrated platform systems
