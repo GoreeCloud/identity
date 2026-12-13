@@ -6,6 +6,7 @@ import http.cookiejar
 import io
 import json
 import os
+import re
 import pathlib
 import secrets
 import ssl
@@ -67,6 +68,16 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
     user_password = secrets.token_urlsafe(32)
     env = {k:v for k,v in os.environ.items() if not k.startswith("KC_")}
     env.update(KC_BOOTSTRAP_ADMIN_USERNAME="ci-admin", KC_BOOTSTRAP_ADMIN_PASSWORD=password)
+    db_fixture = os.environ.get("IDENTITY_CI_MARIADB_PORT")
+    if db_fixture is not None:
+        assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+        assert re.fullmatch(r"[0-9]{1,5}", db_fixture) and 1 <= int(db_fixture) <= 65535
+        db_password = os.environ["IDENTITY_CI_MARIADB_PASSWORD"]
+        assert len(db_password) >= 32
+        env.update(KC_DB="mariadb", KC_DB_URL=f"jdbc:mariadb://127.0.0.1:{db_fixture}/identity_ci?sslMode=disable",
+                   KC_DB_USERNAME="identity_ci", KC_DB_PASSWORD=db_password)
+        env.pop("IDENTITY_CI_MARIADB_PASSWORD", None)
+
     # A fresh fixture-only certificate: validate both trust and IP SAN.
     # Never disable certificate checks or relax the server's Secure cookies.
     cert, key = work / "tls.crt", work / "tls.key"
@@ -102,21 +113,38 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
         return (body, response_headers) if with_headers else body
 
     log = work / "server.log"
+    discovery = "/realms/master/.well-known/openid-configuration"
+
+    def start_server(output):
+        return subprocess.Popen(["bash", str(server), "start-dev", "--http-host=127.0.0.1", "--http-enabled=false",
+                                 f"--https-port={port}", f"--https-certificate-file={cert}",
+                                 f"--https-certificate-key-file={key}"], env=env, stdout=output, stderr=subprocess.STDOUT)
+
+    def stop_server(process):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        if process.poll() not in (0, 143, -15):
+            raise RuntimeError("Identity server did not stop cleanly")
+
+    def wait_for_discovery(process):
+        for _ in range(120):
+            if process.poll() is not None:
+                raise RuntimeError("Server exited before discovery")
+            try:
+                return json.loads(request(discovery))
+            except (OSError, AssertionError):
+                time.sleep(2)
+        raise RuntimeError("Discovery timeout")
+
     with log.open("wb") as output:
-        process = subprocess.Popen(["bash", str(server), "start-dev", "--http-host=127.0.0.1", "--http-enabled=false", f"--https-port={port}",
-                                    f"--https-certificate-file={cert}", f"--https-certificate-key-file={key}"], env=env, stdout=output, stderr=subprocess.STDOUT)
+        process = start_server(output)
         try:
-            discovery = "/realms/master/.well-known/openid-configuration"
-            for _ in range(120):
-                if process.poll() is not None:
-                    raise RuntimeError("Server exited before discovery")
-                try:
-                    metadata = json.loads(request(discovery))
-                    break
-                except (OSError, AssertionError):
-                    time.sleep(2)
-            else:
-                raise RuntimeError("Discovery timeout")
+            metadata = wait_for_discovery(process)
             assert metadata["issuer"] == base + "/realms/master"
             assert "S256" in metadata["code_challenge_methods_supported"]
             iframe = request("/realms/master/protocol/openid-connect/login-status-iframe.html", accept="text/html").decode()
@@ -207,10 +235,21 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             assert refreshed.get("access_token")
             check_oauth_error(request(native_token, data=valid, expected=400), "invalid_grant")
             print("Browser login, PKCE S256, wrong verifier and code replay denial, userinfo, account REST with explicit audience/role, missing-audience denial, refresh and admin isolation passed.", flush=True)
+            if db_fixture is not None:
+                # Restart the same distribution against the isolated relational database.
+                # Existing realm, users and client configuration must survive a clean stop.
+                stop_server(process)
+                env.pop("KC_BOOTSTRAP_ADMIN_USERNAME", None)
+                env.pop("KC_BOOTSTRAP_ADMIN_PASSWORD", None)
+                process = start_server(output)
+                assert wait_for_discovery(process)["issuer"] == base + "/realms/master"
+                fresh_admin = json.loads(request(token_path, data=credentials))["access_token"]
+                persisted = json.loads(request("/admin/realms/" + realm, token=fresh_admin))
+                assert persisted["realm"] == realm and persisted["enabled"]
+                fresh_tokens = json.loads(request(native_token, data=authorize()))
+                assert fresh_tokens.get("access_token")
+                persisted_account = json.loads(request(prefix + "/account/", token=fresh_tokens["access_token"]))
+                assert persisted_account["username"] == "native-user"
+                print("MariaDB realm, native user, client and account access persisted across Identity restart.", flush=True)
         finally:
-            process.terminate()
-            try:
-                process.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+            stop_server(process)
