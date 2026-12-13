@@ -1,5 +1,21 @@
 # Engineering gates
 
+| Document control | Value |
+| --- | --- |
+| Internal document revision | rev.2 |
+| External document version | 0.1 (development draft) |
+| Last edited | 2026-12-13T14:11:12+00:00 |
+| Status | Development candidate; not release-qualified |
+| Owning source | GoreeCloud/identity/docs/ENGINEERING.md |
+
+## Current qualification and release boundary
+
+Exact development revision `e9725a4497e40b72ec43640dd2d3105500507ab4` passed both mandatory hosted checks in [run 49119298683](https://github.com/GoreeCloud/identity/actions/runs/49119298683), including embedded and MariaDB authentication, consumer OIDC sessions, Chromium and distribution qualification. This is historical exact-revision evidence, not proof that a later documentation or source commit has passed CI.
+
+Fresh authentication and retry handling: Passed in both database fixtures at the exact qualified baseline. The historical engineering entries below retain their original checkpoint status; later exact evidence supersedes historical pending statements, not the acceptance gates. See [feature inventory](FEATURES.md), [roadmap](ROADMAP.md) and [integration contract](SIGN-IN-WITH-IDENTITY.md) for current scope.
+
+## Historical engineering evidence
+
 - Preserve protocol correctness and upstream security patches.
 - Build source server; verify no account/admin UI jars in distribution.
 - Exercise OIDC discovery, auth code + PKCE, login, logout, token refresh, admin/account APIs, MFA/passkeys and denial cases with disposable realms.

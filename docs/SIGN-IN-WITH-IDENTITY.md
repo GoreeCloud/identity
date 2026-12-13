@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.14 |
+| Internal document revision | rev.15 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T14:06:06+00:00 |
+| Last edited | 2026-12-13T14:11:12+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -89,6 +89,10 @@ The runtime driver supplies synthetic cancellation and invalid-code responses wi
 Run 49118876720 at exact 959acf30f98d47d1ccced14e793b8e93ef1639c7 passed source integrity, compilation and the preceding embedded SSO, multi-user and app-local sign-out tests, but failed at the final fresh-authentication callback (HTTP 400 instead of 303). MariaDB and distribution qualification were skipped. Source inspection identified a registration configuration defect: Keycloak OIDCLoginProtocolFactory adds the auth_time mapper to its built-in basic scope; the generator had explicitly omitted that scope, although the OIDC client validates auth_time when maxAge is set. The mapper enables ID/access token and introspection claims, not UserInfo. This is a source-supported leading explanation of the redacted callback failure, not a captured token or confirmed runtime root cause.
 
 The generator now retains only basic by default, and basic plus profile on explicit opt-in. Existing minimal UserInfo subject-only and no-personal-claim assertions remain unchanged. New assertions require a positive integer auth_time in the signed minimal ID token and maintained-library consumer claims. No authentication-time check, signature validation, callback guard, profile requirement or clock tolerance is relaxed. Registration unit expectations and integration contract updated. The earlier local failure-recovery commit is retained as a distinct commit on the same candidate; both changes need full hosted runtime qualification. Rollback is by reviewed revert to the prior qualified f0e3ffb baseline, not by weakening validation.
+
+## Verified authentication-time remediation and retry handling
+
+Exact e9725a4497e40b72ec43640dd2d3105500507ab4 passed both mandatory hosted checks in [run 49119298683](https://github.com/GoreeCloud/identity/actions/runs/49119298683). Embedded and MariaDB smoke tests passed the fresh-authentication and failed-sign-in recovery assertions, including positive signed auth_time, minimal claims, abandoned transaction rejection, clean retry and independent account continuity. The restored basic scope resolves the observed callback failure in these fixtures without relaxing library validation; the earlier redacted failure did not directly expose its token claims. Distribution evidence: 993 SBOM components (514 Maven), seven reviewed notices, 509 matching regular archive files, no reported vulnerabilities, ZIP SHA-256 01e0442a0890dce968edb5ad5a36e8276bcd64fff57963eddb4ad7e0748958ec. These are exact development-revision results, not release, production or complete licensing acceptance.
 
 ## Qualification
 
