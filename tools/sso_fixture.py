@@ -1,4 +1,5 @@
-"""Disposable two-client OIDC single-sign-on conformance fixture, not an SDK."""
+"""Disposable OIDC single-sign-on and client lifecycle fixture, not an SDK."""
+import base64
 import http.cookiejar
 import json
 from pathlib import Path
@@ -27,10 +28,14 @@ def qualify_sso(request, new_opener, LoginForm, challenge, base, realm, admin_to
     clients = {
         "sso-native-ci": {"callback": "http://127.0.0.1:18768/callback", "public": True},
         "sso-web-ci": {"callback": "https://127.0.0.1:18769/callback", "public": False},
+        "sso-minimal-ci": {"callback": "http://127.0.0.1:18770/callback", "public": True,
+                           "profile": False},
     }
+    registrations = {}
     for client_id, cfg in clients.items():
+        profile = cfg.get("profile", True)
         payload = build_client(client_id, "native" if cfg["public"] else "web",
-                               cfg["callback"], cfg["callback"], profile=True)
+                               cfg["callback"], cfg["callback"] if profile else None, profile=profile)
         # Verify the actual generated record imports disabled, then activate
         # only this disposable fixture. Never provision a live consumer here.
         request("/admin/realms/" + realm + "/clients", token=admin_token, payload=payload, expected=201)
@@ -43,7 +48,16 @@ def qualify_sso(request, new_opener, LoginForm, challenge, base, realm, admin_to
                     "implicitFlowEnabled", "serviceAccountsEnabled", "fullScopeAllowed", "redirectUris", "webOrigins"):
             assert actual.get(key) == payload[key], "Registration readback mismatch: " + key
         assert actual["attributes"]["pkce.code.challenge.method"] == "S256"
-        assert actual["attributes"]["post.logout.redirect.uris"] == cfg["callback"]
+        assert actual["attributes"]["post.logout.redirect.uris"] == payload["attributes"]["post.logout.redirect.uris"]
+        # A complete, syntactically valid authorization request must be denied
+        # before activation, not merely show a disabled flag in admin readback.
+        disabled_query = {"client_id": client_id, "response_type": "code", "scope": "openid",
+                          "redirect_uri": cfg["callback"], "state": secrets.token_urlsafe(32),
+                          "nonce": secrets.token_urlsafe(32),
+                          "code_challenge": challenge(secrets.token_urlsafe(48)), "code_challenge_method": "S256"}
+        _, disabled_headers = request(auth + "?" + urllib.parse.urlencode(disabled_query),
+                                      expected=400, accept="text/html", with_headers=True)
+        assert "Location" not in disabled_headers
         for endpoint, key in (("default-client-scopes", "defaultClientScopes"),
                               ("optional-client-scopes", "optionalClientScopes")):
             scopes = json.loads(request(client_path + "/" + endpoint, token=admin_token))
@@ -52,11 +66,14 @@ def qualify_sso(request, new_opener, LoginForm, challenge, base, realm, admin_to
         if not cfg["public"]:
             payload["secret"] = web_secret
         request(client_path, token=admin_token, payload=payload, method="PUT", expected=204)
+        enabled = json.loads(request(client_path, token=admin_token))
+        assert enabled["enabled"] is True
+        registrations[client_id] = (client_path, payload)
 
     def transaction(client_id, prompt=None):
         cfg = clients[client_id]
         verifier, state, nonce = (secrets.token_urlsafe(48) for _ in range(3))
-        query = {"client_id": client_id, "response_type": "code", "scope": "openid profile",
+        query = {"client_id": client_id, "response_type": "code", "scope": "openid profile" if cfg.get("profile", True) else "openid",
                  "redirect_uri": cfg["callback"], "state": state, "nonce": nonce,
                  "code_challenge": challenge(verifier), "code_challenge_method": "S256"}
         if prompt:
@@ -89,7 +106,17 @@ def qualify_sso(request, new_opener, LoginForm, challenge, base, realm, admin_to
                                  capture_output=True, text=True, check=True, timeout=15).stdout.strip()
         assert subject
         info = json.loads(request(prefix + "/protocol/openid-connect/userinfo", token=result["access_token"]))
-        assert info["sub"] == subject and info["preferred_username"] == username
+        assert info["sub"] == subject
+        if clients[q["client_id"]].get("profile", True):
+            assert info["preferred_username"] == username
+        else:
+            # The signature and transaction claims were validated above.
+            encoded = result["id_token"].split(".")[1]
+            claims = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+            personal = {"name", "given_name", "family_name", "preferred_username", "email",
+                        "email_verified", "phone_number", "address", "picture", "birthdate"}
+            assert set(info) == {"sub"}, "Minimal UserInfo must disclose only the subject"
+            assert not personal.intersection(claims), "Unexpected personal identity claims"
         # Sign-in is not administrative or account-management authorization.
         request("/admin/realms", token=result["access_token"], expected=401)
         request(prefix + "/account/", token=result["access_token"], expected=401)
@@ -167,6 +194,36 @@ def qualify_sso(request, new_opener, LoginForm, challenge, base, realm, admin_to
         assert fresh.get("access_token") and fresh.get("refresh_token")
         assert fresh["refresh_token"] != result["refresh_token"]
         result.update(fresh)
+
+    # Minimal disclosure and per-app disablement are independent of the shared
+    # account session. Preserve the other two clients for the logout checks.
+    q, verifier, code = silent_code("sso-minimal-ci")
+    minimal_subject, minimal = exchange(q, verifier, code)
+    assert minimal_subject == first_subject
+    logout = prefix + "/protocol/openid-connect/logout"
+    no_redirect = {"client_id": "sso-minimal-ci", "id_token_hint": minimal["id_token"],
+                   "post_logout_redirect_uri": clients["sso-minimal-ci"]["callback"],
+                   "state": secrets.token_urlsafe(32)}
+    _, headers = request(logout + "?" + urllib.parse.urlencode(no_redirect), client=browser,
+                         expected=400, accept="text/html", with_headers=True)
+    assert "Location" not in headers
+    client_path, payload = registrations["sso-minimal-ci"]
+    request(client_path, token=admin_token, payload={**payload, "enabled": False}, method="PUT", expected=204)
+    assert json.loads(request(client_path, token=admin_token))["enabled"] is False
+    q, _ = transaction("sso-minimal-ci", "none")
+    _, headers = request(auth + "?" + urllib.parse.urlencode(q), client=browser,
+                         expected=400, accept="text/html", with_headers=True)
+    assert "Location" not in headers
+    reject(refresh_form("sso-minimal-ci", minimal["refresh_token"]), 401, {"invalid_client"})
+    request(prefix + "/protocol/openid-connect/userinfo", token=minimal["access_token"], expected=401)
+    # Disabling one client must not terminate the shared user session or
+    # interrupt unrelated applications.
+    q, verifier, code = silent_code("sso-web-ci")
+    surviving_subject, second = exchange(q, verifier, code)
+    assert surviving_subject == first_subject
+    assert json.loads(request(prefix + "/protocol/openid-connect/userinfo",
+                              token=first["access_token"]))["sub"] == first_subject
+    print("Sign In with Identity: disabled registration denial, minimal claim disclosure, explicit no-logout-redirect policy, per-client disablement and unaffected shared SSO passed.", flush=True)
 
     # RP-initiated logout: invalid redirects must not redirect or end a valid session.
     logout = prefix + "/protocol/openid-connect/logout"

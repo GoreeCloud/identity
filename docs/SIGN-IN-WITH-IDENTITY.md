@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T13:12:51+00:00 |
+| Last edited | 2026-12-13T13:21:43+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -36,7 +36,7 @@ python3 integrations/oidc/client_registration.py --client-id calendar-web --kind
 
 The reserved example domain is illustrative only. Review the resulting JSON before any authorized registration. The tool does not access a server, check domain ownership, enable clients or provision secrets. Default scopes are empty; add `--profile` only when needed. It requires canonical HTTPS callbacks, or an explicit IPv4 loopback HTTP callback for native apps, rejects wildcard and ambiguous URLs, and disables implicit, password and service-account grants. An omitted logout redirect uses Keycloak's explicit no-redirect sentinel rather than its fallback to login redirects. Native loopback ports remain subject to the engine's RFC 8252 behavior. Other native callback schemes and IPv6 loopback are not supported by this conservative initial generator; use separately reviewed registration for those cases. Application ownership, consent, domain authorization, secret provisioning, API roles and activation require separate review. This is a registration helper, not a runtime policy enforcement engine.
 
-The next hosted fixture imports both generated records disabled, reads back fields and scopes, then enables only its synthetic clients and runs the existing SSO lifecycle checks. No live registration is performed. Seven local generator tests passed.
+Exact ec7345f2f1b7cb86491fc4d70bcc98e4e2a2f839 passed hosted run 49113951350: both generated client records imported disabled, fields and scopes read back, synthetic clients activated and SSO lifecycle checks passed in both database fixtures. The follow-up fixture tests authorization denial before activation for all three clients, verifies activation readback, and adds a third minimal-scope native client. It checks signed identity claims and UserInfo for minimal disclosure, rejects a logout redirect when none was approved, disables the client, checks online authorization/refresh/UserInfo denial, and verifies that other clients remain functional. The new runtime assertions await hosted qualification. Disabling an app is not a promise of instant offline JWT invalidation, removal of its local session, or irreversible revocation after reactivation. No live registration is performed. Seven local generator tests passed.
 
 ## UI and privacy
 
