@@ -56,6 +56,20 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - name: Consumer session isolation regression tests
         run: node --test integrations/oidc/consumer-fixture/sessions.test.mjs
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/dynamic-websites
+          ref: 68eaa8c34af4b330d20f32c0bc60ed2068f83b44
+          path: .dynamic-consumer-review
+          persist-credentials: false
+      - name: Install exact Dynamic Websites server adapter dependencies
+        working-directory: .dynamic-consumer-review/server/identity
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Audit Dynamic Websites server adapter dependencies
+        working-directory: .dynamic-consumer-review/server/identity
+        run: npm audit --omit=dev --audit-level=high
+      - name: Test pinned Dynamic Websites adapter
+        run: node --test .dynamic-consumer-review/server/identity/client.test.mjs
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -63,8 +77,12 @@ jobs:
         working-directory: engines/keycloak
         run: ./mvnw -B -pl quarkus/deployment,quarkus/dist -am clean install -DskipTests
       - name: Smoke test
+        env:
+          IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
         run: python3 tools/smoke.py
       - name: MariaDB native authentication and persistence
+        env:
+          IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
         run: python3 tools/smoke-mariadb.py
       - name: Distribution inventory and vulnerability qualification
         run: bash tools/scan-distribution.sh

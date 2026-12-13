@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.15 |
+| Internal document revision | rev.16 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T14:11:12+00:00 |
+| Last edited | 2026-12-13T14:20:34+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -93,6 +93,14 @@ The generator now retains only basic by default, and basic plus profile on expli
 ## Verified authentication-time remediation and retry handling
 
 Exact e9725a4497e40b72ec43640dd2d3105500507ab4 passed both mandatory hosted checks in [run 49119298683](https://github.com/GoreeCloud/identity/actions/runs/49119298683). Embedded and MariaDB smoke tests passed the fresh-authentication and failed-sign-in recovery assertions, including positive signed auth_time, minimal claims, abandoned transaction rejection, clean retry and independent account continuity. The restored basic scope resolves the observed callback failure in these fixtures without relaxing library validation; the earlier redacted failure did not directly expose its token claims. Distribution evidence: 993 SBOM components (514 Maven), seven reviewed notices, 509 matching regular archive files, no reported vulnerabilities, ZIP SHA-256 01e0442a0890dce968edb5ad5a36e8276bcd64fff57963eddb4ad7e0748958ec. These are exact development-revision results, not release, production or complete licensing acceptance.
+
+## Cross-repository Dynamic Websites qualification
+
+Identity revision 68c21bf3377ef38e525267563b591bafee3f5fdb passed both hosted checks in [run 49119827474](https://github.com/GoreeCloud/identity/actions/runs/49119827474). The first actual consumer-side adapter is [Dynamic Websites draft PR #3](https://github.com/GoreeCloud/dynamic-websites/pull/3), pinned at 68eaa8c34af4b330d20f32c0bc60ed2068f83b44; its local synthetic signed-token tests and both hosted checks passed in run 49120395197.
+
+The engine workflow now checks out that exact consumer revision, installs its locked server-only dependencies with scripts disabled, audits them and runs its own tests before building Identity. In both database smoke environments, a disposable protocol driver and bounded IPC bridge import the original adapter directly, register a synthetic confidential client with an exact HTTPS loopback callback, and exercise standard sign-in and fresh authentication against the actual built engine. The driver checks the verified issuer, exact synthetic subject and positive authentication time, wrong browser-binding denial, consumed callback denial, and synthetic cancellation/replay denial. The callback is not a listening website. The bridge accepts only the isolated fixture issuer, callback and client, checks the consumer commit and tracked worktree, scopes TLS trust to the ephemeral certificate and never prints secrets or tokens to CI output. It is not a production website, store or session implementation. Local runs without the pinned checkout explicitly skip this additional integration; hosted runs fail if the checkout is missing.
+
+All 32 existing local regressions, syntax, source and diff checks passed. Cross-repository runtime verification is pending; no actual private website route, production credential, application session storage, deployment or operational MIPS acceptance is claimed. The consumer's existing private-route denial remains unchanged.
 
 ## Qualification
 
