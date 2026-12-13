@@ -28,6 +28,13 @@ inventory = json.loads((out/"distribution.json").read_text())
 components = sbom.get("components", [])
 if not components or not any("pkg:maven/" in c.get("purl", "") for c in components):
     raise SystemExit("SBOM missing Maven component coverage")
+expected = {"pkg:maven/com.google.guava/guava@33.8.0-jre",
+            "pkg:maven/org.mariadb.jdbc/mariadb-java-client@3.5.11"}
+purls = {c.get("purl", "").split("?")[0] for c in components}
+for package in expected:
+    family = package.rsplit("@", 1)[0] + "@"
+    if {p for p in purls if p.startswith(family)} != {package}:
+        raise SystemExit("Reviewed dependency identity not confirmed in SBOM")
 if "Results" not in scan or not scan["Results"]:
     raise SystemExit("Scanner returned no results")
 counts = collections.Counter(v.get("Severity", "UNKNOWN") for r in scan["Results"] for v in r.get("Vulnerabilities", []))

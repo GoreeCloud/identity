@@ -12,6 +12,11 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "engines/keycloak/quarkus/dist/target"
+# Reviewed package versions must be present in the actual distribution, not just the POM.
+REVIEWED_JARS = {
+    "com.google.guava.guava-": "33.8.0-jre",
+    "org.mariadb.jdbc.mariadb-java-client-": "3.5.11",
+}
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -66,6 +71,11 @@ def inspect(archive_path, source_commit, extract_to):
         # Bootstrap/PatternFly 3 JavaScript is intentionally not redistributed.
         if len(vendor_scripts) != 1 or not vendor_scripts[0].endswith("/vendor/rfc4648/rfc4648.js"):
             raise ValueError("Unexpected executable JavaScript in shared vendor JAR")
+        for prefix, version in REVIEWED_JARS.items():
+            found = [PurePosixPath(j["path"]).name for j in jars
+                     if PurePosixPath(j["path"]).name.startswith(prefix)]
+            if found != [prefix + version + ".jar"]:
+                raise ValueError("Reviewed dependency missing or unexpected version: " + prefix)
         archive.extractall(extract_to)
     return {"schema": 1, "source_commit": source_commit,
             "distribution": {"filename": archive_path.name, "sha256": file_digest(archive_path), "bytes": archive_path.stat().st_size},

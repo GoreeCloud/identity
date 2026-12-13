@@ -10,7 +10,7 @@ evidence = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(evidence)
 
 class DistributionEvidenceTests(unittest.TestCase):
-    def fixture(self, directory, *, extra=None, traversal=False, missing=False):
+    def fixture(self, directory, *, extra=None, traversal=False, missing=False, stale_dependency=False):
         prefix = "theme/keycloak/common/resources/"
         jar = io.BytesIO()
         with zipfile.ZipFile(jar, "w") as vendor:
@@ -23,6 +23,8 @@ class DistributionEvidenceTests(unittest.TestCase):
         path = directory / "fixture.zip"
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr("server/lib/keycloak-themes-vendor-26.8.2.jar", jar.getvalue())
+            for prefix, version in evidence.REVIEWED_JARS.items():
+                archive.writestr("server/lib/" + prefix + ("0.0.0" if stale_dependency else version) + ".jar", b"synthetic fixture")
             if traversal:
                 archive.writestr("../outside", "must not be extracted")
         return path
@@ -33,12 +35,12 @@ class DistributionEvidenceTests(unittest.TestCase):
             archive = self.fixture(p)
             report = evidence.inspect(archive, "a"*40, p/"unpacked")
             self.assertEqual(report["distribution"]["sha256"], evidence.file_digest(archive))
-            self.assertEqual(len(report["jars"]), 1)
+            self.assertEqual(len(report["jars"]), 3)
             self.assertEqual(len(report["vendor_javascript"]), 1)
 
     def test_vendor_deny_and_missing(self):
         for options in ({"extra": "vendor/patternfly-v3/js/bootstrap.js"},
-                        {"extra": "vendor/react/react.js"}, {"missing": True}):
+                        {"extra": "vendor/react/react.js"}, {"missing": True}, {"stale_dependency": True}):
             with self.subTest(options=options), tempfile.TemporaryDirectory() as work:
                 p = Path(work)
                 with self.assertRaises(ValueError):
