@@ -12,7 +12,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertTrue(client["publicClient"])
         self.assertFalse(client["enabled"])
         self.assertTrue(client["standardFlowEnabled"])
-        self.assertEqual(client["defaultClientScopes"], [])
+        self.assertEqual(client["defaultClientScopes"], ["basic"])
         self.assertEqual(client["optionalClientScopes"], [])
         self.assertEqual(client["attributes"]["pkce.code.challenge.method"], "S256")
         self.assertEqual(client["attributes"]["post.logout.redirect.uris"], "-")
@@ -26,7 +26,7 @@ class RegistrationTests(unittest.TestCase):
         self.assertFalse(client["publicClient"])
         self.assertFalse(client["enabled"])
         self.assertEqual(client["clientAuthenticatorType"], "client-secret")
-        self.assertEqual(client["defaultClientScopes"], ["profile"])
+        self.assertEqual(client["defaultClientScopes"], ["basic", "profile"])
         self.assertNotIn("secret", client)
         self.assertEqual(client["attributes"]["post.logout.redirect.uris"], "https://calendar.example.invalid/signed-out")
 

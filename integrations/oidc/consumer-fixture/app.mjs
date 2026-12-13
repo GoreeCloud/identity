@@ -91,6 +91,7 @@ async function handle(req,res) {
                 ...(tx.fresh?{maxAge:0}:{})});
             const claims=tokens.claims();
             assert(claims && typeof claims.sub==="string" && claims.sub.length>0);
+            assert(Number.isSafeInteger(claims.auth_time) && claims.auth_time>0, "Missing authentication-time claim");
             const info=await oidc.fetchUserInfo(config,tokens.access_token,claims.sub);
             assert.deepEqual(Object.keys(info).sort(),["sub"]);
             subject=claims.sub;

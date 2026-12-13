@@ -65,7 +65,8 @@ def build_client(client_id, kind, redirect_uri, logout_uri=None, profile=False):
         "directAccessGrantsEnabled": False, "implicitFlowEnabled": False,
         "serviceAccountsEnabled": False, "fullScopeAllowed": False,
         "redirectUris": [redirect_uri], "webOrigins": [],
-        "defaultClientScopes": ["profile"] if profile else [],
+        # Keycloak basic provides subject/auth_time, not profile disclosure.
+        "defaultClientScopes": ["basic", "profile"] if profile else ["basic"],
         "optionalClientScopes": [], "attributes": attributes,
     }
     if kind == "web":

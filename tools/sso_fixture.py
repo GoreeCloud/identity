@@ -116,6 +116,7 @@ def qualify_sso(request, new_opener, LoginForm, challenge, base, realm, admin_to
             personal = {"name", "given_name", "family_name", "preferred_username", "email",
                         "email_verified", "phone_number", "address", "picture", "birthdate"}
             assert set(info) == {"sub"}, "Minimal UserInfo must disclose only the subject"
+            assert type(claims.get("auth_time")) is int and claims["auth_time"] > 0, "Missing basic authentication-time claim"
             assert not personal.intersection(claims), "Unexpected personal identity claims"
         # Sign-in is not administrative or account-management authorization.
         request("/admin/realms", token=result["access_token"], expected=401)
