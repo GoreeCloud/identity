@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.6 |
+| Internal document revision | rev.7 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T15:18:34+00:00 |
+| Last edited | 2026-12-13T15:23:29+00:00 |
 | Status | Development evidence; redistribution clearance outstanding |
 | Owning source | GoreeCloud/identity/docs/DISTRIBUTION-RIGHTS.md |
 
@@ -82,6 +82,12 @@ All 34 local regressions, syntax, source and diff checks passed. Hosted archive 
 The logo-exclusion candidate f2251803b5087b077f4e65f0fa7fbd60563b2fb4 passed source integrity, the imported-server build and embedded runtime in [run 49126470985](https://github.com/GoreeCloud/identity/actions/runs/49126470985); MariaDB and distribution assessment were pending at observation. The subsequent local candidate replaces the three active default upstream background-image references in legacy login, v2 login and welcome with a neutral solid background (#1b1b1b). The existing legacy mobile background rule and realm-specific display names remain intact. The welcome background-image element is removed and a page-scoped CSS rule provides the solid background. This is a minimal fallback, not a final approved visual identity. Source assertions prohibit reintroduction of the referenced background artwork in the two default login styles and welcome template; actual-server smoke checks that the rendered welcome HTML omits the obsolete image URL.
 
 All 34 local regressions, source, syntax and diff checks passed. The original artwork files remain tracked and the background resources are still packaged until the replacement is independently qualified. Shared favicon and all other authentication resources remain unchanged. Real browser appearance, contrast across all supported modes, responsive behavior and custom-theme dependencies remain unqualified. No production configuration, asset deletion or dependency change. Rollback via reviewed revert. Retain the new candidate separately until the preceding exact hosted result is known.
+
+## Obsolete background artwork packaging candidate
+
+The neutral-background replacement at df684c11fd4407193a06edd8194f54bd5b8133dd passed source integrity in [run 49127059193](https://github.com/GoreeCloud/identity/actions/runs/49127059193); full hosted runtime and distribution acceptance were pending when this follow-up was prepared. The preceding qualified f225180 package contains four now-unreferenced default background files: v2 keycloak-bg-darken.svg (66,325 bytes), v2 keycloak-bg.png (81,862 bytes), legacy keycloak-bg.png (81,862 bytes) and welcome background.svg (66,325 bytes), totaling 296,374 uncompressed bytes. A scoped tracked engine reference search at df684c1 found no remaining references. The follow-up adds precisely these four Maven resource exclusions, preserving original files and attribution, and expands the existing exact logo exclusion gate to eight artwork paths. Both the packaged JAR and loose distribution negative fixtures exercise every excluded path; unrelated custom logo/background and the shared favicon remain allowed.
+
+All 34 local regressions, source, syntax and diff checks passed. This candidate must remain separate from the preceding hosted qualification until replacement acceptance is known. Actual minimized archive absence and authentication regression acceptance require its own exact hosted run. No image deletion, production theme modification or new dependencies. Custom themes referencing excluded URLs may require migration; browser appearance and accessibility, favicon replacement, full asset rights and native GC UI remain unqualified. Rollback via reviewed revert of the narrow packaging and verification changes.
 
 ## Remaining acceptance gates
 

@@ -19,12 +19,16 @@ REVIEWED_JARS = {
     "org.mariadb.jdbc.mariadb-java-client-": "3.5.11",
 }
 
-# Exact obsolete default logo paths, not a blanket asset or trademark filter.
-EXCLUDED_THEME_LOGOS = frozenset({
+# Exact obsolete default artwork paths, not a blanket asset or trademark filter.
+EXCLUDED_THEME_ARTWORK = frozenset({
     'theme/keycloak.v2/login/resources/img/keycloak-logo-text.svg',
     'theme/keycloak/login/resources/img/keycloak-logo-text.png',
     'theme/keycloak/login/resources/img/keycloak-logo.png',
     'theme/keycloak/welcome/resources/logo.svg',
+    'theme/keycloak.v2/login/resources/img/keycloak-bg-darken.svg',
+    'theme/keycloak.v2/login/resources/img/keycloak-bg.png',
+    'theme/keycloak/login/resources/img/keycloak-bg.png',
+    'theme/keycloak/welcome/resources/background.svg',
 })
 
 NOTICE_ROOT = ROOT / "engines/keycloak/quarkus/dist/src/main/content/licenses/identity-reviewed"
@@ -77,8 +81,8 @@ def jar_content_evidence(data):
     """
     with zipfile.ZipFile(io.BytesIO(data)) as jar:
         hashes = zip_file_hashes(jar)
-        if EXCLUDED_THEME_LOGOS.intersection(hashes):
-            raise ValueError("Excluded default logo artwork present in packaged JAR")
+        if EXCLUDED_THEME_ARTWORK.intersection(hashes):
+            raise ValueError("Excluded default artwork present in packaged JAR")
         records = [{"path": name, "sha256": value} for name, value in sorted(hashes.items())]
         notices = [record for record in records if re.match(
             r"^(LICENSE|LICENCE|NOTICE|COPYING|COPYRIGHT|ADDITIONAL_LICENSE_INFO)([._-]|$)",
@@ -188,8 +192,8 @@ def inspect(archive_path, source_commit, extract_to, tar_path=None):
                 raise ValueError("Missing or modified distribution attribution: " + name)
             attribution.append({"path": path, "sha256": expected})
         hashes = zip_file_hashes(archive)
-        if any(name.partition("/")[2] in EXCLUDED_THEME_LOGOS for name in hashes):
-            raise ValueError("Excluded default logo artwork present in loose distribution files")
+        if any(name.partition("/")[2] in EXCLUDED_THEME_ARTWORK for name in hashes):
+            raise ValueError("Excluded default artwork present in loose distribution files")
         loose_files = [{"path": name, "bytes": archive.getinfo(name).file_size, "sha256": value}
                        for name, value in sorted(hashes.items()) if not name.endswith(".jar")]
         tar_report = verify_tar_parity(tar_path, hashes) if tar_path is not None else None

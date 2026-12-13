@@ -51,16 +51,20 @@ assert '<p class="kc-brand">${productName}</p>' in welcome and '/logo.svg"' not 
 assert "/background.svg" not in welcome and "pf-v5-c-background-image" not in welcome
 assert "background: #1b1b1b;" in (theme / "keycloak/welcome/resources/css/welcome.css").read_text()
 # Keep the exact build exclusions aligned with the distribution evidence gate.
-excluded_logos = {
+excluded_artwork = {
     'theme/keycloak.v2/login/resources/img/keycloak-logo-text.svg',
     'theme/keycloak/login/resources/img/keycloak-logo-text.png',
     'theme/keycloak/login/resources/img/keycloak-logo.png',
     'theme/keycloak/welcome/resources/logo.svg',
+    'theme/keycloak.v2/login/resources/img/keycloak-bg-darken.svg',
+    'theme/keycloak.v2/login/resources/img/keycloak-bg.png',
+    'theme/keycloak/login/resources/img/keycloak-bg.png',
+    'theme/keycloak/welcome/resources/background.svg',
 }
 theme_pom = ET.parse(engine / "themes/pom.xml")
 main_resources = [resource for resource in theme_pom.findall("./m:build/m:resources/m:resource", ns)
                   if resource.findtext("m:directory", namespaces=ns) == "src/main/resources"]
 assert len(main_resources) == 1
-assert {e.text for e in main_resources[0].findall("m:excludes/m:exclude", ns)} == excluded_logos
-assert all((engine / "themes/src/main/resources" / path).is_file() for path in excluded_logos)
-print("Text-first fallback branding and exact logo packaging exclusions verified.")
+assert {e.text for e in main_resources[0].findall("m:excludes/m:exclude", ns)} == excluded_artwork
+assert all((engine / "themes/src/main/resources" / path).is_file() for path in excluded_artwork)
+print("Text-first fallback branding and exact artwork packaging exclusions verified.")

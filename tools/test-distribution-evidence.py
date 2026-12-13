@@ -99,27 +99,29 @@ class DistributionEvidenceTests(unittest.TestCase):
         with self.assertRaises(zipfile.BadZipFile):
             evidence.jar_content_evidence(b"not a JAR")
 
-    def test_obsolete_logo_exclusion(self):
-        for path in sorted(evidence.EXCLUDED_THEME_LOGOS):
+    def test_obsolete_artwork_exclusion(self):
+        for path in sorted(evidence.EXCLUDED_THEME_ARTWORK):
             with self.subTest(path=path):
                 out = io.BytesIO()
                 with zipfile.ZipFile(out, "w") as jar:
-                    jar.writestr(path, b"synthetic excluded logo")
-                with self.assertRaisesRegex(ValueError, "Excluded default logo artwork"):
+                    jar.writestr(path, b"synthetic excluded artwork")
+                with self.assertRaisesRegex(ValueError, "Excluded default artwork"):
                     evidence.jar_content_evidence(out.getvalue())
         # Do not exclude unrelated logos or the retained shared favicon.
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w") as jar:
             jar.writestr("theme/custom/login/resources/logo.svg", b"synthetic custom logo")
+            jar.writestr("theme/custom/login/resources/background.svg", b"synthetic custom background")
             jar.writestr("theme/keycloak/common/resources/img/favicon.ico", b"synthetic favicon")
-        self.assertEqual(len(evidence.jar_content_evidence(out.getvalue())["theme_asset_candidates"]), 2)
-        with tempfile.TemporaryDirectory() as work:
-            p = Path(work)
-            archive = self.fixture(p)
-            with zipfile.ZipFile(archive, "a") as dist:
-                dist.writestr("server/" + sorted(evidence.EXCLUDED_THEME_LOGOS)[0], b"synthetic loose logo")
-            with self.assertRaisesRegex(ValueError, "Excluded default logo artwork"):
-                evidence.inspect(archive, "a"*40, p/"unpacked")
+        self.assertEqual(len(evidence.jar_content_evidence(out.getvalue())["theme_asset_candidates"]), 3)
+        for path in sorted(evidence.EXCLUDED_THEME_ARTWORK):
+            with self.subTest(loose=path), tempfile.TemporaryDirectory() as work:
+                p = Path(work)
+                archive = self.fixture(p)
+                with zipfile.ZipFile(archive, "a") as dist:
+                    dist.writestr("server/" + path, b"synthetic loose artwork")
+                with self.assertRaisesRegex(ValueError, "Excluded default artwork"):
+                    evidence.inspect(archive, "a"*40, p/"unpacked")
 
     def test_vendor_deny_and_missing(self):
         for options in ({"extra": "vendor/patternfly-v3/js/bootstrap.js"},
