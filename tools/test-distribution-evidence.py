@@ -49,7 +49,7 @@ class DistributionEvidenceTests(unittest.TestCase):
             self.assertEqual(report["distribution"]["sha256"], evidence.file_digest(archive))
             self.assertEqual(len(report["jars"]), 3)
             self.assertEqual(len(report["vendor_javascript"]), 1)
-            self.assertEqual(len(report["reviewed_license_notices"]), 5)
+            self.assertEqual(len(report["reviewed_license_notices"]), 7)
             self.assertEqual(len(report["root_attribution"]), 2)
             self.assertEqual(len(report["vendor_font_inventory"]), 1)
 

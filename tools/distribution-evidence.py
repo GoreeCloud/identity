@@ -20,7 +20,15 @@ REVIEWED_JARS = {
 }
 
 NOTICE_ROOT = ROOT / "engines/keycloak/quarkus/dist/src/main/content/licenses/identity-reviewed"
-REVIEWED_NOTICES = {'angus-mail-2.0.5-LICENSE.md': 'a8f94fd9e41984cfadc6d26821c21ed047e3bdf48c5af899d735287e7cddd997', 'angus-mail-2.0.5-NOTICE.md': 'bba43e29c8098aaa07c2130d979f6d44a62f9ad51f8061c96bf6889ff5926819', 'graal-sdk-25.0.4.1-LICENSE.md': '4a9972e09a394d6a9f693d3e8343d4918e5c0c25863665320a7fd3b6dcac4571', 'nashorn-15.4-ADDITIONAL_LICENSE_INFO.txt': '69369283a3e40c098832bf4fd4fe38c7b780679a2a58d8f32fa892f639ed8424', 'nashorn-15.4-LICENSE.txt': '4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726'}
+REVIEWED_NOTICES = {
+    'angus-mail-2.0.5-LICENSE.md': 'a8f94fd9e41984cfadc6d26821c21ed047e3bdf48c5af899d735287e7cddd997',
+    'angus-mail-2.0.5-NOTICE.md': 'bba43e29c8098aaa07c2130d979f6d44a62f9ad51f8061c96bf6889ff5926819',
+    'graal-sdk-25.0.4.1-LICENSE.md': '4a9972e09a394d6a9f693d3e8343d4918e5c0c25863665320a7fd3b6dcac4571',
+    'nashorn-15.4-ADDITIONAL_LICENSE_INFO.txt': '69369283a3e40c098832bf4fd4fe38c7b780679a2a58d8f32fa892f639ed8424',
+    'nashorn-15.4-LICENSE.txt': '4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726',
+    'patternfly-3.59.5-and-5.4.2-LICENSE.txt': 'afc12cbdb54b4ee09bc1b9b19feadb4f424e46a47f64860e9941606e18e12703',
+    'rfc4648-1.5.4-LICENSE.txt': 'e7436ca39279d267ff69f2e6c75d9258a89771a5a79967101e4132d2a15b4c24',
+}
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
