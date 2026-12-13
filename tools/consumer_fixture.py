@@ -51,6 +51,8 @@ def qualify_consumer(request, new_opener, LoginForm, base, realm, admin_token, u
         other_user, other_password = "consumer-second-ci", secrets.token_urlsafe(32)
         request("/admin/realms/" + realm + "/users", token=admin_token, expected=201,
                 payload={"username": other_user, "enabled": True,
+                         "email": "consumer-second@example.invalid", "emailVerified": True,
+                         "firstName": "Second", "lastName": "Fixture",
                          "credentials": [{"type": "password", "value": other_password, "temporary": False}]})
         expected_subjects = {}
         for name in (username, other_user):
@@ -120,7 +122,12 @@ def qualify_consumer(request, new_opener, LoginForm, base, realm, admin_token, u
             _, headers = request(action.path + "?" + action.query, client=agent, accept="text/html",
                                  data={"username": name, "password": credential}, expected=302, with_headers=True)
             result = urllib.parse.urlsplit(headers["Location"])
-            assert result._replace(query="", fragment="").geturl() == callback and not result.fragment
+            # Never log the redirect URL, query, code, or session identifiers.
+            if result._replace(query="", fragment="").geturl() != callback or result.fragment:
+                required = (result.scheme + "://" + result.netloc == base and
+                            result.path == "/realms/" + realm + "/login-actions/required-action")
+                raise AssertionError("Consumer authorization returned required action" if required
+                                     else "Consumer authorization returned unexpected callback")
             return result.path + "?" + result.query
 
         first_path = authorize(browser, first_target, username, password)
