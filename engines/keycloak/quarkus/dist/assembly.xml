@@ -96,6 +96,14 @@
             </includes>
         </fileSet>
         <fileSet>
+            <directory>src/main/content/licenses</directory>
+            <outputDirectory>licenses</outputDirectory>
+            <filtered>false</filtered>
+            <includes>
+                <include>identity-reviewed/**</include>
+            </includes>
+        </fileSet>
+        <fileSet>
             <directory>../../</directory>
             <outputDirectory></outputDirectory>
             <includes>

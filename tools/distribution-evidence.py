@@ -18,6 +18,9 @@ REVIEWED_JARS = {
     "org.mariadb.jdbc.mariadb-java-client-": "3.5.11",
 }
 
+NOTICE_ROOT = ROOT / "engines/keycloak/quarkus/dist/src/main/content/licenses/identity-reviewed"
+REVIEWED_NOTICES = {'angus-mail-2.0.5-LICENSE.md': 'a8f94fd9e41984cfadc6d26821c21ed047e3bdf48c5af899d735287e7cddd997', 'angus-mail-2.0.5-NOTICE.md': 'bba43e29c8098aaa07c2130d979f6d44a62f9ad51f8061c96bf6889ff5926819', 'graal-sdk-25.0.4.1-LICENSE.md': '4a9972e09a394d6a9f693d3e8343d4918e5c0c25863665320a7fd3b6dcac4571', 'nashorn-15.4-ADDITIONAL_LICENSE_INFO.txt': '69369283a3e40c098832bf4fd4fe38c7b780679a2a58d8f32fa892f639ed8424', 'nashorn-15.4-LICENSE.txt': '4b9abebc4338048a7c2dc184e9f800deb349366bdf28eb23c2677a77b4c87726'}
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -76,11 +79,23 @@ def inspect(archive_path, source_commit, extract_to):
                      if PurePosixPath(j["path"]).name.startswith(prefix)]
             if found != [prefix + version + ".jar"]:
                 raise ValueError("Reviewed dependency missing or unexpected version: " + prefix)
+        # Each exact reviewed notice must be under the single distribution root.
+        roots = {PurePosixPath(j["path"]).parts[0] for j in jars}
+        if len(roots) != 1:
+            raise ValueError("Expected a single distribution root")
+        prefix = roots.pop() + "/licenses/identity-reviewed/"
+        notices = []
+        for name, expected in REVIEWED_NOTICES.items():
+            path = prefix + name
+            if path not in archive.namelist() or digest(archive.read(path)) != expected:
+                raise ValueError("Missing or modified reviewed license notice: " + name)
+            notices.append({"path": path, "sha256": expected})
         archive.extractall(extract_to)
     return {"schema": 1, "source_commit": source_commit,
             "distribution": {"filename": archive_path.name, "sha256": file_digest(archive_path), "bytes": archive_path.stat().st_size},
             "jars": sorted(jars, key=lambda x: x["path"]),
-            "vendor_javascript": sorted(vendor_scripts)}
+            "vendor_javascript": sorted(vendor_scripts),
+            "reviewed_license_notices": notices}
 
 def main():
     parser = argparse.ArgumentParser()

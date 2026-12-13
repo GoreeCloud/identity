@@ -10,7 +10,7 @@ evidence = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(evidence)
 
 class DistributionEvidenceTests(unittest.TestCase):
-    def fixture(self, directory, *, extra=None, traversal=False, missing=False, stale_dependency=False):
+    def fixture(self, directory, *, extra=None, traversal=False, missing=False, stale_dependency=False, missing_notice=False, tampered_notice=False):
         prefix = "theme/keycloak/common/resources/"
         jar = io.BytesIO()
         with zipfile.ZipFile(jar, "w") as vendor:
@@ -25,6 +25,13 @@ class DistributionEvidenceTests(unittest.TestCase):
             archive.writestr("server/lib/keycloak-themes-vendor-26.8.2.jar", jar.getvalue())
             for prefix, version in evidence.REVIEWED_JARS.items():
                 archive.writestr("server/lib/" + prefix + ("0.0.0" if stale_dependency else version) + ".jar", b"synthetic fixture")
+            for i, name in enumerate(evidence.REVIEWED_NOTICES):
+                if missing_notice and i == 0:
+                    continue
+                data = (evidence.NOTICE_ROOT / name).read_bytes()
+                if tampered_notice and i == 0:
+                    data += b"modified"
+                archive.writestr("server/licenses/identity-reviewed/" + name, data)
             if traversal:
                 archive.writestr("../outside", "must not be extracted")
         return path
@@ -37,6 +44,7 @@ class DistributionEvidenceTests(unittest.TestCase):
             self.assertEqual(report["distribution"]["sha256"], evidence.file_digest(archive))
             self.assertEqual(len(report["jars"]), 3)
             self.assertEqual(len(report["vendor_javascript"]), 1)
+            self.assertEqual(len(report["reviewed_license_notices"]), 5)
 
     def test_vendor_deny_and_missing(self):
         for options in ({"extra": "vendor/patternfly-v3/js/bootstrap.js"},
@@ -44,6 +52,13 @@ class DistributionEvidenceTests(unittest.TestCase):
             with self.subTest(options=options), tempfile.TemporaryDirectory() as work:
                 p = Path(work)
                 with self.assertRaises(ValueError):
+                    evidence.inspect(self.fixture(p, **options), "a"*40, p/"unpacked")
+
+    def test_license_notice_integrity(self):
+        for options in ({"missing_notice": True}, {"tampered_notice": True}):
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as work:
+                p = Path(work)
+                with self.assertRaisesRegex(ValueError, "Missing or modified reviewed license notice"):
                     evidence.inspect(self.fixture(p, **options), "a"*40, p/"unpacked")
 
     def test_traversal(self):
