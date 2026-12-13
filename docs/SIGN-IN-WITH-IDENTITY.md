@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.17 |
+| Internal document revision | rev.18 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T14:29:57+00:00 |
+| Last edited | 2026-12-13T14:41:28+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -109,6 +109,14 @@ Exact Identity cdc433d39b3eaedd252bfbdd34d7d35797cee53a passed both mandatory ch
 The next qualification pins that newer consumer revision and imports its actual server-only OIDC adapter, transaction/session boundary and isolated private-status dispatcher directly. The previous bridge-local transaction store is removed. Two synthetic accounts authenticate through actual Identity; the trusted fixture policy allows only the explicitly selected subject to read a generic protected status. Runtime assertions cover anonymous denial, successful access for the authorized subject, authenticated but unauthorized subject denial, permission withdrawal, local session termination, unaffected other session, fresh authentication, wrong binding, callback replay, cancellation, HEAD/POST behavior and expiry using only the reference store's injected clock. The public dispatcher continues to return 404 for the private path. No HTTP website listener, cookie/CSRF transport, persistent store or operational authorization policy is provided.
 
 All 32 existing Identity regressions and six focused consumer tests passed locally; syntax, source and diff checks passed. Expanded actual-server runtime verification awaits the new hosted candidate. This tests a composed development reference, not a deployed private website or production session service. Rollback via reviewed revert to the preceding fully qualified cross-repository revision.
+
+## Actual HTTPS website request-handler qualification
+
+Exact Identity 04c13ebbf304520d6306fec7e6bf90c3451c2cf1 passed both mandatory hosted checks in [run 49121781315](https://github.com/GoreeCloud/identity/actions/runs/49121781315), including actual-server composed consumer authentication and authorization against both embedded and MariaDB databases. Distribution evidence: 993 SBOM components, seven reviewed notices, 509 matching archive files and zero reported findings. Dynamic Websites 0719babf505fbad27e70a268ffb3d84dbf6c9f42 passed both hosted checks in [run 49122237065](https://github.com/GoreeCloud/dynamic-websites/actions/runs/49122237065).
+
+This candidate pins that newer consumer revision, retains the previously qualified protocol assertions and adds a disposable loopback HTTPS listener importing the original Fetch request boundary directly. The fixture checks the exact consumer source revision and tracked worktree; uses the ephemeral fixture TLS certificate, trusted origin, bounded request headers/body and timeouts, canonical raw target checks, no forwarded headers, exact synthetic confidential registration and explicit synthetic subject permission. It preserves distinct Set-Cookie headers. The protocol driver uses certificate validation and separate application/issuer cookie jars on the shared loopback hostname. It exercises actual engine sign-in, same-origin initiation, cross-browser CSRF and callback rejection, secure host-only cookie attributes, session rotation, protected GET/HEAD access, callback replay, active session guard, local sign-out, stale-cookie denial and SSO re-entry. The listener is disposable, not a production web server. Separate cookie jars do not establish real browser SameSite behavior or cross-site cookie isolation.
+
+All 32 existing Identity regressions and seven focused consumer tests passed locally; syntax, source and diff checks passed. The actual HTTPS transport suite is pending hosted embedded and MariaDB qualification. No runtime dependency or consumer source change, public website route activation, persistent session storage, live credential or account change, deployment or release. Rollback via reviewed revert to the prior fully qualified revision.
 
 ## Qualification
 

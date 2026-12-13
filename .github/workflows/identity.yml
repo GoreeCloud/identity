@@ -59,7 +59,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/dynamic-websites
-          ref: 704e04e1326458c455addbc5c885a8ffb67db44f
+          ref: 0719babf505fbad27e70a268ffb3d84dbf6c9f42
           path: .dynamic-consumer-review
           persist-credentials: false
       - name: Install exact Dynamic Websites server adapter dependencies

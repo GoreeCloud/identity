@@ -5,7 +5,7 @@ import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {execFileSync} from "node:child_process";
 
-const pin="704e04e1326458c455addbc5c885a8ffb67db44f";
+const pin="0719babf505fbad27e70a268ffb3d84dbf6c9f42";
 const root=resolve(process.argv[2]);
 assert.equal(execFileSync("git",["-C",root,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),pin);
 assert.equal(execFileSync("git",["-C",root,"status","--porcelain","--untracked-files=no"],{encoding:"utf8"}).trim(),"");
