@@ -52,7 +52,8 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
         with zipfile.ZipFile(io.BytesIO(archive.read(vendor_jars[0]))) as vendor:
             assets = vendor.namelist()
             assert not any("/vendor/react/" in n or "/vendor/react-dom/" in n for n in assets), "Unused React console assets retained"
-            for required in ("vendor/web-crypto-shim/web-crypto-shim.js", "vendor/rfc4648/rfc4648.js",
+            assert not any("/vendor/web-crypto-shim/" in n for n in assets), "Insecure crypto fallback retained"
+            for required in ("vendor/rfc4648/rfc4648.js",
                              "vendor/patternfly-v5/patternfly.min.css"):
                 assert any(n.endswith(required) for n in assets), f"Required authentication asset missing: {required}"
         archive.extractall(work)
@@ -118,6 +119,11 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
                 raise RuntimeError("Discovery timeout")
             assert metadata["issuer"] == base + "/realms/master"
             assert "S256" in metadata["code_challenge_methods_supported"]
+            iframe = request("/realms/master/protocol/openid-connect/login-status-iframe.html", accept="text/html").decode()
+            assert "web-crypto-shim" not in iframe and "window.isSecureContext" in iframe
+            init_path = "/realms/master/protocol/openid-connect/login-status-iframe.html/init?"
+            request(init_path + urllib.parse.urlencode({"client_id":"admin-cli","origin":base}), expected=204)
+            request(init_path + urllib.parse.urlencode({"client_id":"admin-cli","origin":"https://untrusted.example.invalid"}), expected=403)
             request("/admin/realms", expected=401)
             request("/admin/master/console/", expected=404, accept="text/html")
             token_path = "/realms/master/protocol/openid-connect/token"

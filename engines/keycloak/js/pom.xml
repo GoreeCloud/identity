@@ -23,20 +23,6 @@
         <module>themes-vendor</module>
     </modules>
 
-    <dependencies>
-        <!-- Enforce build order: openapi.yaml must be generated before JS build -->
-        <dependency>
-            <groupId>org.keycloak</groupId>
-            <artifactId>keycloak-admin-v2-services</artifactId>
-            <scope>provided</scope>
-            <exclusions>
-                <exclusion>
-                    <groupId>*</groupId>
-                    <artifactId>*</artifactId>
-                </exclusion>
-            </exclusions>
-        </dependency>
-    </dependencies>
 
     <properties>
         <node.version>v24.9.0</node.version>
@@ -111,15 +97,7 @@
                             <arguments>install --prefer-offline --frozen-lockfile --ignore-scripts --config.confirmModulesPurge=false</arguments>
                         </configuration>
                     </execution>
-                    <execution>
-                        <id>pnpm-build</id>
-                        <goals>
-                            <goal>pnpm</goal>
-                        </goals>
-                        <configuration>
-                            <arguments>build</arguments>
-                        </configuration>
-                    </execution>
+
                 </executions>
             </plugin>
             <!-- newer versions of pnpm do not have an executable cjs file, see https://github.com/eirslett/frontend-maven-plugin/issues/1224 -->

@@ -17,7 +17,7 @@
 
 package org.keycloak.protocol.oidc.endpoints;
 
-import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 
 import jakarta.ws.rs.GET;
@@ -32,11 +32,8 @@ import org.keycloak.models.ClientModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.protocol.oidc.utils.WebOriginsUtils;
-import org.keycloak.services.Urls;
-import org.keycloak.urls.UrlType;
 import org.keycloak.utils.FreemarkerUtils;
 import org.keycloak.utils.MediaType;
-import org.keycloak.utils.SecureContextResolver;
 
 import org.jboss.logging.Logger;
 
@@ -56,15 +53,9 @@ public class LoginStatusIframeEndpoint {
     @GET
     @Produces(MediaType.TEXT_HTML_UTF_8)
     public Response getLoginStatusIframe(@QueryParam("version") String version) {
-        final var map = new HashMap<String, Object>();
-        final var isSecureContext = SecureContextResolver.isSecureContext(session);
-        final var serverBaseUri = session.getContext().getUri(UrlType.FRONTEND).getBaseUri();
-        map.put("isSecureContext", isSecureContext);
-        map.put("resourceCommonUrl", Urls.themeRoot(serverBaseUri).getPath() + "/common/keycloak");
-
         return IframeUtil.returnIframe(version, session, () -> {
             try {
-                return FreemarkerUtils.loadTemplateFromClasspath(map, "login-status-iframe.ftl", getClass());
+                return FreemarkerUtils.loadTemplateFromClasspath(Map.of(), "login-status-iframe.ftl", getClass());
             } catch (Exception e) {
                 logger.error("Failure when loading login-status-iframe.ftl", e);
                 return null;

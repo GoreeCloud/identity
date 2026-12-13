@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Validate the source-import boundaries without fetching dependencies."""
+import json
 import pathlib
 import re
 import xml.etree.ElementTree as ET
@@ -28,3 +29,12 @@ for feature in ("ACCOUNT_V3", "ADMIN_V2"):
 for feature in ("ACCOUNT_API", "ADMIN_API"):
     assert re.search(r"\b"+feature+r"\([^\n]+Type\.DEFAULT", profile)
 print("Source boundaries, Maven modules/dependencies, retained APIs, console gates and license verified.")
+
+# Asset-only vendor package must not reintroduce the removed crypto fallback or UI build.
+vendor = engine / "js/themes-vendor"
+manifest = json.loads((vendor / "package.json").read_text())
+assert set(manifest["dependencies"]) == {"@patternfly-v5/patternfly", "@patternfly/patternfly", "patternfly", "rfc4648"}
+assert not manifest.get("devDependencies")
+assert not (vendor / "src/main/js/web-crypto-shim.js").exists()
+assert not (vendor / "rollup.config.js").exists()
+print("Asset-only vendor boundary verified.")

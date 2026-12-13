@@ -4,15 +4,12 @@
     <meta charset="utf-8">
   </head>
   <body>
-    <#if !isSecureContext>
-      <script type="module" src="${resourceCommonUrl}/vendor/web-crypto-shim/web-crypto-shim.js"></script>
-    </#if>
     <script type="module">
       window.addEventListener("message", onMessage);
 
       async function onMessage(event) {
         // Filter out any events that do not match the expected format of a 2-part string split by a space.
-        if (typeof event.data !== "string") {
+        if (!event.source || !event.origin || event.origin === "null" || typeof event.data !== "string") {
           return;
         }
 
@@ -24,9 +21,14 @@
 
         // Extract data from event and verify status of session.
         const [clientId, sessionState] = data;
-        const sessionStatus = await checkState(clientId, event.origin, sessionState);
+        let sessionStatus = "error";
+        try {
+          sessionStatus = await checkState(clientId, event.origin, sessionState);
+        } catch (error) {
+          // Storage, network and cryptographic failures must not imply an unchanged session.
+        }
 
-        // Signal session status to the page embedding this iframe.
+        // Signal only to the original sender and origin.
         event.source.postMessage(sessionStatus, event.origin);
       }
 
@@ -34,6 +36,12 @@
       let preventAdditionalRequests = false;
 
       async function checkState(clientId, origin, sessionState) {
+        // GoreeCloud Identity supports native Web Crypto in secure browser contexts only.
+        // Never emulate cryptographic primitives or downgrade an insecure frame.
+        if (!window.isSecureContext || !globalThis.crypto?.subtle?.digest) {
+          return "error";
+        }
+
         // Check if the browser has granted us access to 3rd-party storage (such as cookies).
         const hasAccess = await hasStorageAccess();
 
@@ -66,6 +74,11 @@
           init = { clientId, origin };
         }
 
+        // Apply the initialized client/origin boundary even when there is no session cookie.
+        if (clientId !== init.clientId || origin !== init.origin) {
+          return "error";
+        }
+
         const cookie = getSessionCookie();
 
         // Signal a change in state if there is no cookie, and the session state is not empty.
@@ -73,18 +86,12 @@
           return sessionState !== "" ? "changed" : "unchanged";
         }
 
-        // If the client and origin from the event match the verified ones from the server, signal if the cookie has changed.
-        if (clientId === init.clientId && origin === init.origin) {
-          const hashedSessionId = await hashString(sessionState);
-          if (hashedSessionId === cookie) return "unchanged";
+        const hashedSessionId = await hashString(sessionState);
+        if (hashedSessionId === cookie) return "unchanged";
 
-          // Backwards compatibility with versions older than 26.1
-          const [, , cookieSessionState] = cookie.split("/");
-          return sessionState === cookieSessionState ? "unchanged" : "changed";
-        }
-
-        // Otherwise, if there is no match, then signal an error.
-        return "error";
+        // Backwards compatibility with versions older than 26.1
+        const [, , cookieSessionState] = cookie.split("/");
+        return sessionState === cookieSessionState ? "unchanged" : "changed";
       }
 
       // See https://developer.mozilla.org/en-US/docs/Web/API/Storage_Access_API/Using#checking_and_requesting_storage_access
