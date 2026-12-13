@@ -142,5 +142,8 @@ try {
         await Promise.race([once(child,"exit"),delay(2000)]);
         if(child.exitCode===null && child.signalCode===null){child.kill("SIGKILL");await once(child,"exit");}
     }
-    await rm(profile,{recursive:true,force:true});
+    // Chromium subprocesses may briefly finish writing the disposable profile
+    // after the parent exits. Retry transient filesystem cleanup only, bounded;
+    // persistent cleanup failures and all test assertion failures remain fatal.
+    await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});
 }
