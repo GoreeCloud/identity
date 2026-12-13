@@ -10,8 +10,11 @@
 }
 
 .kc-brand {
-    height: 63px;
-    width: 300px;
-    display: block;
+    max-width: 100%;
     margin: 0 auto;
+    color: var(--pf-v5-global--Color--light-100);
+    font-size: var(--pf-v5-global--FontSize--2xl);
+    font-weight: 600;
+    text-align: center;
+    overflow-wrap: anywhere;
 }

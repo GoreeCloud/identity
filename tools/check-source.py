@@ -38,3 +38,13 @@ assert not manifest.get("devDependencies")
 assert not (vendor / "src/main/js/web-crypto-shim.js").exists()
 assert not (vendor / "rollup.config.js").exists()
 print("Asset-only vendor boundary verified.")
+
+# Default fallback branding must expose text rather than substitute upstream logos.
+theme = engine / "themes/src/main/resources/theme"
+for rel in ("keycloak/login/resources/css/login.css", "keycloak.v2/login/resources/css/styles.css"):
+    css = (theme / rel).read_text()
+    assert "keycloak-logo-text." not in css and "--keycloak-logo-url" not in css, rel
+    assert not re.search(r"div\.kc-logo-text\s+span\s*\{[^}]*display\s*:\s*none", css), rel
+welcome = (theme / "keycloak/welcome/index.ftl").read_text()
+assert '<p class="kc-brand">${productName}</p>' in welcome and '/logo.svg"' not in welcome
+print("Text-first fallback branding verified; retained theme assets unchanged.")

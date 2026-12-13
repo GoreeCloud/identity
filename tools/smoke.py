@@ -166,11 +166,18 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             token = json.loads(request(token_path, data=credentials))["access_token"]
             realms = json.loads(request("/admin/realms", token=token))
             assert any(r["realm"] == "master" for r in realms)
-            print("Discovery, admin authentication/denial and console exclusion passed.", flush=True)
+            master = json.loads(request("/admin/realms/master", token=token))
+            brand = master["displayNameHtml"]
+            assert brand == '<div class="kc-logo-text"><span>GoreeCloud Identity</span></div>'
+            welcome = request("/", accept="text/html").decode()
+            assert "<title>Welcome to GoreeCloud Identity</title>" in welcome
+            assert '<p class="kc-brand">GoreeCloud Identity</p>' in welcome
+            assert "/logo.svg" not in welcome
+            print("Discovery, admin authentication/denial, console exclusion and text-first welcome branding passed.", flush=True)
 
             realm = "identity-ci"
             request("/admin/realms", token=token, expected=201, payload={
-                "realm": realm, "enabled": True, "revokeRefreshToken": True, "refreshTokenMaxReuse": 0,
+                "realm": realm, "enabled": True, "displayNameHtml": brand, "revokeRefreshToken": True, "refreshTokenMaxReuse": 0,
                 "clients": [{"clientId": client_id, "enabled": True, "publicClient": True,
                              "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
                              "fullScopeAllowed": False, "protocol": "openid-connect",
@@ -206,7 +213,9 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
                     "redirect_uri":callback, "state":state, "code_challenge":challenge(verifier),
                     "code_challenge_method":"S256"})
                 form = LoginForm()
-                form.feed(request(auth_path + "?" + query, accept="text/html", client=browser).decode())
+                page = request(auth_path + "?" + query, accept="text/html", client=browser).decode()
+                assert "GoreeCloud Identity</span>" in page, "Sanitized product display name missing"
+                form.feed(page)
                 assert form.action, "Browser login form missing"
                 action = urllib.parse.urlsplit(urllib.parse.urljoin(base, form.action))
                 assert (action.scheme, action.netloc) == ("https", f"127.0.0.1:{port}")

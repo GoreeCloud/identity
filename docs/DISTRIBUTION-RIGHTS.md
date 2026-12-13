@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T15:03:00+00:00 |
+| Last edited | 2026-12-13T15:08:38+00:00 |
 | Status | Development evidence; redistribution clearance outstanding |
 | Owning source | GoreeCloud/identity/docs/DISTRIBUTION-RIGHTS.md |
 
@@ -56,6 +56,18 @@ The following six tracked theme asset paths remain under `engines/keycloak/theme
 | keycloak/welcome/resources/logo.svg | Referenced by welcome template |
 
 The base and v2 login templates refer to favicon resources; the welcome template refers to the common favicon, background and logo. No trademark permission or approved replacement asset has been established by this audit. Preserve attribution, upstream provenance and license notices. Keep protocol identifiers, Java/Maven namespaces and compatibility-sensitive paths distinct from user-visible branding. Do not rename them wholesale. Replace or remove branding only with reviewed rights-cleared original assets and verify inherited themes, browser login, welcome behavior and archive contents. The complete native UI is outside this import checkpoint.
+
+## Qualified asset inventory and text-first rebranding
+
+Exact 505ef0a2dc4c03b88902087b3df89558d97d2d2b passed both mandatory hosted checks in [run 49125217400](https://github.com/GoreeCloud/identity/actions/runs/49125217400). Schema 4 reports 550 theme asset candidates, including 168 SVGs, 158 PNGs, two ICOs, 195 recognized font files, 19 JPGs and eight GIFs (font count includes the WOFF/WOFF2/OTF/EOT/TTF categories; 194 of these are in the vendor font inventory). There are 28 loose files and 481 JARs, totaling 509 matching outer archive files. ZIP SHA-256 a00307cfd0b290cf3704af0674a41c3a9a678004d79f4b81610545b9716ed0b5; 993 SBOM entries, seven reviewed notices, zero reported findings.
+
+Comparing this exact schema 4 report to the preceding schema 3 report at 57a96b6: 440/481 whole-JAR hashes, 479/481 secondary content fingerprints and all 481 notice-candidate lists match. Of 41 changed archive hashes, 39 have matching uncompressed path/content fingerprints. The two differing content fingerprints are keycloak-common and Quarkus generated-bytecode; their changed internal files and cause are not established by the aggregate fingerprint. These are comparisons of 57a96b6 and 505ef0a, not retroactive conclusions about the original 432683e archive.
+
+Nine non-vendor theme paths matching logo/favicon/background/keycloak-bg names are packaged, including the six previously inventoried paths and three additional login backgrounds (v2 keycloak-bg-darken.svg, v2 keycloak-bg.png, legacy keycloak-bg.png). This is a name-based scoped inventory, not a trademark determination.
+
+The follow-up makes the existing GoreeCloud Identity product name visible instead of the upstream logo artwork in legacy and v2 fallback login CSS and the welcome template. Both login styles now expose the existing sanitized realm display-name text; the welcome page uses the existing productName value as text. No new logo or visual identity is asserted. Realm-specific display names, HTML sanitization, authentication logic, protocol identifiers, attribution and original image files are preserved. The welcome and login background/favicon references remain. The change is a minimal text-first fallback, not native UI or full GC UI conformance. Custom themes relying on the removed default logo CSS variables or hidden text need visual review.
+
+Source assertions prevent reintroduction of the two default logo-image references and hidden display-name span; hosted smoke now checks the actual master bootstrap display name, rendered welcome title/text and rendered synthetic realm sign-in text while retaining all existing authentication assertions. All 33 local regressions, source, syntax and diff checks passed. Actual-server fallback rendering assertions and visual/browser acceptance remain pending. No assets have been deleted; qualification of removal and rights review are separate gates.
 
 ## Remaining acceptance gates
 

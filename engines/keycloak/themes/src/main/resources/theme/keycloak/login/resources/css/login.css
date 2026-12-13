@@ -80,16 +80,11 @@ button#kc-current-locale-link::after {
     width: 100%;
 }
 
+/* GoreeCloud Identity: render the sanitized realm display name as text. */
 div.kc-logo-text {
-    background-image: url(../img/keycloak-logo-text.png);
-    background-repeat: no-repeat;
-    height: 63px;
-    width: 300px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     margin: 0 auto;
-}
-
-div.kc-logo-text span {
-    display: none;
 }
 
 #kc-header {
@@ -403,9 +398,6 @@ ul#kc-totp-supported-apps {
 
     div.kc-logo-text {
         margin: 0;
-        width: 150px;
-        height: 32px;
-        background-size: 100%;
     }
 
     #kc-form {
