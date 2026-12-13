@@ -61,6 +61,23 @@ def zip_file_hashes(archive):
             hashes[entry.filename] = hashlib.file_digest(stream, "sha256").hexdigest()
     return hashes
 
+def jar_content_evidence(data):
+    """Fingerprint named uncompressed file bytes, independently of ZIP metadata.
+
+    This does not verify signatures, permissions, class loading or legal rights.
+    Retain the original JAR SHA-256 alongside this secondary fingerprint.
+    """
+    with zipfile.ZipFile(io.BytesIO(data)) as jar:
+        hashes = zip_file_hashes(jar)
+        records = [{"path": name, "sha256": value} for name, value in sorted(hashes.items())]
+        notices = [record for record in records if re.match(
+            r"^(LICENSE|LICENCE|NOTICE|COPYING|COPYRIGHT|ADDITIONAL_LICENSE_INFO)([._-]|$)",
+            PurePosixPath(record["path"]).name, re.IGNORECASE)]
+        return {"content_sha256": digest(json.dumps(records, ensure_ascii=True,
+                                                    separators=(",", ":")).encode("ascii")),
+                "content_files": len(records), "notice_candidates": notices}
+
+
 def verify_tar_parity(tar_path, expected):
     """Compare all regular file bytes; never extract or follow TAR links."""
     seen = set()
@@ -104,7 +121,8 @@ def inspect(archive_path, source_commit, extract_to, tar_path=None):
             if not entry.filename.endswith(".jar"):
                 continue
             data = archive.read(entry)
-            jars.append({"path": entry.filename, "bytes": len(data), "sha256": digest(data)})
+            jars.append({"path": entry.filename, "bytes": len(data), "sha256": digest(data),
+                         **jar_content_evidence(data)})
             if "keycloak-themes-vendor-" not in entry.filename:
                 continue
             vendor_count += 1
@@ -152,7 +170,7 @@ def inspect(archive_path, source_commit, extract_to, tar_path=None):
             attribution.append({"path": path, "sha256": expected})
         tar_report = verify_tar_parity(tar_path, zip_file_hashes(archive)) if tar_path is not None else None
         archive.extractall(extract_to)
-    return {"schema": 2, "source_commit": source_commit,
+    return {"schema": 3, "source_commit": source_commit,
             "distribution": {"filename": archive_path.name, "sha256": file_digest(archive_path), "bytes": archive_path.stat().st_size},
             "jars": sorted(jars, key=lambda x: x["path"]),
             "vendor_javascript": sorted(vendor_scripts),

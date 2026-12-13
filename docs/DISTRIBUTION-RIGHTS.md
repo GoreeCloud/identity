@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T14:53:14+00:00 |
+| Last edited | 2026-12-13T14:58:17+00:00 |
 | Status | Development evidence; redistribution clearance outstanding |
 | Owning source | GoreeCloud/identity/docs/DISTRIBUTION-RIGHTS.md |
 
@@ -25,6 +25,14 @@ Identity commit `2b9d7efd9bb2ea065f476e424303057b35d57452` passed both mandatory
 | Non-Maven file entries | 479 | Separate inventory and applicable rights assessment needed; do not count these as Maven libraries |
 
 Earlier POM/source correlation supplied preliminary license candidates for 506 of 514 Maven entries and specific source leads for the remaining eight. The later four-artifact review and supplemental notices improved evidence for those entries, but neither constitutes complete artifact-level compliance. Do not equate source reference, SPDX declaration, package version or byte match with permission for a particular distribution.
+
+## JAR drift investigation and improved evidence
+
+The 41 changed digests between 432683e and 2b9d7ef are exclusively paths for imported Keycloak modules or Quarkus server/generated output, including the shaded administration CLI and vendor theme JAR. The other 440 archive hashes match. The retained source diff under engines/keycloak between those exact revisions consists of distribution assembly configuration and eight supplemental notice/documentation files; no Java or theme source changes were observed. This narrows the likely origin to build/assembly output but does not prove that timestamps alone caused the differences. The earlier archive bodies were not retained as qualification artifacts, so their entry-level equivalence cannot be established from the old SHA-256 inventories.
+
+Distribution evidence schema 3 now retains each whole-JAR SHA-256 and a secondary SHA-256 of a canonical sorted JSON list of relative file paths and their uncompressed content SHA-256 digests. It records file counts and candidate license/notice paths and hashes, without copying their contents to CI evidence. The fingerprint ignores entry ordering, compression and ZIP timestamps; it is not an archive signature, legal clearance, a complete nested dependency inventory or proof of reproducible executable behavior. The existing whole-archive, SBOM, vendor boundaries and ZIP/TAR parity checks remain intact. Invalid ZIPs and unsafe or duplicate paths fail rather than silently receiving a fingerprint.
+
+Seven distribution-evidence tests and all 26 other local regressions passed, including equivalence across archive metadata changes, changed file content/path detection, notice inventory and invalid archive rejection. Actual full-distribution schema 3 evidence requires hosted qualification. Future comparisons must use the same fingerprint schema; old reports cannot be upgraded without the original archive bytes.
 
 ## Residual upstream branding
 

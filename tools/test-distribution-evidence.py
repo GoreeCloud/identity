@@ -26,7 +26,10 @@ class DistributionEvidenceTests(unittest.TestCase):
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr("server/lib/keycloak-themes-vendor-26.8.2.jar", jar.getvalue())
             for prefix, version in evidence.REVIEWED_JARS.items():
-                archive.writestr("server/lib/" + prefix + ("0.0.0" if stale_dependency else version) + ".jar", b"synthetic fixture")
+                dependency = io.BytesIO()
+                with zipfile.ZipFile(dependency, "w") as jar:
+                    jar.writestr("META-INF/LICENSE.txt", b"synthetic fixture")
+                archive.writestr("server/lib/" + prefix + ("0.0.0" if stale_dependency else version) + ".jar", dependency.getvalue())
             for i, name in enumerate(evidence.REVIEWED_NOTICES):
                 if missing_notice and i == 0:
                     continue
@@ -48,10 +51,42 @@ class DistributionEvidenceTests(unittest.TestCase):
             report = evidence.inspect(archive, "a"*40, p/"unpacked")
             self.assertEqual(report["distribution"]["sha256"], evidence.file_digest(archive))
             self.assertEqual(len(report["jars"]), 3)
+            self.assertEqual(report["schema"], 3)
+            for jar in report["jars"]:
+                self.assertEqual(len(jar["content_sha256"]), 64)
+                self.assertGreater(jar["content_files"], 0)
+            self.assertEqual(sum(len(j["notice_candidates"]) for j in report["jars"]), 2)
             self.assertEqual(len(report["vendor_javascript"]), 1)
             self.assertEqual(len(report["reviewed_license_notices"]), 7)
             self.assertEqual(len(report["root_attribution"]), 2)
             self.assertEqual(len(report["vendor_font_inventory"]), 1)
+
+    def test_jar_content_fingerprint(self):
+        def make(entries, year, compression):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w", compression=compression) as jar:
+                for name, data in entries:
+                    entry = zipfile.ZipInfo(name, (year, 1, 1, 0, 0, 0))
+                    jar.writestr(entry, data, compress_type=compression)
+            return out.getvalue()
+        entries = [("META-INF/LICENSE.txt", b"license fixture"), ("Example.class", b"class fixture")]
+        a = make(entries, 2020, zipfile.ZIP_STORED)
+        b = make(entries[::-1], 2021, zipfile.ZIP_DEFLATED)
+        c = make([entries[0], ("Example.class", b"changed")], 2020, zipfile.ZIP_STORED)
+        self.assertNotEqual(evidence.digest(a), evidence.digest(b))
+        self.assertEqual(evidence.jar_content_evidence(a), evidence.jar_content_evidence(b))
+        self.assertNotEqual(evidence.jar_content_evidence(a)["content_sha256"],
+                            evidence.jar_content_evidence(c)["content_sha256"])
+        self.assertEqual(evidence.jar_content_evidence(a)["notice_candidates"],
+                         [{"path": "META-INF/LICENSE.txt", "sha256": evidence.digest(b"license fixture")}])
+        renamed = make([entries[0], ("Other.class", entries[1][1])], 2020, zipfile.ZIP_STORED)
+        self.assertNotEqual(evidence.jar_content_evidence(a)["content_sha256"],
+                            evidence.jar_content_evidence(renamed)["content_sha256"])
+        invalid = make([("../outside", b"x")], 2020, zipfile.ZIP_STORED)
+        with self.assertRaises(ValueError):
+            evidence.jar_content_evidence(invalid)
+        with self.assertRaises(zipfile.BadZipFile):
+            evidence.jar_content_evidence(b"not a JAR")
 
     def test_vendor_deny_and_missing(self):
         for options in ({"extra": "vendor/patternfly-v3/js/bootstrap.js"},
