@@ -54,6 +54,8 @@ jobs:
       - name: Audit consumer fixture dependencies
         working-directory: integrations/oidc/consumer-fixture
         run: npm audit --omit=dev --audit-level=high
+      - name: Consumer session isolation regression tests
+        run: node --test integrations/oidc/consumer-fixture/sessions.test.mjs
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test

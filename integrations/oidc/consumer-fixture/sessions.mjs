@@ -1,0 +1,64 @@
+// Bounded, ephemeral session state for the isolated qualification fixture.
+// Not a production session store, protocol implementation or persistent SDK.
+import { randomState, randomNonce, randomPKCECodeVerifier } from "openid-client";
+import { timingSafeEqual } from "node:crypto";
+
+export function matches(a,b) {
+    return typeof a==="string" && typeof b==="string" &&
+        Buffer.byteLength(a)===Buffer.byteLength(b) &&
+        timingSafeEqual(Buffer.from(a),Buffer.from(b));
+}
+
+export class FixtureSessions {
+    #prelogin = new Map();
+    #sessions = new Map();
+    #now;
+    #limit;
+
+    constructor({now=Date.now,limit=32}={}) {
+        if (!Number.isSafeInteger(limit) || limit<1 || limit>128) throw new Error("Invalid fixture session limit");
+        this.#now=now;
+        this.#limit=limit;
+    }
+    #prune() {
+        const now=this.#now();
+        for (const map of [this.#prelogin,this.#sessions])
+            for (const [key,value] of map)
+                if(value.expires<=now) map.delete(key);
+    }
+    create() {
+        this.#prune();
+        if(this.#prelogin.size+this.#sessions.size>=this.#limit) return null;
+        const id=randomState(), csrf=randomState();
+        this.#prelogin.set(id,{csrf,expires:this.#now()+120000});
+        return {id,csrf};
+    }
+    begin(id,csrf) {
+        this.#prune();
+        const record=this.#prelogin.get(id);
+        if(!record || !matches(csrf,record.csrf) || record.tx) return null;
+        const tx={verifier:randomPKCECodeVerifier(),state:randomState(),nonce:randomNonce()};
+        record.tx=tx;
+        return {...tx};
+    }
+    consume(id,state) {
+        this.#prune();
+        const record=this.#prelogin.get(id);
+        if(!record || !record.tx) return {status:403};
+        if(!matches(state,record.tx.state))return {status:400};
+        const tx=record.tx;
+        this.#prelogin.delete(id);
+        return {status:200,tx};
+    }
+    establish(subject) {
+        this.#prune();
+        if(typeof subject!=="string" || !subject || this.#prelogin.size+this.#sessions.size>=this.#limit) return null;
+        const id=randomState();
+        this.#sessions.set(id,{subject,expires:this.#now()+300000});
+        return id;
+    }
+    subject(id) {
+        this.#prune();
+        return this.#sessions.get(id)?.subject;
+    }
+}

@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.7 |
+| Internal document revision | rev.8 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T13:44:09+00:00 |
+| Last edited | 2026-12-13T13:48:33+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -62,7 +62,7 @@ Exact 40fda448284665ab1634a00c778746e674d5e32c passed both hosted checks in run 
 
 The Node fixture performs trusted HTTPS issuer discovery, library-generated PKCE/state/nonce, confidential-client code exchange, JWS signature validation (explicit non-repudiation checks enabled), subject-bound UserInfo and a fresh Secure/HttpOnly application session. The Python protocol driver checks invalid CSRF and foreign origin, missing prelogin cookie, altered state, successful callback and minimal subject-only session, anonymous session denial and callback replay rejection. All credentials and TLS files are disposable, local to the existing smoke run. Secrets enter the fixture through stdin, not arguments or logs. The fixture is single-session, loopback-only, and deliberately not a production application framework, persistent session store or deployable identity SDK. It does not provide native-device/browser OIDC integration, production logout propagation or comprehensive threat-model acceptance.
 
-Local syntax, locked dependency install/audit and 27 existing regression tests passed. Full consumer runtime exchange on the built server awaits hosted embedded and MariaDB qualification. Consumer applications must still integrate a maintained OIDC library and independently qualify their own sessions, authorization, recovery and UI.
+Exact 9f71fdcab25ca35c3a8fc3d7954bcac2c8cd730a passed both mandatory checks in run 49117071932, including the complete relying-party exchange against embedded and MariaDB databases, seven reviewed notices, 509 matching archive files and zero reported SBOM vulnerabilities. The follow-up fixture replaces the single-session state with a bounded ephemeral store (32 combined entries, 120-second pre-login expiry and 300-second authenticated-session expiry). Library-generated per-browser state, nonce, PKCE and CSRF are independent; callback transactions are consumed once before token exchange. Two disposable accounts and separate cookie jars exercise cross-session CSRF and callback rejection, independent issuer/subject-bound sessions and replay rejection. Two additional local unit tests cover isolation, expiry and capacity; 29 total local regressions passed. Multi-user runtime verification awaits hosted qualification. The ephemeral fixture is not a production session store, session-revocation service or deployment-ready SDK. Consumer applications must still integrate a maintained OIDC library and independently qualify their own sessions, authorization, recovery and UI.
 
 ## Qualification
 

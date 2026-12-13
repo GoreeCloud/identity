@@ -1,4 +1,5 @@
 """Exercise a disposable HTTPS relying party using maintained openid-client."""
+from html.parser import HTMLParser
 import http.cookiejar
 import json
 import os
@@ -43,8 +44,21 @@ def qualify_consumer(request, new_opener, LoginForm, base, realm, admin_token, u
         payload.update(enabled=True, secret=secret)
         request("/admin/realms/" + realm + "/clients", token=admin_token, payload=payload, expected=201)
         jar = http.cookiejar.CookieJar()
+        second_jar = http.cookiejar.CookieJar()
         browser = new_opener(urllib.request.HTTPCookieProcessor(jar))
+        second = new_opener(urllib.request.HTTPCookieProcessor(second_jar))
         anonymous = new_opener()
+        other_user, other_password = "consumer-second-ci", secrets.token_urlsafe(32)
+        request("/admin/realms/" + realm + "/users", token=admin_token, expected=201,
+                payload={"username": other_user, "enabled": True,
+                         "credentials": [{"type": "password", "value": other_password, "temporary": False}]})
+        expected_subjects = {}
+        for name in (username, other_user):
+            records = json.loads(request("/admin/realms/" + realm + "/users?" +
+                                         urllib.parse.urlencode({"username": name, "exact": "true"}), token=admin_token))
+            assert len(records) == 1 and records[0]["username"] == name
+            expected_subjects[name] = records[0]["id"]
+        assert len(set(expected_subjects.values())) == 2
 
         def app_request(path, *, expected=200, data=None, client=browser, request_origin=origin):
             assert path.startswith("/") and not path.startswith("//")
@@ -60,39 +74,78 @@ def qualify_consumer(request, new_opener, LoginForm, base, realm, admin_token, u
             assert status == expected, ("Consumer endpoint", path.split("?")[0], status, expected)
             return body, headers
 
-        app_request("/session", expected=401)
-        body, _ = app_request("/")
-        assert b"Sign In with Identity" in body
-        assert any(c.name == "consumer_pre" and c.secure and c.has_nonstandard_attr("HttpOnly") for c in jar)
+        class CsrfForm(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.values = []
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if tag == "input" and attrs.get("name") == "csrf_token":
+                    self.values.append(attrs.get("value"))
+
+        def begin_form(agent, cookies):
+            app_request("/session", client=agent, expected=401)
+            body, _ = app_request("/", client=agent)
+            assert b"Sign In with Identity" in body
+            form = CsrfForm()
+            form.feed(body.decode())
+            assert len(form.values) == 1 and form.values[0] != csrf
+            assert any(c.name == "consumer_pre" and c.secure and c.has_nonstandard_attr("HttpOnly") for c in cookies)
+            return form.values[0]
+
+        first_csrf = begin_form(browser, jar)
+        second_csrf = begin_form(second, second_jar)
+        assert first_csrf != second_csrf
         app_request("/auth/identity/start", data={"csrf_token": "invalid"}, expected=403)
-        app_request("/auth/identity/start", data={"csrf_token": csrf}, request_origin="https://other.example.invalid", expected=403)
-        _, headers = app_request("/auth/identity/start", data={"csrf_token": csrf}, expected=303)
-        target = urllib.parse.urlsplit(headers["Location"])
-        assert target.scheme + "://" + target.netloc == base
-        assert target.path == "/realms/" + realm + "/protocol/openid-connect/auth"
-        form = LoginForm()
-        form.feed(request(target.path + "?" + target.query, client=browser, accept="text/html").decode())
-        assert form.action
-        action = urllib.parse.urlsplit(urllib.parse.urljoin(base, form.action))
-        assert action.scheme + "://" + action.netloc == base and action.path.startswith("/realms/" + realm + "/login-actions/")
-        _, headers = request(action.path + "?" + action.query, client=browser, accept="text/html",
-                             data={"username": username, "password": password}, expected=302, with_headers=True)
-        result = urllib.parse.urlsplit(headers["Location"])
-        assert result._replace(query="", fragment="").geturl() == callback and not result.fragment
-        path = result.path + "?" + result.query
-        app_request(path, client=anonymous, expected=403)
-        altered = urllib.parse.parse_qs(result.query)
+        app_request("/auth/identity/start", data={"csrf_token": first_csrf}, request_origin="https://other.example.invalid", expected=403)
+        app_request("/auth/identity/start", data={"csrf_token": first_csrf}, client=second, expected=403)
+
+        def start(agent, value):
+            _, headers = app_request("/auth/identity/start", data={"csrf_token": value}, client=agent, expected=303)
+            target = urllib.parse.urlsplit(headers["Location"])
+            assert target.scheme + "://" + target.netloc == base
+            assert target.path == "/realms/" + realm + "/protocol/openid-connect/auth"
+            return target
+
+        first_target = start(browser, first_csrf)
+        second_target = start(second, second_csrf)
+        app_request("/auth/identity/start", data={"csrf_token": first_csrf}, expected=403)
+
+        def authorize(agent, target, name, credential):
+            form = LoginForm()
+            form.feed(request(target.path + "?" + target.query, client=agent, accept="text/html").decode())
+            assert form.action
+            action = urllib.parse.urlsplit(urllib.parse.urljoin(base, form.action))
+            assert action.scheme + "://" + action.netloc == base and action.path.startswith("/realms/" + realm + "/login-actions/")
+            _, headers = request(action.path + "?" + action.query, client=agent, accept="text/html",
+                                 data={"username": name, "password": credential}, expected=302, with_headers=True)
+            result = urllib.parse.urlsplit(headers["Location"])
+            assert result._replace(query="", fragment="").geturl() == callback and not result.fragment
+            return result.path + "?" + result.query
+
+        first_path = authorize(browser, first_target, username, password)
+        second_path = authorize(second, second_target, other_user, other_password)
+        app_request(first_path, client=anonymous, expected=403)
+        app_request(first_path, client=second, expected=400)
+        app_request(second_path, client=browser, expected=400)
+        altered = urllib.parse.parse_qs(urllib.parse.urlsplit(first_path).query)
         altered["state"] = ["invalid"]
-        app_request(result.path + "?" + urllib.parse.urlencode(altered, doseq=True), expected=400)
-        _, headers = app_request(path, expected=303)
-        assert headers["Location"] == "/session"
-        assert not any(c.name == "consumer_pre" for c in jar)
-        assert any(c.name == "consumer_session" and c.secure and c.has_nonstandard_attr("HttpOnly") for c in jar)
-        session = json.loads(app_request("/session")[0])
-        assert set(session) == {"issuer", "sub"} and session["issuer"] == issuer and session["sub"]
+        app_request("/callback?" + urllib.parse.urlencode(altered, doseq=True), expected=400)
+
+        for agent, cookies, path, name in ((browser, jar, first_path, username),
+                                           (second, second_jar, second_path, other_user)):
+            _, headers = app_request(path, client=agent, expected=303)
+            assert headers["Location"] == "/session"
+            assert not any(c.name == "consumer_pre" for c in cookies)
+            assert any(c.name == "consumer_session" and c.secure and c.has_nonstandard_attr("HttpOnly") for c in cookies)
+            session = json.loads(app_request("/session", client=agent)[0])
+            assert session == {"issuer": issuer, "sub": expected_subjects[name]}
+            app_request(path, client=agent, expected=403)
+        assert json.loads(app_request("/session")[0])["sub"] == expected_subjects[username]
+        assert json.loads(app_request("/session", client=second)[0])["sub"] == expected_subjects[other_user]
+        assert next(c.value for c in jar if c.name == "consumer_session") != next(c.value for c in second_jar if c.name == "consumer_session")
         app_request("/session", client=anonymous, expected=401)
-        app_request(path, expected=403)
-        print("Sign In with Identity: maintained OIDC library discovery, PKCE, signed ID token and UserInfo validation, HTTPS consumer session, CSRF/state/session/replay denial passed.", flush=True)
+        print("Sign In with Identity: two independent consumer accounts, maintained OIDC library discovery, PKCE, signed ID token and UserInfo validation, HTTPS sessions, cross-session CSRF/state and replay denial passed.", flush=True)
     finally:
         if app.poll() is None:
             app.terminate()

@@ -1,0 +1,43 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { FixtureSessions } from "./sessions.mjs";
+
+test("independent pre-login and application sessions",()=>{
+    const store=new FixtureSessions();
+    const a=store.create(),b=store.create();
+    assert.notEqual(a.id,b.id);
+    assert.notEqual(a.csrf,b.csrf);
+    assert.equal(store.begin(a.id,b.csrf),null);
+    const ta=store.begin(a.id,a.csrf),tb=store.begin(b.id,b.csrf);
+    assert.notEqual(ta.state,tb.state);
+    assert.notEqual(ta.verifier,tb.verifier);
+    assert.notEqual(ta.nonce,tb.nonce);
+    assert.equal(store.begin(a.id,a.csrf),null);
+    assert.equal(store.consume(a.id,tb.state).status,400);
+    assert.equal(store.consume(undefined,ta.state).status,403);
+    assert.equal(store.consume(a.id,ta.state).status,200);
+    assert.equal(store.consume(a.id,ta.state).status,403);
+    assert.equal(store.consume(b.id,tb.state).status,200);
+    const sa=store.establish("synthetic-a"),sb=store.establish("synthetic-b");
+    assert.notEqual(sa,sb);
+    assert.equal(store.subject(sa),"synthetic-a");
+    assert.equal(store.subject(sb),"synthetic-b");
+    assert.equal(store.subject(a.id),undefined);
+    assert.equal(store.subject("invalid"),undefined);
+});
+test("bounded capacity and expiration fail closed",()=>{
+    let now=0;
+    const store=new FixtureSessions({now:()=>now,limit:2});
+    const a=store.create(),b=store.create();
+    assert.equal(store.create(),null);
+    assert.equal(store.establish("a"),null);
+    const tx=store.begin(a.id,a.csrf);
+    now=120000;
+    assert.equal(store.consume(a.id,tx.state).status,403);
+    assert.equal(store.begin(b.id,b.csrf),null);
+    const session=store.establish("a");
+    assert.equal(store.subject(session),"a");
+    now+=300000;
+    assert.equal(store.subject(session),undefined);
+    assert(store.create());
+});
