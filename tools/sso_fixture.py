@@ -4,8 +4,12 @@ import json
 from pathlib import Path
 import secrets
 import subprocess
+import sys
 import urllib.parse
 import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from integrations.oidc.client_registration import build_client
 
 
 def qualify_sso(request, new_opener, LoginForm, challenge, base, realm, admin_token, username, password):
@@ -25,17 +29,29 @@ def qualify_sso(request, new_opener, LoginForm, challenge, base, realm, admin_to
         "sso-web-ci": {"callback": "https://127.0.0.1:18769/callback", "public": False},
     }
     for client_id, cfg in clients.items():
-        payload = {"clientId": client_id, "enabled": True, "publicClient": cfg["public"],
-                   "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
-                   "implicitFlowEnabled": False, "serviceAccountsEnabled": False,
-                   "fullScopeAllowed": False, "protocol": "openid-connect",
-                   "redirectUris": [cfg["callback"]], "webOrigins": [],
-                   "defaultClientScopes": ["profile"], "optionalClientScopes": [],
-                   "attributes": {"pkce.code.challenge.method": "S256",
-                                  "post.logout.redirect.uris": cfg["callback"]}}
-        if not cfg["public"]:
-            payload.update(secret=web_secret, clientAuthenticatorType="client-secret")
+        payload = build_client(client_id, "native" if cfg["public"] else "web",
+                               cfg["callback"], cfg["callback"], profile=True)
+        # Verify the actual generated record imports disabled, then activate
+        # only this disposable fixture. Never provision a live consumer here.
         request("/admin/realms/" + realm + "/clients", token=admin_token, payload=payload, expected=201)
+        matches = json.loads(request("/admin/realms/" + realm + "/clients?" +
+                                     urllib.parse.urlencode({"clientId": client_id}), token=admin_token))
+        assert len(matches) == 1 and matches[0]["clientId"] == client_id
+        client_path = "/admin/realms/" + realm + "/clients/" + urllib.parse.quote(matches[0]["id"], safe="")
+        actual = json.loads(request(client_path, token=admin_token))
+        for key in ("enabled", "publicClient", "protocol", "standardFlowEnabled", "directAccessGrantsEnabled",
+                    "implicitFlowEnabled", "serviceAccountsEnabled", "fullScopeAllowed", "redirectUris", "webOrigins"):
+            assert actual.get(key) == payload[key], "Registration readback mismatch: " + key
+        assert actual["attributes"]["pkce.code.challenge.method"] == "S256"
+        assert actual["attributes"]["post.logout.redirect.uris"] == cfg["callback"]
+        for endpoint, key in (("default-client-scopes", "defaultClientScopes"),
+                              ("optional-client-scopes", "optionalClientScopes")):
+            scopes = json.loads(request(client_path + "/" + endpoint, token=admin_token))
+            assert sorted(x["name"] for x in scopes) == sorted(payload[key])
+        payload["enabled"] = True
+        if not cfg["public"]:
+            payload["secret"] = web_secret
+        request(client_path, token=admin_token, payload=payload, method="PUT", expected=204)
 
     def transaction(client_id, prompt=None):
         cfg = clients[client_id]

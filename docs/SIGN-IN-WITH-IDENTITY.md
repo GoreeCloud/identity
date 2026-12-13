@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T13:08:30+00:00 |
+| Last edited | 2026-12-13T13:12:51+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -25,6 +25,18 @@ Register each client through an authorized administrator with precise redirects 
 On the user-facing Sign In with Identity action, create a transaction-bound random state, nonce and PKCE verifier; launch the authorization endpoint using the discovered issuer. On callback, compare state, enforce the redirect and issuer, exchange the code with the verifier, and validate the signed ID token against the trusted issuer's JWKS, allowed algorithms, issuer, audience/authorized party, nonce and lifetime. Use a maintained platform OIDC library; the test verifier in tools is not a production SDK. Keep access tokens audience-scoped; identity keys are issuer plus subject, not email. Do not use an ID token as an API bearer token. App roles and API authorization are separately enforced.
 
 The first interactive authentication establishes an Identity browser session. Other registered clients may reuse it when policy, consent, session lifetime and the user agent permit. An unauthenticated silent request returns login_required; do not bypass interactive login. Applications can request step-up or reauthentication when appropriate. Logout and revocation use supported OIDC/OAuth endpoints; individual app sessions and offline JWT expiration still require enforcement. Service-to-service credentials are a distinct authorization flow, not a user sign-in button.
+
+## Reviewable client registration
+
+The offline generator emits a disabled Keycloak client representation, with no secret or live issuer:
+
+```sh
+python3 integrations/oidc/client_registration.py --client-id calendar-web --kind web --redirect-uri https://calendar.example.invalid/callback --logout-uri https://calendar.example.invalid/signed-out
+```
+
+The reserved example domain is illustrative only. Review the resulting JSON before any authorized registration. The tool does not access a server, check domain ownership, enable clients or provision secrets. Default scopes are empty; add `--profile` only when needed. It requires canonical HTTPS callbacks, or an explicit IPv4 loopback HTTP callback for native apps, rejects wildcard and ambiguous URLs, and disables implicit, password and service-account grants. An omitted logout redirect uses Keycloak's explicit no-redirect sentinel rather than its fallback to login redirects. Native loopback ports remain subject to the engine's RFC 8252 behavior. Other native callback schemes and IPv6 loopback are not supported by this conservative initial generator; use separately reviewed registration for those cases. Application ownership, consent, domain authorization, secret provisioning, API roles and activation require separate review. This is a registration helper, not a runtime policy enforcement engine.
+
+The next hosted fixture imports both generated records disabled, reads back fields and scopes, then enables only its synthetic clients and runs the existing SSO lifecycle checks. No live registration is performed. Seven local generator tests passed.
 
 ## UI and privacy
 

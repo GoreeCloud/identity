@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
         return urllib.request.build_opener(urllib.request.ProxyHandler({}),
             urllib.request.HTTPSHandler(context=context), NoRedirect(), *handlers)
     opener = new_opener()
-    def request(path, *, data=None, payload=None, token=None, expected=200, accept="application/json", client=opener, with_headers=False):
+    def request(path, *, data=None, payload=None, token=None, expected=200, accept="application/json", client=opener, with_headers=False, method=None):
         assert path.startswith("/") and not path.startswith("//")
         headers = {"Accept": accept}
         if token:
@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
         if payload is not None:
             data = json.dumps(payload).encode()
             headers["Content-Type"] = "application/json"
-        req = urllib.request.Request(base + path, data=data, headers=headers)
+        req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
         try:
             with client.open(req, timeout=10) as response:
                 status, body, response_headers = response.status, response.read(), response.headers
