@@ -166,7 +166,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
 
             realm = "identity-ci"
             request("/admin/realms", token=token, expected=201, payload={
-                "realm": realm, "enabled": True,
+                "realm": realm, "enabled": True, "revokeRefreshToken": True, "refreshTokenMaxReuse": 0,
                 "clients": [{"clientId": client_id, "enabled": True, "publicClient": True,
                              "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
                              "fullScopeAllowed": False, "protocol": "openid-connect",
@@ -232,8 +232,40 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             assert account.get("username") == "native-user"
             request("/admin/realms", token=tokens["access_token"], expected=401)
             refreshed = json.loads(request(native_token, data={"grant_type":"refresh_token","client_id":"native-ci","refresh_token":tokens["refresh_token"]}))
-            assert refreshed.get("access_token")
+            assert refreshed.get("access_token") and refreshed.get("refresh_token")
+            assert refreshed["refresh_token"] != tokens["refresh_token"], "Refresh token must rotate"
+            # A legitimate second rotation must succeed; replay of the original token must fail.
+            rotated = json.loads(request(native_token, data={"grant_type":"refresh_token",
+                "client_id":"native-ci","refresh_token":refreshed["refresh_token"]}))
+            assert rotated.get("refresh_token") and rotated["refresh_token"] != refreshed["refresh_token"]
+            check_oauth_error(request(native_token, data={"grant_type":"refresh_token","client_id":"native-ci",
+                "refresh_token":tokens["refresh_token"]}, expected=400), "invalid_grant")
             check_oauth_error(request(native_token, data=valid, expected=400), "invalid_grant")
+
+            # Exercise the public-client RFC 7009 endpoint with a fresh independent session.
+            revocable = json.loads(request(native_token, data=authorize()))
+            revoke_path = prefix + "/protocol/openid-connect/revoke"
+            revoke_data = {"client_id":"native-ci","token":revocable["refresh_token"],"token_type_hint":"refresh_token"}
+            request(revoke_path, data=revoke_data)
+            check_oauth_error(request(native_token, data={"grant_type":"refresh_token","client_id":"native-ci",
+                "refresh_token":revocable["refresh_token"]}, expected=400), "invalid_grant")
+            request(revoke_path, data=revoke_data)
+
+            # Administrative logout must revoke all of the user's server-side sessions,
+            # not merely clear a single browser cookie.
+            session_a = json.loads(request(native_token, data=authorize()))
+            session_b = json.loads(request(native_token, data=authorize()))
+            users = json.loads(request("/admin/realms/" + realm + "/users?username=native-user&exact=true", token=token))
+            assert len(users) == 1 and users[0]["username"] == "native-user"
+            logout_path = "/admin/realms/" + realm + "/users/" + urllib.parse.quote(users[0]["id"], safe="") + "/logout"
+            request(logout_path, token=token, data={}, expected=204)
+            for revoked in (session_a, session_b):
+                check_oauth_error(request(native_token, data={"grant_type":"refresh_token","client_id":"native-ci",
+                    "refresh_token":revoked["refresh_token"]}, expected=400), "invalid_grant")
+                request(prefix + "/protocol/openid-connect/userinfo", token=revoked["access_token"], expected=401)
+            # JWT-only relying parties need their own expiry/revocation enforcement;
+            # this verifies online Identity endpoints, not instant global JWT invalidation.
+            print("Refresh rotation and replay denial, RFC 7009 revocation, and administrative multi-session logout passed.", flush=True)
             print("Browser login, PKCE S256, wrong verifier and code replay denial, userinfo, account REST with explicit audience/role, missing-audience denial, refresh and admin isolation passed.", flush=True)
             if db_fixture is not None:
                 # Restart the same distribution against the isolated relational database.
