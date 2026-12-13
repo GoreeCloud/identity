@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13 |
+| Last edited | 2026-12-13T13:08:30+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -32,6 +32,6 @@ Exact visible label: **Sign In with Identity**. Final design uses approved Goree
 
 ## Qualification
 
-The isolated two-client fixture uses a public native client and a confidential web client, different exact redirects, shared browser-cookie session, PKCE, nonce, signature verification and per-client ID token audience. Tests include no-session silent denial, invalid redirect rejection, cross-client SSO without entering a password twice, and denial of account/admin access. Both embedded and MariaDB smoke runs exercise it. The fixture does not represent actual deployed apps, physical browser/native-device compatibility, MFA, consent UI or production session enforcement. Existing protected branches, MIPS and release gates remain unchanged.
+The isolated two-client fixture uses a public native client and a confidential web client, different exact redirects, shared browser-cookie session, PKCE, nonce, signature verification and per-client ID token audience. Tests include no-session silent denial, invalid redirect rejection, cross-client SSO without entering a password twice, and denial of account/admin access. Both embedded and MariaDB smoke runs exercise it. Exact 5e3c6a3495580e089aa263905825de28ab2a3df2 passed hosted run 49112472149 including the initial shared-session test, signed ID tokens, seven reviewed notices, 509 matching archive files and no reported SBOM vulnerabilities. Follow-up fixture checks missing and incorrect confidential client credentials, cross-client authorization code and refresh-token rejection, legitimate refresh rotation, exact registered RP-initiated logout callback and state, denial of unregistered logout redirect, online token/userinfo denial after logout and silent sign-in denial for both clients. These new runtime assertions await hosted qualification; they do not guarantee that independent applications clear their own sessions or invalidate offline JWTs immediately. The fixture does not represent actual deployed apps, physical browser/native-device compatibility, MFA, consent UI or production session enforcement. Existing protected branches, MIPS and release gates remain unchanged.
 
 References: https://openid.net/specs/openid-connect-core-1_0.html ; https://www.rfc-editor.org/rfc/rfc8252 ; https://www.rfc-editor.org/rfc/rfc9700 .

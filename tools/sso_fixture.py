@@ -31,7 +31,8 @@ def qualify_sso(request, new_opener, LoginForm, challenge, base, realm, admin_to
                    "fullScopeAllowed": False, "protocol": "openid-connect",
                    "redirectUris": [cfg["callback"]], "webOrigins": [],
                    "defaultClientScopes": ["profile"], "optionalClientScopes": [],
-                   "attributes": {"pkce.code.challenge.method": "S256"}}
+                   "attributes": {"pkce.code.challenge.method": "S256",
+                                  "post.logout.redirect.uris": cfg["callback"]}}
         if not cfg["public"]:
             payload.update(secret=web_secret, clientAuthenticatorType="client-secret")
         request("/admin/realms/" + realm + "/clients", token=admin_token, payload=payload, expected=201)
@@ -63,7 +64,7 @@ def qualify_sso(request, new_opener, LoginForm, challenge, base, realm, admin_to
         if not clients[q["client_id"]]["public"]:
             form["client_secret"] = web_secret
         result = json.loads(request(token, data=form))
-        assert result.get("access_token") and result.get("id_token")
+        assert result.get("access_token") and result.get("id_token") and result.get("refresh_token")
         # Use Node's standard cryptographic implementation; no custom JWT signature algorithm.
         verify = Path(__file__).with_name("verify-id-token.mjs")
         validation = {"token": result["id_token"], "jwks": jwks, "issuer": issuer,
@@ -103,3 +104,74 @@ def qualify_sso(request, new_opener, LoginForm, challenge, base, realm, admin_to
     assert first_subject == second_subject
     assert first["id_token"] != second["id_token"] and first["access_token"] != second["access_token"]
     print("Sign In with Identity: native and confidential web client SSO, signed ID tokens, nonce, audience, issuer, redirect and privilege isolation passed.", flush=True)
+
+    def silent_code(client_id):
+        q, verifier = transaction(client_id, "none")
+        _, headers = request(auth + "?" + urllib.parse.urlencode(q), client=browser,
+                             expected=302, with_headers=True)
+        return q, verifier, callback(headers, q)
+
+    def reject(form, expected, errors):
+        result = json.loads(request(token, data=form, expected=expected))
+        assert result.get("error") in errors
+        assert not any(k in result for k in ("access_token", "refresh_token", "id_token"))
+
+    def code_form(q, verifier, code):
+        return {"grant_type": "authorization_code", "client_id": q["client_id"],
+                "redirect_uri": q["redirect_uri"], "code_verifier": verifier, "code": code}
+
+    # The shared Identity cookie never substitutes for confidential-client authentication.
+    q, verifier, code = silent_code("sso-web-ci")
+    form = code_form(q, verifier, code)
+    reject(form, 401, {"invalid_client", "unauthorized_client"})
+    reject({**form, "client_secret": secrets.token_urlsafe(48)}, 401,
+           {"invalid_client", "unauthorized_client"})
+    # Separate transaction: a code is one-time and a rejected attempt can consume it.
+    q, verifier, code = silent_code("sso-native-ci")
+    reject({**code_form(q, verifier, code), "client_id": "sso-web-ci",
+            "client_secret": web_secret}, 400, {"invalid_grant"})
+    q, verifier, code = silent_code("sso-web-ci")
+    reject({**code_form(q, verifier, code), "client_id": "sso-native-ci"}, 400, {"invalid_grant"})
+
+    def refresh_form(client_id, refresh_token):
+        form = {"grant_type": "refresh_token", "client_id": client_id, "refresh_token": refresh_token}
+        if not clients[client_id]["public"]:
+            form["client_secret"] = web_secret
+        return form
+
+    # Obtain fresh client tokens before checking cross-client refresh isolation.
+    q, verifier, code = silent_code("sso-native-ci")
+    _, first = exchange(q, verifier, code)
+    q, verifier, code = silent_code("sso-web-ci")
+    _, second = exchange(q, verifier, code)
+    reject(refresh_form("sso-web-ci", first["refresh_token"]), 400, {"invalid_grant"})
+    reject(refresh_form("sso-native-ci", second["refresh_token"]), 400, {"invalid_grant"})
+    for client_id, result in (("sso-native-ci", first), ("sso-web-ci", second)):
+        fresh = json.loads(request(token, data=refresh_form(client_id, result["refresh_token"])))
+        assert fresh.get("access_token") and fresh.get("refresh_token")
+        assert fresh["refresh_token"] != result["refresh_token"]
+        result.update(fresh)
+
+    # RP-initiated logout: invalid redirects must not redirect or end a valid session.
+    logout = prefix + "/protocol/openid-connect/logout"
+    logout_state = secrets.token_urlsafe(32)
+    logout_query = {"client_id": "sso-web-ci", "id_token_hint": second["id_token"],
+                    "post_logout_redirect_uri": clients["sso-web-ci"]["callback"], "state": logout_state}
+    bad_logout = {**logout_query, "post_logout_redirect_uri": "https://unregistered.example.invalid/logout"}
+    request(logout + "?" + urllib.parse.urlencode(bad_logout), client=browser, expected=400, accept="text/html")
+    q, verifier, code = silent_code("sso-web-ci")
+    _, second = exchange(q, verifier, code)
+    logout_query["id_token_hint"] = second["id_token"]
+    _, headers = request(logout + "?" + urllib.parse.urlencode(logout_query), client=browser,
+                         expected=302, with_headers=True)
+    target = urllib.parse.urlsplit(headers["Location"])
+    assert target._replace(query="", fragment="").geturl() == clients["sso-web-ci"]["callback"]
+    assert not target.fragment and urllib.parse.parse_qs(target.query).get("state") == [logout_state]
+    for client_id, result in (("sso-native-ci", first), ("sso-web-ci", second)):
+        reject(refresh_form(client_id, result["refresh_token"]), 400, {"invalid_grant"})
+        request(prefix + "/protocol/openid-connect/userinfo", token=result["access_token"], expected=401)
+        q, _ = transaction(client_id, "none")
+        _, headers = request(auth + "?" + urllib.parse.urlencode(q), client=browser,
+                             expected=302, with_headers=True)
+        callback(headers, q, "login_required")
+    print("Sign In with Identity: confidential credential enforcement, cross-client code and refresh denial, RP logout redirect and shared-session termination passed.", flush=True)
