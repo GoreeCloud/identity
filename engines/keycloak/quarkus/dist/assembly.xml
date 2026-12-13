@@ -113,6 +113,12 @@
     </fileSets>
     <files>
         <file>
+            <source>${project.basedir}/../../../../NOTICE</source>
+            <outputDirectory>/</outputDirectory>
+            <destName>NOTICE</destName>
+            <filtered>false</filtered>
+        </file>
+        <file>
             <source>src/main/version.txt</source>
             <outputDirectory/>
             <filtered>true</filtered>

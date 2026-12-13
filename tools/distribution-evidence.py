@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
+import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,12 +44,51 @@ def checked_members(archive):
         names.add(normalized)
     return archive.infolist()
 
-def inspect(archive_path, source_commit, extract_to):
+def zip_file_hashes(archive):
+    hashes = {}
+    for entry in checked_members(archive):
+        if entry.is_dir():
+            continue
+        with archive.open(entry) as stream:
+            hashes[entry.filename] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return hashes
+
+def verify_tar_parity(tar_path, expected):
+    """Compare all regular file bytes; never extract or follow TAR links."""
+    seen = set()
+    files = set()
+    with tarfile.open(tar_path, "r|gz") as archive:
+        for entry in archive:
+            path = PurePosixPath(entry.name)
+            name = str(path)
+            if not entry.name or name == "." or path.is_absolute() or ".." in path.parts or "\\" in entry.name or ":" in entry.name:
+                raise ValueError("Unsafe TAR member")
+            if name in seen:
+                raise ValueError("Duplicate TAR member")
+            seen.add(name)
+            if entry.isdir():
+                continue
+            if not entry.isfile():
+                raise ValueError("Unexpected non-regular TAR member")
+            if name not in expected:
+                raise ValueError("Unexpected TAR file: " + name)
+            with archive.extractfile(entry) as stream:
+                actual = hashlib.file_digest(stream, "sha256").hexdigest()
+            if actual != expected[name]:
+                raise ValueError("TAR file differs from ZIP: " + name)
+            files.add(name)
+    if files != set(expected):
+        raise ValueError("Missing TAR files")
+    return {"filename": tar_path.name, "sha256": file_digest(tar_path),
+            "bytes": tar_path.stat().st_size, "matching_files": len(files)}
+
+def inspect(archive_path, source_commit, extract_to, tar_path=None):
     if not re.fullmatch("[0-9a-f]{40}", source_commit):
         raise ValueError("Expected full source commit")
     extract_to.mkdir(parents=True, exist_ok=False)
     jars = []
     vendor_scripts = []
+    vendor_fonts = []
     vendor_count = 0
     with zipfile.ZipFile(archive_path) as archive:
         members = checked_members(archive)
@@ -62,6 +102,10 @@ def inspect(archive_path, source_commit, extract_to):
             vendor_count += 1
             with zipfile.ZipFile(io.BytesIO(data)) as vendor:
                 assets = [x.filename for x in checked_members(vendor)]
+                for name in assets:
+                    if PurePosixPath(name).suffix.lower() in {".woff", ".woff2", ".ttf", ".otf", ".eot"}:
+                        data = vendor.read(name)
+                        vendor_fonts.append({"path": name, "bytes": len(data), "sha256": digest(data)})
                 vendor_scripts.extend(n for n in assets if n.lower().endswith((".js", ".mjs", ".cjs")))
                 if any("/vendor/react/" in n or "/vendor/react-dom/" in n or "/vendor/web-crypto-shim/" in n for n in assets):
                     raise ValueError("Excluded vendor code present")
@@ -83,19 +127,31 @@ def inspect(archive_path, source_commit, extract_to):
         roots = {PurePosixPath(j["path"]).parts[0] for j in jars}
         if len(roots) != 1:
             raise ValueError("Expected a single distribution root")
-        prefix = roots.pop() + "/licenses/identity-reviewed/"
+        root = roots.pop()
+        prefix = root + "/licenses/identity-reviewed/"
         notices = []
         for name, expected in REVIEWED_NOTICES.items():
             path = prefix + name
             if path not in archive.namelist() or digest(archive.read(path)) != expected:
                 raise ValueError("Missing or modified reviewed license notice: " + name)
             notices.append({"path": path, "sha256": expected})
+        attribution = []
+        for name, source in {"LICENSE.txt": ROOT / "engines/keycloak/LICENSE.txt", "NOTICE": ROOT / "NOTICE"}.items():
+            path = root + "/" + name
+            expected = file_digest(source)
+            if path not in archive.namelist() or digest(archive.read(path)) != expected:
+                raise ValueError("Missing or modified distribution attribution: " + name)
+            attribution.append({"path": path, "sha256": expected})
+        tar_report = verify_tar_parity(tar_path, zip_file_hashes(archive)) if tar_path is not None else None
         archive.extractall(extract_to)
-    return {"schema": 1, "source_commit": source_commit,
+    return {"schema": 2, "source_commit": source_commit,
             "distribution": {"filename": archive_path.name, "sha256": file_digest(archive_path), "bytes": archive_path.stat().st_size},
             "jars": sorted(jars, key=lambda x: x["path"]),
             "vendor_javascript": sorted(vendor_scripts),
-            "reviewed_license_notices": notices}
+            "reviewed_license_notices": notices,
+            "root_attribution": attribution,
+            "vendor_font_inventory": sorted(vendor_fonts, key=lambda x: x["path"]),
+            "tar_distribution": tar_report}
 
 def main():
     parser = argparse.ArgumentParser()
@@ -103,12 +159,15 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     archives = list(DIST.glob("*.zip"))
-    if len(archives) != 1:
-        raise SystemExit("Expected exactly one built server ZIP")
+    tar_archives = list(DIST.glob("*.tar.gz"))
+    if len(archives) != 1 or len(tar_archives) != 1:
+        raise SystemExit("Expected exactly one built server ZIP and TAR.GZ")
+    if archives[0].name.removesuffix(".zip") != tar_archives[0].name.removesuffix(".tar.gz"):
+        raise SystemExit("Built server archive names differ")
     source = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    report = inspect(archives[0], source, args.extract_to)
+    report = inspect(archives[0], source, args.extract_to, tar_archives[0])
     args.output.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"Distribution: {report['distribution']['bytes']} bytes; {len(report['jars'])} JARs; {len(report['vendor_javascript'])} vendor JS file(s)")
+    print(f"Distribution: {report['distribution']['bytes']} bytes; {len(report['jars'])} JARs; {len(report['vendor_javascript'])} vendor JS file(s); {len(report['vendor_font_inventory'])} font files; {report['tar_distribution']['matching_files']} matching ZIP/TAR files")
 
 if __name__ == "__main__":
     main()
