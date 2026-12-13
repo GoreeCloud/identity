@@ -54,11 +54,21 @@ export class FixtureSessions {
         this.#prune();
         if(typeof subject!=="string" || !subject || this.#prelogin.size+this.#sessions.size>=this.#limit) return null;
         const id=randomState();
-        this.#sessions.set(id,{subject,expires:this.#now()+300000});
+        this.#sessions.set(id,{subject,csrf:randomState(),expires:this.#now()+300000});
         return id;
     }
     subject(id) {
         this.#prune();
         return this.#sessions.get(id)?.subject;
+    }
+    logoutToken(id) {
+        this.#prune();
+        return this.#sessions.get(id)?.csrf;
+    }
+    terminate(id,csrf) {
+        this.#prune();
+        const record=this.#sessions.get(id);
+        if(!record || !matches(record.csrf,csrf)) return false;
+        return this.#sessions.delete(id);
     }
 }

@@ -1,4 +1,5 @@
 """Exercise a disposable HTTPS relying party using maintained openid-client."""
+from copy import copy
 from html.parser import HTMLParser
 import http.cookiejar
 import json
@@ -153,6 +154,49 @@ def qualify_consumer(request, new_opener, LoginForm, base, realm, admin_token, u
         assert next(c.value for c in jar if c.name == "consumer_session") != next(c.value for c in second_jar if c.name == "consumer_session")
         app_request("/session", client=anonymous, expected=401)
         print("Sign In with Identity: two independent consumer accounts, maintained OIDC library discovery, PKCE, signed ID token and UserInfo validation, HTTPS sessions, cross-session CSRF/state and replay denial passed.", flush=True)
+
+        def logout_token(agent):
+            body, _ = app_request("/sign-out", client=agent)
+            form = CsrfForm()
+            form.feed(body.decode())
+            assert len(form.values) == 1 and form.values[0]
+            return form.values[0]
+
+        # An app-local logout must revoke the server-side session, not merely
+        # erase its cookie, and must leave other users and the IdP SSO intact.
+        first_logout, second_logout = logout_token(browser), logout_token(second)
+        assert first_logout != second_logout
+        old_session = copy(next(c for c in jar if c.name == "consumer_session"))
+        replay_jar = http.cookiejar.CookieJar()
+        replay_jar.set_cookie(copy(old_session))
+        replay_agent = new_opener(urllib.request.HTTPCookieProcessor(replay_jar))
+        app_request("/sign-out", client=anonymous, expected=401)
+        app_request("/sign-out", data={"csrf_token": first_logout}, client=anonymous, expected=403)
+        app_request("/sign-out", data={"csrf_token": second_logout}, expected=403)
+        app_request("/sign-out", data={"csrf_token": first_logout}, request_origin="https://other.example.invalid", expected=403)
+        assert json.loads(app_request("/session")[0])["sub"] == expected_subjects[username]
+        app_request("/sign-out", data={"csrf_token": first_logout}, expected=204)
+        assert not any(c.name == "consumer_session" for c in jar)
+        app_request("/session", expected=401)
+        app_request("/session", client=replay_agent, expected=401)
+        app_request("/sign-out", data={"csrf_token": first_logout}, client=replay_agent, expected=403)
+        assert json.loads(app_request("/session", client=second)[0])["sub"] == expected_subjects[other_user]
+
+        # Reuse the existing Identity browser session; do not enter credentials
+        # again or conflate local logout with global Identity logout.
+        target = start(browser, begin_form(browser, jar))
+        _, headers = request(target.path + "?" + target.query, client=browser,
+                             accept="text/html", expected=302, with_headers=True)
+        result = urllib.parse.urlsplit(headers["Location"])
+        assert result._replace(query="", fragment="").geturl() == callback and not result.fragment
+        _, headers = app_request(result.path + "?" + result.query, expected=303)
+        assert headers["Location"] == "/session"
+        assert json.loads(app_request("/session")[0])["sub"] == expected_subjects[username]
+        assert next(c.value for c in jar if c.name == "consumer_session") != old_session.value
+        app_request("/sign-out", data={"csrf_token": first_logout}, expected=403)
+        app_request("/session", client=replay_agent, expected=401)
+        assert json.loads(app_request("/session", client=second)[0])["sub"] == expected_subjects[other_user]
+        print("Sign In with Identity: app-local logout, cross-session CSRF denial, stale session denial and SSO re-entry passed.", flush=True)
     finally:
         if app.poll() is None:
             app.terminate()

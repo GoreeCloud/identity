@@ -41,3 +41,26 @@ test("bounded capacity and expiration fail closed",()=>{
     assert.equal(store.subject(session),undefined);
     assert(store.create());
 });
+
+test("local termination requires session-bound CSRF and preserves other sessions",()=>{
+    let now=0;
+    const store=new FixtureSessions({now:()=>now});
+    const a=store.establish("synthetic-a"),b=store.establish("synthetic-b");
+    const ta=store.logoutToken(a),tb=store.logoutToken(b);
+    assert(ta && tb && ta!==tb);
+    assert.equal(store.logoutToken(undefined),undefined);
+    assert.equal(store.terminate(a,tb),false);
+    assert.equal(store.terminate(undefined,ta),false);
+    assert.equal(store.subject(a),"synthetic-a");
+    assert.equal(store.terminate(a,ta),true);
+    assert.equal(store.subject(a),undefined);
+    assert.equal(store.terminate(a,ta),false);
+    assert.equal(store.subject(b),"synthetic-b");
+    const fresh=store.establish("synthetic-a");
+    assert.notEqual(fresh,a);
+    assert.notEqual(store.logoutToken(fresh),ta);
+    assert.equal(store.terminate(fresh,ta),false);
+    now+=300000;
+    assert.equal(store.terminate(b,tb),false);
+    assert.equal(store.logoutToken(b),undefined);
+});

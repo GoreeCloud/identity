@@ -44,6 +44,23 @@ async function handle(req,res) {
         if(!subject)return reply(res,401);
         return reply(res,200,JSON.stringify({issuer:input.issuer,sub:subject}),{"Content-Type":"application/json"});
     }
+    if(req.method==="GET" && url.pathname==="/sign-out" && !url.search) {
+        const token=sessions.logoutToken(getCookie(req,"consumer_session"));
+        if(!token)return reply(res,401);
+        // Library-generated token has the base64url alphabet; never interpolate arbitrary input.
+        assert(/^[A-Za-z0-9_-]+$/.test(token));
+        return reply(res,200,'<form method="post" action="/sign-out"><input type="hidden" name="csrf_token" value="'+token+'"><button type="submit">Sign out of this application</button></form>',{"Content-Type":"text/html; charset=utf-8"});
+    }
+    if(req.method==="POST" && url.pathname==="/sign-out" && !url.search) {
+        if(req.headers.origin!==origin)return reply(res,403);
+        if(req.headers["content-type"]!=="application/x-www-form-urlencoded" || !/^\d+$/.test(req.headers["content-length"]||"") || Number(req.headers["content-length"])>1024)return reply(res,400);
+        let size=0; const parts=[];
+        for await(const part of req){size+=part.length;if(size>1024)return reply(res,400);parts.push(part);}
+        const values=new URLSearchParams(Buffer.concat(parts).toString("utf8"));
+        if([...values.keys()].length!==1 || !values.has("csrf_token"))return reply(res,403);
+        if(!sessions.terminate(getCookie(req,"consumer_session"),values.get("csrf_token")))return reply(res,403);
+        return reply(res,204,"",{"Set-Cookie":cookie("consumer_session","",0)});
+    }
     if(req.method==="POST" && url.pathname==="/auth/identity/start" && !url.search) {
         if(req.headers.origin!==origin)return reply(res,403);
         if(req.headers["content-type"]!=="application/x-www-form-urlencoded" || !/^\d+$/.test(req.headers["content-length"]||"") || Number(req.headers["content-length"])>1024)return reply(res,400);
