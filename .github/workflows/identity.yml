@@ -59,7 +59,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/dynamic-websites
-          ref: 68eaa8c34af4b330d20f32c0bc60ed2068f83b44
+          ref: 704e04e1326458c455addbc5c885a8ffb67db44f
           path: .dynamic-consumer-review
           persist-credentials: false
       - name: Install exact Dynamic Websites server adapter dependencies
@@ -69,7 +69,7 @@ jobs:
         working-directory: .dynamic-consumer-review/server/identity
         run: npm audit --omit=dev --audit-level=high
       - name: Test pinned Dynamic Websites adapter
-        run: node --test .dynamic-consumer-review/server/identity/client.test.mjs
+        run: node --test .dynamic-consumer-review/server/identity/client.test.mjs .dynamic-consumer-review/server/identity/session-boundary.test.mjs
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test

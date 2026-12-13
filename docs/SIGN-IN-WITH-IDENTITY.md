@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.16 |
+| Internal document revision | rev.17 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T14:20:34+00:00 |
+| Last edited | 2026-12-13T14:29:57+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -101,6 +101,14 @@ Identity revision 68c21bf3377ef38e525267563b591bafee3f5fdb passed both hosted ch
 The engine workflow now checks out that exact consumer revision, installs its locked server-only dependencies with scripts disabled, audits them and runs its own tests before building Identity. In both database smoke environments, a disposable protocol driver and bounded IPC bridge import the original adapter directly, register a synthetic confidential client with an exact HTTPS loopback callback, and exercise standard sign-in and fresh authentication against the actual built engine. The driver checks the verified issuer, exact synthetic subject and positive authentication time, wrong browser-binding denial, consumed callback denial, and synthetic cancellation/replay denial. The callback is not a listening website. The bridge accepts only the isolated fixture issuer, callback and client, checks the consumer commit and tracked worktree, scopes TLS trust to the ephemeral certificate and never prints secrets or tokens to CI output. It is not a production website, store or session implementation. Local runs without the pinned checkout explicitly skip this additional integration; hosted runs fail if the checkout is missing.
 
 All 32 existing local regressions, syntax, source and diff checks passed. Cross-repository runtime verification is pending; no actual private website route, production credential, application session storage, deployment or operational MIPS acceptance is claimed. The consumer's existing private-route denial remains unchanged.
+
+## Cross-repository application-session and authorization qualification
+
+Exact Identity cdc433d39b3eaedd252bfbdd34d7d35797cee53a passed both mandatory checks in [run 49120849363](https://github.com/GoreeCloud/identity/actions/runs/49120849363). Both embedded and MariaDB logs explicitly confirm the actual HTTPS exchange with Dynamic Websites 68eaa8c34af4b330d20f32c0bc60ed2068f83b44. Retained distribution evidence reported zero findings across 993 SBOM components, seven reviewed notices and 509 matching archive files. The subsequent Dynamic Websites session-boundary revision 704e04e1326458c455addbc5c885a8ffb67db44f passed both consumer checks in [run 49121275918](https://github.com/GoreeCloud/dynamic-websites/actions/runs/49121275918).
+
+The next qualification pins that newer consumer revision and imports its actual server-only OIDC adapter, transaction/session boundary and isolated private-status dispatcher directly. The previous bridge-local transaction store is removed. Two synthetic accounts authenticate through actual Identity; the trusted fixture policy allows only the explicitly selected subject to read a generic protected status. Runtime assertions cover anonymous denial, successful access for the authorized subject, authenticated but unauthorized subject denial, permission withdrawal, local session termination, unaffected other session, fresh authentication, wrong binding, callback replay, cancellation, HEAD/POST behavior and expiry using only the reference store's injected clock. The public dispatcher continues to return 404 for the private path. No HTTP website listener, cookie/CSRF transport, persistent store or operational authorization policy is provided.
+
+All 32 existing Identity regressions and six focused consumer tests passed locally; syntax, source and diff checks passed. Expanded actual-server runtime verification awaits the new hosted candidate. This tests a composed development reference, not a deployed private website or production session service. Rollback via reviewed revert to the preceding fully qualified cross-repository revision.
 
 ## Qualification
 
