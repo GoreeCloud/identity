@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T13:28:35+00:00 |
+| Last edited | 2026-12-13T13:35:23+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -49,6 +49,12 @@ Exact visible label: **Sign In with Identity**. Final design uses approved Goree
 The consuming application must validate CSRF against the authenticated or pre-login session, enforce availability and request limits server-side, initiate OIDC through a maintained library, manage state/nonce/PKCE and session cookies, validate callbacks, and prevent open redirects. Use a trusted document base (CSP `base-uri 'none'` and `form-action 'self'`), avoid caching or logging per-session HTML/CSRF tokens, and do not rely on disabled controls for authorization. Example using trusted server-provided values: `render_sign_in_form("/auth/identity/start", csrf_token)`. The app owns that endpoint; this module does not implement it.
 
 Import the canonical GC UI `tokens.css` followed by `components.css` from the same reviewed local source, with `gc-app` on the document body. The immutable pin in `integrations/web/gc-ui-pin.json` records current protected main bdef9afce94e60ac5845f6378c08eedec18244ca (1.1.0 development source), full file Git blob/SHA-256 values and original MIT license. `python3 integrations/web/verify_gc_ui.py /path/to/reviewed/gc-ui` verifies the checkout before consuming those assets; no mutable runtime fetching. Preserve the upstream license with the assets. No UI CSS or app component is added to the engine distribution. Review and update the pin when GC UI protected main advances. Source-level integration is not Stable 1.1 release acceptance, visual/accessibility or browser/device qualification. Native platform controls require their own approved UI adapters; no invented Identity mark.
+
+## Disposable browser integration qualification
+
+The server-rendered web control and pinned GC UI source passed hosted qualification at 286d521b214aa0c18e3e9ad0dbb52d8fd13d2cc4 (run 49115503806). The follow-up browser regression launches an installed Chromium with a disposable profile and a loopback-only Python fixture endpoint. It exercises the actual rendered control at 900px and 320px CSS viewports, minimum 44px target height, visible keyboard focus, native Enter submission, session-bound CSRF and origin rejection, and unavailable-state rendering and server denial. It serves only the independently verified GC UI CSS from the reviewed checkout and sets no-store, nosniff and restrictive CSP headers. No browser binaries are downloaded by the test and no new runtime dependency is introduced.
+
+Run `GC_CHROME_BIN=/path/to/reviewed/chromium node integrations/web/browser-smoke.mjs /path/to/reviewed/gc-ui` with Node 22+ and an existing reviewed browser. The hosted source-integrity job uses its preinstalled Chromium. The fixture endpoint acknowledges a synthetic sign-in request; it does not contact Identity, authenticate a user, issue a token or establish a real application session. Its single disposable HTTP loopback session is not a production HTTPS session implementation. The browser test is not manual visual signoff, screen-reader, Firefox/WebKit, mobile native-device or live OIDC application acceptance. Consumer backend integration with a maintained OIDC library remains necessary. No fixture files are included in the engine distribution.
 
 ## Qualification
 
