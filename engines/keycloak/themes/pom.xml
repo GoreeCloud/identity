@@ -25,6 +25,13 @@
         <resources>
             <resource>
                 <directory>src/main/resources</directory>
+                <!-- Default fallback uses text; preserve source provenance without shipping obsolete logo artwork. -->
+                <excludes>
+                    <exclude>theme/keycloak.v2/login/resources/img/keycloak-logo-text.svg</exclude>
+                    <exclude>theme/keycloak/login/resources/img/keycloak-logo-text.png</exclude>
+                    <exclude>theme/keycloak/login/resources/img/keycloak-logo.png</exclude>
+                    <exclude>theme/keycloak/welcome/resources/logo.svg</exclude>
+                </excludes>
             </resource>
         </resources>
         <plugins>

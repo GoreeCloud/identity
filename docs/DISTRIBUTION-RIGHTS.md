@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T15:08:38+00:00 |
+| Last edited | 2026-12-13T15:14:51+00:00 |
 | Status | Development evidence; redistribution clearance outstanding |
 | Owning source | GoreeCloud/identity/docs/DISTRIBUTION-RIGHTS.md |
 
@@ -68,6 +68,14 @@ Nine non-vendor theme paths matching logo/favicon/background/keycloak-bg names a
 The follow-up makes the existing GoreeCloud Identity product name visible instead of the upstream logo artwork in legacy and v2 fallback login CSS and the welcome template. Both login styles now expose the existing sanitized realm display-name text; the welcome page uses the existing productName value as text. No new logo or visual identity is asserted. Realm-specific display names, HTML sanitization, authentication logic, protocol identifiers, attribution and original image files are preserved. The welcome and login background/favicon references remain. The change is a minimal text-first fallback, not native UI or full GC UI conformance. Custom themes relying on the removed default logo CSS variables or hidden text need visual review.
 
 Source assertions prevent reintroduction of the two default logo-image references and hidden display-name span; hosted smoke now checks the actual master bootstrap display name, rendered welcome title/text and rendered synthetic realm sign-in text while retaining all existing authentication assertions. All 33 local regressions, source, syntax and diff checks passed. Actual-server fallback rendering assertions and visual/browser acceptance remain pending. No assets have been deleted; qualification of removal and rights review are separate gates.
+
+## Qualified fallback and obsolete logo packaging exclusions
+
+Exact 9c84f928fd8f24ca8d6d02f39cc3cb1a1667501d passed both mandatory hosted checks in [run 49125810561](https://github.com/GoreeCloud/identity/actions/runs/49125810561), including actual master bootstrap display name, welcome HTML, synthetic realm login text and the retained authentication and HTTPS integration suite in both databases. Schema 4 ZIP SHA-256 466c6471b3f56ed4688497d08f0182e1dd2343cb139cc2f336145802ed4ee9b2; 550 theme asset candidates, 509 matching outer archive files, 993 SBOM entries, seven reviewed supplemental notices and no reported vulnerability findings. Rendered HTML evidence does not establish visual or accessibility acceptance in a real browser.
+
+Four obsolete default logo files remain in that qualified package: v2 login keycloak-logo-text.svg (7,009 bytes), legacy login keycloak-logo-text.png (19,994 bytes), legacy login keycloak-logo.png (5,281 bytes), and welcome logo.svg (7,009 bytes). A scoped tracked-source reference search after the text-first change found no active references to those paths in the retained engine. The follow-up excludes exactly those four resource paths in the themes Maven module, totaling 39,293 uncompressed bytes in the prior package. Original tracked source files, upstream attribution and Git history remain intact. The distribution evidence gate rejects their exact paths in directly packaged JARs and matching loose outer files; unrelated custom logos, shared favicon, backgrounds, fonts and other resources remain allowed. Tests cover every excluded path, a loose-file reintroduction and permitted unrelated logo/favicon fixtures. This is not a general trademark filter, nor a source deletion.
+
+All 34 local regressions, syntax, source and diff checks passed. Hosted archive absence, actual login/SSO regression and distribution acceptance await the new candidate. Third-party custom themes that directly reference these obsolete image URLs may require migration to their own rights-cleared resources. No installed or production themes were assessed or changed. Rollback is a reviewed revert of the narrow resource exclusions and corresponding gate. Retained backgrounds, favicon, asset rights, browser visual review and native GC UI conformance remain separate work.
 
 ## Remaining acceptance gates
 
