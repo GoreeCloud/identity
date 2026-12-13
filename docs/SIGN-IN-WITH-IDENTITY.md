@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.6 |
+| Internal document revision | rev.7 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T13:35:23+00:00 |
+| Last edited | 2026-12-13T13:44:09+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -55,6 +55,14 @@ Import the canonical GC UI `tokens.css` followed by `components.css` from the sa
 The server-rendered web control and pinned GC UI source passed hosted qualification at 286d521b214aa0c18e3e9ad0dbb52d8fd13d2cc4 (run 49115503806). The follow-up browser regression launches an installed Chromium with a disposable profile and a loopback-only Python fixture endpoint. It exercises the actual rendered control at 900px and 320px CSS viewports, minimum 44px target height, visible keyboard focus, native Enter submission, session-bound CSRF and origin rejection, and unavailable-state rendering and server denial. It serves only the independently verified GC UI CSS from the reviewed checkout and sets no-store, nosniff and restrictive CSP headers. No browser binaries are downloaded by the test and no new runtime dependency is introduced.
 
 Run `GC_CHROME_BIN=/path/to/reviewed/chromium node integrations/web/browser-smoke.mjs /path/to/reviewed/gc-ui` with Node 22+ and an existing reviewed browser. The hosted source-integrity job uses its preinstalled Chromium. The fixture endpoint acknowledges a synthetic sign-in request; it does not contact Identity, authenticate a user, issue a token or establish a real application session. Its single disposable HTTP loopback session is not a production HTTPS session implementation. The browser test is not manual visual signoff, screen-reader, Firefox/WebKit, mobile native-device or live OIDC application acceptance. Consumer backend integration with a maintained OIDC library remains necessary. No fixture files are included in the engine distribution.
+
+## Maintained OIDC consumer-library qualification
+
+Exact 40fda448284665ab1634a00c778746e674d5e32c passed both hosted checks in run 49116273102, including Chromium, both databases and archive security verification. The next fixture connects the reusable sign-in form to a disposable HTTPS relying party and the actual built Identity engine, using openid-client 6.9.1, jose 6.3.1 and oauth4webapi 3.8.9. All three exact registry integrity values are locked; installed MIT license files were checked, npm audit reported no findings at review, and scripts are disabled during CI installation. These dependencies are fixture-only and not distributed with the Identity engine. They are not an approval of all future consumer dependency versions.
+
+The Node fixture performs trusted HTTPS issuer discovery, library-generated PKCE/state/nonce, confidential-client code exchange, JWS signature validation (explicit non-repudiation checks enabled), subject-bound UserInfo and a fresh Secure/HttpOnly application session. The Python protocol driver checks invalid CSRF and foreign origin, missing prelogin cookie, altered state, successful callback and minimal subject-only session, anonymous session denial and callback replay rejection. All credentials and TLS files are disposable, local to the existing smoke run. Secrets enter the fixture through stdin, not arguments or logs. The fixture is single-session, loopback-only, and deliberately not a production application framework, persistent session store or deployable identity SDK. It does not provide native-device/browser OIDC integration, production logout propagation or comprehensive threat-model acceptance.
+
+Local syntax, locked dependency install/audit and 27 existing regression tests passed. Full consumer runtime exchange on the built server awaits hosted embedded and MariaDB qualification. Consumer applications must still integrate a maintained OIDC library and independently qualify their own sessions, authorization, recovery and UI.
 
 ## Qualification
 

@@ -19,6 +19,7 @@ import urllib.request
 import zipfile
 from html.parser import HTMLParser
 from sso_fixture import qualify_sso
+from consumer_fixture import qualify_consumer
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -253,6 +254,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             request(revoke_path, data=revoke_data)
 
             qualify_sso(request, new_opener, LoginForm, challenge, base, realm, token, "native-user", user_password)
+            qualify_consumer(request, new_opener, LoginForm, base, realm, token, "native-user", user_password, cert, key)
 
             # Administrative logout must revoke all of the user's server-side sessions,
             # not merely clear a single browser cookie.

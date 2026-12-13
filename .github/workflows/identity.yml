@@ -48,6 +48,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.9.0'
+      - name: Install locked consumer fixture dependencies
+        working-directory: integrations/oidc/consumer-fixture
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Audit consumer fixture dependencies
+        working-directory: integrations/oidc/consumer-fixture
+        run: npm audit --omit=dev --audit-level=high
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
