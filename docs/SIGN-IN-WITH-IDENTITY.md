@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.21 |
+| Internal document revision | rev.22 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-14T15:07:12+00:00 |
+| Last edited | 2026-12-14T15:11:21+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -71,6 +71,14 @@ The disposable Identity smoke now explicitly configures and reads back loginWith
 The server-rendered web control and pinned GC UI source passed hosted qualification at 286d521b214aa0c18e3e9ad0dbb52d8fd13d2cc4 (run 49115503806). The follow-up browser regression launches an installed Chromium with a disposable profile and a loopback-only Python fixture endpoint. It exercises the actual rendered control at 900px and 320px CSS viewports, minimum 44px target height, visible keyboard focus, native Enter submission, session-bound CSRF and origin rejection, and unavailable-state rendering and server denial. It serves only the independently verified GC UI CSS from the reviewed checkout and sets no-store, nosniff and restrictive CSP headers. No browser binaries are downloaded by the test and no new runtime dependency is introduced.
 
 Run `GC_CHROME_BIN=/path/to/reviewed/chromium node integrations/web/browser-smoke.mjs /path/to/reviewed/gc-ui` with Node 22+ and an existing reviewed browser. The hosted source-integrity job uses its preinstalled Chromium. The fixture endpoint acknowledges a synthetic sign-in request; it does not contact Identity, authenticate a user, issue a token or establish a real application session. Its single disposable HTTP loopback session is not a production HTTPS session implementation. The browser test is not manual visual signoff, screen-reader, Firefox/WebKit, mobile native-device or live OIDC application acceptance. Consumer backend integration with a maintained OIDC library remains necessary. No fixture files are included in the engine distribution.
+
+## Dual-option browser-control qualification
+
+The preceding exact vendor-membership baseline 5e30d5d5d42ccdcfac6376061afce3b95bff0b70 passed both mandatory hosted checks in run 49316509489, including actual isolated recovery and 417/417 exact selected vendor resources. The primary/secondary renderer and provider email-login smoke candidate 4422a9e98ac06404e5f7afa6a0ed6a93ade3860c was pushed after that acceptance; run 49318043957 was in progress at observation.
+
+The separate browser follow-up extends the existing disposable HTTP loopback control fixture, using the reviewed GC UI pin bdef9afce94e60ac5845f6378c08eedec18244ca. Actual local Chromium passed desktop (900 px) and compact (320 px) layout, exact ordered labels, distinct POST actions, hidden-CSRF-only fields, keyboard focus order and secondary Enter submission. Both old single-control and new dual-control paths remain covered. The synthetic secondary endpoint rejects bad CSRF, missing session cookie, foreign Origin, injected password fields, unqualified method requests and unavailable authority. Both disabled controls are checked. The fixture reports that no authentication occurred; it does not grant access or collect Identity credentials. This is not real-browser TLS, provider authentication, full accessibility, cross-site cookie, or native-device acceptance. Its capability switch is a disposable fixture state, not a production method-admission mechanism.
+
+All 59 local regressions, source, syntax, diff and the expanded real-browser fixture passed. Keep this follow-up separate until the preceding exact hosted candidate is accepted. No Work service, runtime authentication method, live client registration, credential or trust-store change.
 
 ## Maintained OIDC consumer-library qualification
 

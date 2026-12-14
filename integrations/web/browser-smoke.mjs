@@ -108,10 +108,10 @@ try {
     // Negative requests exercise actual server policy, not only disabled markup.
     const cookie = (await cmd("Network.getCookies", {urls:[base]})).cookies.find(c=>c.name==="fixture_session");
     assert(cookie && cookie.httpOnly && cookie.sameSite==="Strict");
-    const post=async (body, origin=base, useCookie=true)=>{
+    const post=async (body, origin=base, useCookie=true, path="/auth/identity/start")=>{
         const headers={"Content-Type":"application/x-www-form-urlencoded","Origin":origin};
         if(useCookie) headers.Cookie="fixture_session="+cookie.value;
-        return (await fetch(base+"/auth/identity/start",{method:"POST",headers,body,redirect:"manual",
+        return (await fetch(base+path,{method:"POST",headers,body,redirect:"manual",
                          signal:AbortSignal.timeout(5000)})).status;
     };
     const validBody=await evaluate("new URLSearchParams(new FormData(document.querySelector('form'))).toString()");
@@ -129,7 +129,44 @@ try {
     assert(await evaluate("document.querySelector('button').disabled && document.querySelector('[role=status]').textContent.includes('unavailable')"));
     const body=await evaluate("new URLSearchParams(new FormData(document.querySelector('form'))).toString()");
     assert.equal(await post(body),503);
-    console.log("Browser fixture passed: desktop/compact layout, native keyboard focus and submit, CSRF denial, unavailable state and server-side denial.");
+    for(const width of [900,320]) {
+        await cmd("Emulation.setDeviceMetricsOverride",{width,height:760,deviceScaleFactor:1,mobile:false});
+        await navigate("/options");
+        const buttons=await evaluate(`Array.from(document.querySelectorAll("button"),b=>{
+            const r=b.getBoundingClientRect(),s=getComputedStyle(b);
+            return {text:b.textContent,disabled:b.disabled,method:b.form.method,action:b.form.action,
+                fits:r.left>=0 && r.right<=innerWidth && document.documentElement.scrollWidth<=innerWidth,
+                height:r.height,style:s.getPropertyValue("--gc-control-lg").trim()};
+        })`);
+        assert.deepEqual(buttons.map(b=>b.text),["Sign in with Identity","Sign in with email and password"]);
+        assert.deepEqual(buttons.map(b=>b.action),[base+"/auth/identity/start",base+"/auth/identity/email"]);
+        assert(buttons.every(b=>!b.disabled && b.method==="post" && b.fits && b.style));
+        assert(buttons[0].height>=44);
+        assert(await evaluate("document.querySelectorAll('input').length===2 && Array.from(document.querySelectorAll('input')).every(x=>x.type==='hidden' && x.name==='csrf_token')"));
+        await key("Tab","Tab",9);
+        assert(await evaluate("document.activeElement===document.querySelectorAll('button')[0]"));
+        await key("Tab","Tab",9);
+        assert(await evaluate("document.activeElement===document.querySelectorAll('button')[1] && getComputedStyle(document.activeElement).outlineStyle!=='none'"));
+    }
+    const emailPath="/auth/identity/email";
+    const secondaryBody=await evaluate("new URLSearchParams(new FormData(document.querySelectorAll('form')[1])).toString()");
+    assert.equal(await post("csrf_token=invalid",base,true,emailPath),403);
+    assert.equal(await post(secondaryBody,base,false,emailPath),403);
+    assert.equal(await post(secondaryBody,"https://unregistered.example.invalid",true,emailPath),403);
+    assert.equal(await post(secondaryBody+"&password=synthetic",base,true,emailPath),403);
+    await cmd("Input.dispatchKeyEvent",{type:"rawKeyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+    await cmd("Input.dispatchKeyEvent",{type:"char",key:"Enter",code:"Enter",text:"\r",unmodifiedText:"\r",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+    await cmd("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+    await until(()=>evaluate("location.pathname==='/accepted-email' && document.body.textContent.includes('no authentication performed')"),
+                "Secondary keyboard submission did not reach fixture endpoint");
+    await navigate("/primary-only");
+    assert(await evaluate("document.querySelectorAll('button').length===1 && document.querySelector('button').textContent==='Sign in with Identity'"));
+    assert.equal(await post(secondaryBody,base,true,emailPath),403);
+    await navigate("/options-unavailable");
+    assert(await evaluate("document.querySelectorAll('button').length===2 && Array.from(document.querySelectorAll('button')).every(b=>b.disabled) && document.querySelector('[role=status]').textContent.includes('unavailable')"));
+    assert.equal(await post(secondaryBody,base,true,emailPath),503);
+    assert.equal(await post(secondaryBody),503);
+    console.log("Browser fixture passed: legacy and dual-option layout, keyboard ordering and submit, CSRF and unavailable/unqualified route denial; no authentication performed.");
 } catch(error) {
     console.error("Fixture HTTP observations",JSON.stringify(observed.slice(-12)));
     throw error;

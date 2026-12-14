@@ -7,7 +7,7 @@ from pathlib import Path
 import secrets
 from urllib.parse import parse_qs
 
-from sign_in import render_sign_in_form
+from sign_in import render_sign_in_form, render_sign_in_options
 from verify_gc_ui import verify_checkout
 
 
@@ -16,7 +16,7 @@ def run(root):
     css = {"/tokens.css": (root / "src/tokens.css").read_bytes(),
            "/components.css": (root / "src/components.css").read_bytes()}
     session, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-    state = {"available": True, "accepted": False}
+    state = {"available": True, "accepted": False, "secondary": False}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -50,13 +50,25 @@ def run(root):
             if self.path in css:
                 return self.reply(200, css[self.path], "text/css; charset=utf-8")
             if self.path == "/accepted":
-                if not self.session_ok() or not state["accepted"]:
+                if not self.session_ok() or state["accepted"] != "primary":
                     return self.reply(403)
                 return self.reply(200, b"Fixture received sign-in request; no authentication performed.")
-            if self.path not in ("/", "/unavailable"):
+            if self.path == "/accepted-email":
+                if not self.session_ok() or state["accepted"] != "email":
+                    return self.reply(403)
+                return self.reply(200, b"Fixture received alternate sign-in request; no authentication performed.")
+            if self.path not in ("/", "/unavailable", "/options", "/options-unavailable", "/primary-only"):
                 return self.reply(404)
-            state["available"] = self.path == "/"
-            form = render_sign_in_form("/auth/identity/start", csrf, available=state["available"])
+            state["available"] = self.path in ("/", "/options", "/primary-only")
+            state["secondary"] = self.path in ("/options", "/options-unavailable")
+            state["accepted"] = False
+            if self.path in ("/", "/unavailable"):
+                form = render_sign_in_form("/auth/identity/start", csrf, available=state["available"])
+            else:
+                form = render_sign_in_options(
+                    "/auth/identity/start", csrf, available=state["available"],
+                    email_password_action="/auth/identity/email" if state["secondary"] else None,
+                    email_password_qualified=state["secondary"])
             body = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
                     '<meta name="viewport" content="width=device-width,initial-scale=1">'
                     '<title>Identity integration fixture</title><link rel="stylesheet" href="/tokens.css">'
@@ -68,12 +80,15 @@ def run(root):
                        [("Set-Cookie", f"fixture_session={session}; HttpOnly; SameSite=Strict; Path=/")])
 
         def do_POST(self):
-            if not self.host_ok() or self.path != "/auth/identity/start":
+            if not self.host_ok() or self.path not in ("/auth/identity/start", "/auth/identity/email"):
                 return self.reply(404)
+            alternate = self.path == "/auth/identity/email"
             if not self.session_ok() or self.headers.get("Origin") != f"http://127.0.0.1:{self.server.server_port}":
                 return self.reply(403)
             if not state["available"]:
                 return self.reply(503)
+            if alternate and not state["secondary"]:
+                return self.reply(403)
             if self.headers.get_content_type() != "application/x-www-form-urlencoded":
                 return self.reply(415)
             try:
@@ -85,8 +100,8 @@ def run(root):
                     return self.reply(403)
             except (ValueError, UnicodeError, TypeError):
                 return self.reply(400)
-            state["accepted"] = True
-            self.reply(303, headers=[("Location", "/accepted")])
+            state["accepted"] = "email" if alternate else "primary"
+            self.reply(303, headers=[("Location", "/accepted-email" if alternate else "/accepted")])
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
