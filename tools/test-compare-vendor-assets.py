@@ -60,7 +60,15 @@ class VendorComparison(unittest.TestCase):
 
     def schema5(self):
         self.report["schema"] = 5
-        self.report["vendor_resource_inventory"] = list(self.assets)
+        self.report["vendor_resource_inventory"] = []
+        for group, (path, name, version, subdir) in compare.PACKAGES.items():
+            root = self.root / "themes-vendor/node_modules" / path / subdir
+            files, directories = compare.RESOURCE_SELECTION[group]
+            for rel in list(files) + [directory + "/example.svg" for directory in directories]:
+                target = root / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"synthetic")
+                self.report["vendor_resource_inventory"].append({"path":compare.PREFIX+group+"/"+rel,"bytes":9,"sha256":hashlib.sha256(b"synthetic").hexdigest()})
         package = self.root / "themes-vendor/node_modules/rfc4648"
         (package / "lib").mkdir(parents=True)
         (package / "package.json").write_text(json.dumps({"name":"rfc4648","version":"1.5.4"}))
@@ -69,7 +77,19 @@ class VendorComparison(unittest.TestCase):
 
     def test_schema5_all_groups(self):
         self.schema5()
-        self.assertEqual(sum(c["exact"] for c in self.result()["groups"].values()),4)
+        result = self.result()
+        self.assertEqual(sum(c["exact"] for c in result["groups"].values()),10)
+        self.assertEqual(result["nonmatching"], [])
+
+    def test_schema5_omitted_resource(self):
+        self.schema5()
+        removed = self.report["vendor_resource_inventory"].pop(0)
+        self.assertIn({"path":removed["path"], "status":"omitted"}, self.result()["nonmatching"])
+
+    def test_schema5_unselected_file(self):
+        self.schema5()
+        self.report["vendor_resource_inventory"].append(dict(self.assets[0]))
+        self.assertIn({"path":self.assets[0]["path"], "status":"unexpected"}, self.result()["nonmatching"])
 
     def test_schema5_unknown_group(self):
         self.schema5()

@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.9 |
+| Internal document revision | rev.10 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-14T14:53:01+00:00 |
+| Last edited | 2026-12-14T14:57:25+00:00 |
 | Status | Development evidence; redistribution clearance outstanding |
 | Owning source | GoreeCloud/identity/docs/DISTRIBUTION-RIGHTS.md |
 
@@ -111,6 +111,14 @@ Exact 06bc00491cef5a8e39f58d0c87f827d8075c4cdb passed both mandatory checks in [
 Schema 5 adds path, byte size and SHA-256 for every regular file below the shared vendor resource prefix of the single packaged vendor JAR. It includes CSS, images, fonts, other copied assets and the retained rfc4648 JavaScript. The existing whole-JAR and content fingerprints, notice, artwork-exclusion, dependency, font and ZIP/TAR parity gates remain unchanged. The existing offline comparison now supports schema 4 historical evidence and schema 5 full shared-vendor resource evidence. Schema 5 requires all four expected package groups and rejects unknown groups, out-of-scope paths, duplicates, missing or changed files and package/path mismatches. The hosted distribution assessment runs this comparison against the frozen build installation and retains a separate vendor-provenance.json receipt alongside the existing evidence artifacts. It does not install new dependencies or copy resource contents into the receipt. This proves a scoped packaged-resource-to-installed-file byte comparison, not source-commit identity, integrity of every upstream build step, or licensing clearance.
 
 All 53 local regressions, source, syntax and diff checks passed. Actual schema-5 comparison against the freshly built distribution is pending exact hosted acceptance. The remaining v4 upstream source and asset-specific rights obligations, browser qualification and release review are unchanged.
+
+## Exact resource membership and hosted retry
+
+Run 49314453771 attempt 1 at f886427948cf26842acd2e28b7151088f949fb48 passed source integrity but failed before common engine compilation because the Maven wrapper could not fetch its existing 3.9.16 distribution from Maven Central. The build, runtime and schema-5 comparison were skipped; no provenance mismatch was observed or ruled out. A same-revision failed-job retry was requested, without changing the wrapper URL, version or trust settings. Attempt 2 was in progress at observation. The wrapper properties currently pin the version/URL but do not declare a distribution checksum; independent wrapper supply-chain integrity remains a separate review item.
+
+The follow-up adds a two-way comparison of the selected frozen resource paths and the packaged shared-vendor path set, preserving the existing byte checks. The selected paths mirror the four scoped Maven resource copy rules, including explicit CSS/JavaScript and recursive font/image/asset directories. Expected omissions and unselected additional files fail the comparison, even if remaining files match. Selected symlinks and escapes are refused. The reviewed frozen installation contains 119 PatternFly v3, 183 v4, 114 v5 and one rfc4648 selected regular file (417 total). This is a source selection count, not an observed schema-5 packaged count. The current source selection contains no symlinks or hidden files in the selected scope. Future changes to Maven selection must reconcile the verifier; additional Maven-specific default exclusions are not inferred automatically.
+
+All 55 local regression tests, source, syntax and diff checks passed, including new omitted-file and unselected-file tests. The prior 06bc004 distribution remains the accepted baseline. Keep the separate follow-up local pending the existing exact-revision retry; actual hosted package membership and byte comparison remain unqualified. No runtime, dependency, licensing or production change.
 
 ## Remaining acceptance gates
 

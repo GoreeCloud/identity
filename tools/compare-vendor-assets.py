@@ -14,6 +14,37 @@ PACKAGES = {
 }
 
 
+# Mirrors the deliberately narrow resource includes in themes-vendor/pom.xml.
+RESOURCE_SELECTION = {
+    "patternfly-v3": (("css/patternfly.min.css", "css/patternfly-additions.min.css"), ("fonts", "img")),
+    "patternfly-v4": (("patternfly.min.css",), ("assets",)),
+    "patternfly-v5": (("patternfly.min.css", "patternfly-addons.css"), ("assets",)),
+    "rfc4648": (("rfc4648.js",), ()),
+}
+
+
+def selected_paths(group, root):
+    files, directories = RESOURCE_SELECTION[group]
+    result = set()
+    for name in files:
+        target = root / name
+        if not target.is_file() or target.is_symlink() or not target.resolve().is_relative_to(root):
+            raise ValueError("Missing or unsafe selected vendor file")
+        result.add(PREFIX + group + "/" + name)
+    for name in directories:
+        directory = root / name
+        if not directory.is_dir() or directory.is_symlink() or not directory.resolve().is_relative_to(root):
+            raise ValueError("Missing or unsafe selected vendor directory")
+        for target in directory.rglob("*"):
+            if target.is_symlink():
+                raise ValueError("Unexpected symlink in selected vendor resources")
+            if target.is_file():
+                if not target.resolve().is_relative_to(root):
+                    raise ValueError("Selected resource escapes package")
+                result.add(PREFIX + group + "/" + target.relative_to(root).as_posix())
+    return result
+
+
 def relative_path(value):
     path = PurePosixPath(value)
     if (not value or str(path) != value or path.is_absolute()
@@ -77,10 +108,16 @@ def compare(report, js_root, expected_source):
             counts[group][status] += 1
             records.append({"path": path, "status": status})
     if any(not sum(c.values()) for c in counts.values()):
-        raise ValueError("Expected candidates for all three vendor packages")
+        raise ValueError("Expected candidates for all reviewed vendor packages")
+    if report["schema"] == 5:
+        expected = set().union(*(selected_paths(group, root) for group, root in roots.items()))
+        for path in sorted(expected - seen):
+            records.append({"path": path, "status": "omitted"})
+        for path in sorted(seen - expected):
+            records.append({"path": path, "status": "unexpected"})
     return {"source_commit": expected_source, "distribution_sha256": report["distribution"]["sha256"],
             "groups": counts, "nonmatching": sorted((r for r in records if r["status"] != "exact"), key=lambda r:r["path"]),
-            "scope": ("All regular files under the shared vendor resource prefix in the packaged vendor JAR; not source-commit provenance or licensing clearance."
+            "scope": ("Exact selected source and packaged vendor path sets plus file sizes and digests; not source-commit provenance or licensing clearance."
                       if report["schema"] == 5 else "Recognized theme image/font candidates only; not source-commit provenance or licensing clearance.")}
 
 
