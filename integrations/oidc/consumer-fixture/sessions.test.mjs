@@ -91,3 +91,18 @@ test("replacement pre-login cancels stale transactions but preserves independent
     assert(store.create({previous:c}));
     assert.equal(store.subject(c),"synthetic-c");
 });
+
+test("alternate route requires a server-authorized pre-login record",()=>{
+    const store=new FixtureSessions();
+    const normal=store.create(), allowed=store.create({alternateAllowed:true});
+    assert.equal(store.begin(normal.id,normal.csrf,{alternate:true}),null);
+    assert.equal(store.begin(allowed.id,normal.csrf,{alternate:true}),null);
+    assert.equal(store.begin(allowed.id,allowed.csrf,{alternate:"true"}),null);
+    const tx=store.begin(allowed.id,allowed.csrf,{alternate:true});
+    assert.equal(tx.fresh,true);
+    assert.equal(store.begin(allowed.id,allowed.csrf),null);
+    assert.equal(store.consume(allowed.id,tx.state).tx.fresh,true);
+    assert.equal(store.begin(normal.id,normal.csrf).fresh,false);
+    assert.throws(()=>store.create({fresh:true,alternateAllowed:true}));
+    assert.throws(()=>store.create({alternateAllowed:"true"}));
+});

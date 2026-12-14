@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.22 |
+| Internal document revision | rev.23 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-14T15:11:21+00:00 |
+| Last edited | 2026-12-14T15:15:16+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -147,6 +147,14 @@ All 32 existing Identity regressions and seven focused consumer tests passed loc
 The preceding HTTPS candidate 9d84bd47cff9458491a0883c6ad5a66ce2995876 passed hosted source integrity, pinned consumer installation/audit and consumer tests in [run 49122996485](https://github.com/GoreeCloud/identity/actions/runs/49122996485); engine build and runtime remain pending at observation. The follow-up adds six negative HTTPS transport assertions before sign-in: incorrect Host, Forwarded and X-Forwarded-Host headers, noncanonical dot-segment and fragment-bearing raw targets, and a body exceeding 1024 bytes. All requests target only the disposable loopback TLS listener with certificate verification. Each must return the expected denial, no-store and an empty body. No listener behavior or production configuration changed. Python syntax, source and diff checks passed; the added network assertions have not executed locally.
 
 The local installed Chromium is available, but the certutil utility for preparing an isolated certificate trust database is absent. Real-browser TLS and SameSite acceptance are therefore deferred pending a reviewed scoped trust setup. Do not disable certificate verification, modify the user's trust store or infer real-browser behavior from separate Python cookie jars. Retain the follow-up separately until the preceding exact hosted result is known.
+
+## Synthetic HTTPS alternate sign-in route
+
+The preceding 4422a9e candidate passed source integrity, engine build and embedded smoke (including the explicit email-login assertions) in run 49318043957; MariaDB and full distribution acceptance remained pending at observation. The separately committed 577b4fe browser-control fixture retains its local Chromium evidence. This next follow-up extends the existing maintained openid-client HTTPS relying party, not the production Identity engine or Work runtime.
+
+Only the disposable identity-ci realm and consumer-web-ci fixture are in scope. The harness reads back email login enabled and duplicate emails disabled before starting the consumer. The synthetic /options page supplies the ordered reusable controls and a server-authorized pre-login record. A separate same-origin secondary POST route requires that record and valid CSRF; ordinary pre-login records cannot select it. The transaction requests fresh interactive authentication using the existing prompt/login and max_age policy, retains library PKCE, nonce, state, signature and auth_time validation, and consumes the one-time transaction. The fixture enters the synthetic email/password on the trusted provider form and requires the same verified issuer/subject and independent second-user session continuity. The test covers unqualified routes, wrong CSRF, foreign Origin, absent cookie, unexpected password field, active-session denial, repeated start and callback replay. No password is collected by the consuming endpoint. The existing primary SSO and explicit reauthentication tests remain intact.
+
+All 60 local regressions, source, syntax and diff checks passed, including a new alternate-admission session test. The actual HTTPS route-to-provider-to-session test is implemented but not executed locally; exact hosted acceptance remains pending. The synthetic realm's observed password form does not guarantee method selection for other realms, passkey/MFA flows or external IdPs. No runtime method is globally enabled, and there is no native device, real-browser HTTPS or Work deployment acceptance. Both separate local follow-ups remain unpublished until earlier qualification succeeds.
 
 ## Qualification
 

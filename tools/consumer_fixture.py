@@ -16,17 +16,21 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from integrations.oidc.client_registration import build_client
-from integrations.web.sign_in import render_sign_in_form
+from integrations.web.sign_in import render_sign_in_form, render_sign_in_options
 
 
 def qualify_consumer(request, new_opener, LoginForm, base, realm, admin_token, username, password, cert, key):
     assert base == "https://127.0.0.1:18765" and realm == "identity-ci"
     issuer = base + "/realms/" + realm
+    settings = json.loads(request("/admin/realms/" + realm, token=admin_token))
+    assert settings["loginWithEmailAllowed"] is True and settings["duplicateEmailsAllowed"] is False
     secret, csrf = secrets.token_urlsafe(48), secrets.token_urlsafe(32)
     client_id = "consumer-web-ci"
     config = {"issuer": issuer, "clientId": client_id, "secret": secret, "csrf": csrf,
               "cert": str(cert), "key": str(key),
-              "form": render_sign_in_form("/auth/identity/start", csrf)}
+              "form": render_sign_in_form("/auth/identity/start", csrf),
+              "optionsForm": render_sign_in_options("/auth/identity/start", csrf,
+                  email_password_action="/auth/identity/email", email_password_qualified=True)}
     env = dict(os.environ, NODE_EXTRA_CA_CERTS=str(cert))
     env.pop("NODE_TLS_REJECT_UNAUTHORIZED", None)
     env.pop("NODE_OPTIONS", None)
@@ -97,14 +101,16 @@ def qualify_consumer(request, new_opener, LoginForm, base, realm, admin_token, u
             return form.values[0]
 
         first_csrf = begin_form(browser, jar)
+        app_request("/auth/identity/email", data={"csrf_token": first_csrf}, expected=403)
         second_csrf = begin_form(second, second_jar)
         assert first_csrf != second_csrf
         app_request("/auth/identity/start", data={"csrf_token": "invalid"}, expected=403)
         app_request("/auth/identity/start", data={"csrf_token": first_csrf}, request_origin="https://other.example.invalid", expected=403)
         app_request("/auth/identity/start", data={"csrf_token": first_csrf}, client=second, expected=403)
 
-        def start(agent, value):
-            _, headers = app_request("/auth/identity/start", data={"csrf_token": value}, client=agent, expected=303)
+        def start(agent, value, *, alternate=False):
+            route = "/auth/identity/email" if alternate else "/auth/identity/start"
+            _, headers = app_request(route, data={"csrf_token": value}, client=agent, expected=303)
             target = urllib.parse.urlsplit(headers["Location"])
             assert target.scheme + "://" + target.netloc == base
             assert target.path == "/realms/" + realm + "/protocol/openid-connect/auth"
@@ -213,6 +219,34 @@ def qualify_consumer(request, new_opener, LoginForm, base, realm, admin_token, u
         assert json.loads(app_request("/session")[0])["sub"] == expected_subjects[username]
         assert json.loads(app_request("/session", client=second)[0])["sub"] == expected_subjects[other_user]
         print("Sign In with Identity: explicit fresh authentication, library-enforced auth_time and active-session guard passed.", flush=True)
+
+        # Verify the separate alternate route only in this synthetic realm.
+        # Existing primary SSO and fresh-authentication checks remain intact.
+        app_request("/options", expected=409)
+        app_request("/sign-out", data={"csrf_token": logout_token(browser)}, expected=204)
+        options, _ = app_request("/options")
+        assert options.index(b"Sign in with Identity") < options.index(b"Sign in with email and password")
+        form = CsrfForm()
+        form.feed(options.decode())
+        assert len(form.values) == 2 and form.values[0] == form.values[1] and form.values[0] != csrf
+        alternate_csrf = form.values[0]
+        route = "/auth/identity/email"
+        app_request(route, data={"csrf_token": "invalid"}, expected=403)
+        app_request(route, data={"csrf_token": alternate_csrf}, request_origin="https://other.example.invalid", expected=403)
+        app_request(route, data={"csrf_token": alternate_csrf}, client=second, expected=409)
+        app_request(route, data={"csrf_token": alternate_csrf}, client=anonymous, expected=403)
+        app_request(route, data={"csrf_token": alternate_csrf, "password": "synthetic"}, expected=403)
+        target = start(browser, alternate_csrf, alternate=True)
+        assert urllib.parse.parse_qs(target.query).get("prompt") == ["login"]
+        assert urllib.parse.parse_qs(target.query).get("max_age") == ["0"]
+        app_request(route, data={"csrf_token": alternate_csrf}, expected=403)
+        path = authorize(browser, target, "native@example.invalid", password)
+        _, headers = app_request(path, expected=303)
+        assert headers["Location"] == "/session"
+        assert json.loads(app_request("/session")[0]) == {"issuer": issuer, "sub": expected_subjects[username]}
+        assert json.loads(app_request("/session", client=second)[0]) == {"issuer": issuer, "sub": expected_subjects[other_user]}
+        app_request(path, expected=403)
+        print("Synthetic HTTPS consumer alternate sign-in: Identity-hosted email login, verified subject and independent session continuity passed.", flush=True)
 
         # A cancelled or failed authorization must not establish a local
         # session, reflect provider details or leave its transaction reusable.

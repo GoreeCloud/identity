@@ -20,6 +20,7 @@ for (const name of ["authorization_endpoint","token_endpoint","jwks_uri","userin
 let origin;
 const sessions=new FixtureSessions();
 assert.equal(input.form.split(input.csrf).length,2);
+assert.equal(input.optionsForm.split(input.csrf).length,3);
 const cookie=(name,value,maxAge)=>name+"="+value+"; Path=/; HttpOnly; Secure; SameSite=Lax"+(maxAge===0?"; Max-Age=0":"");
 function getCookie(req,name) {
     const values=(req.headers.cookie||"").split(";").map(x=>x.trim()).filter(x=>x.startsWith(name+"="));
@@ -34,11 +35,12 @@ async function handle(req,res) {
     if(req.headers.host!==new URL(origin).host || !req.url.startsWith("/") || req.url.startsWith("//"))return reply(res,400);
     const url=new URL(req.url,origin);
     if(url.origin!==origin)return reply(res,400);
-    if(req.method==="GET" && ["/","/reauthenticate"].includes(url.pathname) && !url.search) {
+    if(req.method==="GET" && ["/","/reauthenticate","/options"].includes(url.pathname) && !url.search) {
         if(sessions.subject(getCookie(req,"consumer_session")))return reply(res,409);
-        const pre=sessions.create({fresh:url.pathname==="/reauthenticate",previous:getCookie(req,"consumer_pre")});
+        const alternateAllowed=url.pathname==="/options";
+        const pre=sessions.create({fresh:url.pathname==="/reauthenticate",alternateAllowed,previous:getCookie(req,"consumer_pre")});
         if(!pre)return reply(res,503);
-        return reply(res,200,input.form.replace(input.csrf,pre.csrf),{"Content-Type":"text/html; charset=utf-8","Set-Cookie":cookie("consumer_pre",pre.id)});
+        return reply(res,200,(alternateAllowed?input.optionsForm:input.form).replaceAll(input.csrf,pre.csrf),{"Content-Type":"text/html; charset=utf-8","Set-Cookie":cookie("consumer_pre",pre.id)});
     }
     if(req.method==="GET" && url.pathname==="/session" && !url.search) {
         const subject=sessions.subject(getCookie(req,"consumer_session"));
@@ -62,7 +64,7 @@ async function handle(req,res) {
         if(!sessions.terminate(getCookie(req,"consumer_session"),values.get("csrf_token")))return reply(res,403);
         return reply(res,204,"",{"Set-Cookie":cookie("consumer_session","",0)});
     }
-    if(req.method==="POST" && url.pathname==="/auth/identity/start" && !url.search) {
+    if(req.method==="POST" && ["/auth/identity/start","/auth/identity/email"].includes(url.pathname) && !url.search) {
         if(req.headers.origin!==origin)return reply(res,403);
         if(sessions.subject(getCookie(req,"consumer_session")))return reply(res,409);
         if(req.headers["content-type"]!=="application/x-www-form-urlencoded" || !/^\d+$/.test(req.headers["content-length"]||"") || Number(req.headers["content-length"])>1024)return reply(res,400);
@@ -70,7 +72,7 @@ async function handle(req,res) {
         for await(const part of req){size+=part.length;if(size>1024)return reply(res,400);parts.push(part);}
         const values=new URLSearchParams(Buffer.concat(parts).toString("utf8"));
         if([...values.keys()].length!==1 || !values.has("csrf_token"))return reply(res,403);
-        const tx=sessions.begin(getCookie(req,"consumer_pre"),values.get("csrf_token"));
+        const tx=sessions.begin(getCookie(req,"consumer_pre"),values.get("csrf_token"),{alternate:url.pathname==="/auth/identity/email"});
         if(!tx)return reply(res,403);
         const {verifier,state,nonce,fresh}=tx;
         const target=oidc.buildAuthorizationUrl(config,{redirect_uri:origin+"/callback",scope:"openid",
