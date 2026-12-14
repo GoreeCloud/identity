@@ -184,6 +184,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             realm = "identity-ci"
             request("/admin/realms", token=token, expected=201, payload={
                 "realm": realm, "enabled": True, "displayNameHtml": brand, "revokeRefreshToken": True, "refreshTokenMaxReuse": 0,
+                "loginWithEmailAllowed": True, "duplicateEmailsAllowed": False,
                 "clients": [{"clientId": client_id, "enabled": True, "publicClient": True,
                              "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
                              "fullScopeAllowed": False, "protocol": "openid-connect",
@@ -210,7 +211,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             auth_path = prefix + "/protocol/openid-connect/auth"
             native_token = prefix + "/protocol/openid-connect/token"
 
-            def authorize(client_id="native-ci"):
+            def authorize(client_id="native-ci", *, login_name="native-user"):
                 verifier = secrets.token_urlsafe(48)
                 state = secrets.token_urlsafe(24)
                 jar = http.cookiejar.CookieJar()
@@ -228,7 +229,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
                 assert any(c.name == "AUTH_SESSION_ID" and c.secure for c in jar), "Secure login session cookie missing"
                 assert action.path.startswith(prefix + "/login-actions/")
                 _, headers = request(action.path + "?" + action.query, accept="text/html", client=browser,
-                    data={"username":"native-user", "password":user_password}, expected=302, with_headers=True)
+                    data={"username":login_name, "password":user_password}, expected=302, with_headers=True)
                 location = urllib.parse.urlsplit(headers["Location"])
                 assert location._replace(query="", fragment="").geturl() == callback and not location.fragment
                 args = urllib.parse.parse_qs(location.query)
@@ -244,6 +245,14 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             assert tokens.get("access_token") and tokens.get("refresh_token") and tokens.get("id_token")
             user = json.loads(request(prefix + "/protocol/openid-connect/userinfo", token=tokens["access_token"]))
             assert user.get("preferred_username") == "native-user"
+            # Exercise email as the login identifier through the real provider
+            # form, never by passing credentials to a relying-party endpoint.
+            settings = json.loads(request("/admin/realms/" + realm, token=token))
+            assert settings["loginWithEmailAllowed"] is True and settings["duplicateEmailsAllowed"] is False
+            by_email = json.loads(request(native_token, data=authorize(login_name="native@example.invalid")))
+            email_user = json.loads(request(prefix + "/protocol/openid-connect/userinfo", token=by_email["access_token"]))
+            assert email_user["sub"] == user["sub"] and email_user["preferred_username"] == "native-user"
+            print("Identity-hosted email/password form login resolved the same synthetic account.", flush=True)
             # A successful login alone does not authorize this resource.
             unscoped = json.loads(request(native_token, data=authorize("unscoped-ci")))
             request(prefix + "/account/", token=unscoped["access_token"], expected=401)

@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.20 |
+| Internal document revision | rev.21 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-14T14:47:15+00:00 |
+| Last edited | 2026-12-14T15:07:12+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -57,6 +57,14 @@ Exact visible label: **Sign In with Identity**. Final design uses approved Goree
 The consuming application must validate CSRF against the authenticated or pre-login session, enforce availability and request limits server-side, initiate OIDC through a maintained library, manage state/nonce/PKCE and session cookies, validate callbacks, and prevent open redirects. Use a trusted document base (CSP `base-uri 'none'` and `form-action 'self'`), avoid caching or logging per-session HTML/CSRF tokens, and do not rely on disabled controls for authorization. Example using trusted server-provided values: `render_sign_in_form("/auth/identity/start", csrf_token)`. The app owns that endpoint; this module does not implement it.
 
 Import the canonical GC UI `tokens.css` followed by `components.css` from the same reviewed local source, with `gc-app` on the document body. The immutable pin in `integrations/web/gc-ui-pin.json` records current protected main bdef9afce94e60ac5845f6378c08eedec18244ca (1.1.0 development source), full file Git blob/SHA-256 values and original MIT license. `python3 integrations/web/verify_gc_ui.py /path/to/reviewed/gc-ui` verifies the checkout before consuming those assets; no mutable runtime fetching. Preserve the upstream license with the assets. No UI CSS or app component is added to the engine distribution. Review and update the pin when GC UI protected main advances. Source-level integration is not Stable 1.1 release acceptance, visual/accessibility or browser/device qualification. Native platform controls require their own approved UI adapters; no invented Identity mark.
+
+## Primary and secondary application sign-in options
+
+Founder direction 2026-12-14: applicable public web and mobile apps, including planned GoreeCloud Work, prioritize **Sign in with Identity** and offer a secondary **Sign in with email and password** option where qualified. Use the same central Identity authority by default. The secondary route opens an Identity-controlled interactive credential flow, never an application password form or password grant. A fresh OIDC login request alone does not guarantee a password prompt; realm and consumer method selection must be qualified before that option is presented. Continue to allow appropriate stronger authentication, MFA/passkeys, recovery, and separate guest/local modes. Domain-specific permissions remain the consuming application's responsibility.
+
+The new render_sign_in_options helper in integrations/web/sign_in.py returns ordered native POST controls with the founder-directed labels. By default only the primary option is shown. A distinct canonical same-origin secondary POST route requires an explicit boolean email_password_qualified from trusted server configuration; route/flag mismatches are rejected. Both controls disable together when the authority is unavailable, with a visible status message. The only input is a server-generated CSRF token per form. The existing standalone renderer retains its prior label and markup for compatibility. Consumers must enforce capability, CSRF, session and authorization policy at their actual endpoints; the helper is presentation-only and does not implement method selection, new endpoints or credential handling.
+
+The disposable Identity smoke now explicitly configures and reads back loginWithEmailAllowed=true and duplicateEmailsAllowed=false, performs the existing username login, then uses the real provider HTML form with the synthetic account's email identifier and compares UserInfo subject and username. This verifies an email/password login to the existing account if hosted runtime passes. It does not establish an app's secondary button-to-provider integration or guarantee password authentication across other realms. Four added local renderer tests cover default omission, ordering and POST/CSRF-only markup, unavailable controls and invalid route/qualification combinations. All 59 local regressions, source, syntax and diff checks passed. Browser rendering for the new options and actual email-password runtime acceptance await qualification. No Work route, domain, live credential, realm or registration is changed.
 
 ## Disposable browser integration qualification
 

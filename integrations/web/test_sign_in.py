@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 from unittest.mock import patch
 import unittest
-from sign_in import render_sign_in_form
+from sign_in import render_sign_in_form, render_sign_in_options
 from verify_gc_ui import verify_checkout
 
 TOKEN = "synthetic-csrf-fixture-1234"
@@ -59,6 +59,45 @@ class SignInTests(unittest.TestCase):
         self.assertNotIn("http", html)
         self.assertNotIn("<script", html)
         self.assertNotIn("password", html)
+
+
+class SignInOptionsTests(unittest.TestCase):
+    def render(self, **kwargs):
+        return render_sign_in_options("/auth/identity/start", TOKEN, **kwargs)
+
+    def test_primary_only_by_default(self):
+        parsed = FormParser(self.render())
+        self.assertEqual(parsed.text, ["Sign in with Identity"])
+        self.assertEqual(len([a for t,a in parsed.tags if t == "form"]), 1)
+
+    def test_qualified_secondary_follows_primary(self):
+        parsed = FormParser(self.render(email_password_action="/auth/identity/email",
+                                        email_password_qualified=True))
+        self.assertEqual(parsed.text, ["Sign in with Identity", "Sign in with email and password"])
+        self.assertEqual([a for t,a in parsed.tags if t == "form"], [
+            {"method":"post","action":"/auth/identity/start"},
+            {"method":"post","action":"/auth/identity/email"}])
+        self.assertEqual([a for t,a in parsed.tags if t == "input"],
+                         [{"type":"hidden","name":"csrf_token","value":TOKEN}]*2)
+        self.assertTrue(all(t in ("div","form","input","button") for t,a in parsed.tags))
+
+    def test_unavailable_disables_both(self):
+        parsed = FormParser(self.render(available=False, email_password_action="/auth/identity/email",
+                                        email_password_qualified=True))
+        self.assertEqual(len([a for t,a in parsed.tags if t == "button" and "disabled" in a]), 2)
+        self.assertIn("Identity sign-in is unavailable.", parsed.text)
+
+    def test_secondary_requires_verified_policy_and_distinct_local_route(self):
+        for options in (
+            {"email_password_action":"/auth/identity/email"},
+            {"email_password_qualified":True},
+            {"email_password_action":"/auth/identity/email","email_password_qualified":"true"},
+            {"email_password_action":"/auth/identity/start","email_password_qualified":True},
+            {"email_password_action":"https://example.invalid/login","email_password_qualified":True},
+            {"email_password_action":"/auth/../login","email_password_qualified":True},
+        ):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.render(**options)
 
 
 class SourcePinTests(unittest.TestCase):
