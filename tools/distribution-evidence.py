@@ -137,6 +137,7 @@ def inspect(archive_path, source_commit, extract_to, tar_path=None):
     jars = []
     vendor_scripts = []
     vendor_fonts = []
+    vendor_resources = []
     vendor_count = 0
     with zipfile.ZipFile(archive_path) as archive:
         members = checked_members(archive)
@@ -151,6 +152,9 @@ def inspect(archive_path, source_commit, extract_to, tar_path=None):
             vendor_count += 1
             with zipfile.ZipFile(io.BytesIO(data)) as vendor:
                 assets = [x.filename for x in checked_members(vendor)]
+                for name, value in sorted(zip_file_hashes(vendor).items()):
+                    if name.startswith("theme/keycloak/common/resources/vendor/"):
+                        vendor_resources.append({"path": name, "bytes": vendor.getinfo(name).file_size, "sha256": value})
                 for name in assets:
                     if PurePosixPath(name).suffix.lower() in {".woff", ".woff2", ".ttf", ".otf", ".eot"}:
                         data = vendor.read(name)
@@ -198,7 +202,7 @@ def inspect(archive_path, source_commit, extract_to, tar_path=None):
                        for name, value in sorted(hashes.items()) if not name.endswith(".jar")]
         tar_report = verify_tar_parity(tar_path, hashes) if tar_path is not None else None
         archive.extractall(extract_to)
-    return {"schema": 4, "source_commit": source_commit,
+    return {"schema": 5, "source_commit": source_commit,
             "distribution": {"filename": archive_path.name, "sha256": file_digest(archive_path), "bytes": archive_path.stat().st_size},
             "jars": sorted(jars, key=lambda x: x["path"]),
             "loose_files": loose_files,
@@ -206,6 +210,7 @@ def inspect(archive_path, source_commit, extract_to, tar_path=None):
             "reviewed_license_notices": notices,
             "root_attribution": attribution,
             "vendor_font_inventory": sorted(vendor_fonts, key=lambda x: x["path"]),
+            "vendor_resource_inventory": vendor_resources,
             "tar_distribution": tar_report}
 
 def main():

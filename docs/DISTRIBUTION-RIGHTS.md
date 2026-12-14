@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.8 |
+| Internal document revision | rev.9 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-14T14:47:15+00:00 |
+| Last edited | 2026-12-14T14:53:01+00:00 |
 | Status | Development evidence; redistribution clearance outstanding |
 | Owning source | GoreeCloud/identity/docs/DISTRIBUTION-RIGHTS.md |
 
@@ -103,6 +103,14 @@ The offline tools/compare-vendor-assets.py verifier compared schema-4 image/font
 | Total | 368 | 0 | 0 |
 
 This compares recognized image/font candidates, including SVG, not all vendor resources, nested archives or CSS. Source commit identity and asset-specific licensing remain separate obligations. The exact installed v4 package manifest declares the expected name/version, but no root license/notice file was found; the earlier registry declaration and lock integrity do not establish the exact source or complete obligations. Do not synthesize an upstream notice. The remaining common favicon is 627 bytes and has active references in base/v2 login and welcome templates; preserve pending reviewed visual identity and browser acceptance. The comparison is offline and read-only, takes a previously reviewed installation, rejects source revision or package identity mismatch, duplicates, invalid paths and resolved paths outside their package, and reports missing or differing bytes. It neither installs dependencies nor qualifies an installation by itself. Seven local verifier tests pass; CI source-integrity includes the synthetic tests. Full distribution hosted acceptance for this follow-up remains pending.
+
+## Full shared-vendor resource comparison gate
+
+Exact 06bc00491cef5a8e39f58d0c87f827d8075c4cdb passed both mandatory checks in [run 49313247514](https://github.com/GoreeCloud/identity/actions/runs/49313247514), including actual MariaDB isolated recovery and distribution qualification. Exact ZIP SHA-256 81ba72f24eba6af85135eeaad0d59a7121a54bfe6558632d93ed5415076d9514, 993 SBOM entries, seven reviewed supplemental notices, 509 matching archive files and no reported vulnerability findings. The offline schema-4 comparison independently reproduced 368/368 exact recognized PatternFly image/font matches on this new qualified distribution.
+
+Schema 5 adds path, byte size and SHA-256 for every regular file below the shared vendor resource prefix of the single packaged vendor JAR. It includes CSS, images, fonts, other copied assets and the retained rfc4648 JavaScript. The existing whole-JAR and content fingerprints, notice, artwork-exclusion, dependency, font and ZIP/TAR parity gates remain unchanged. The existing offline comparison now supports schema 4 historical evidence and schema 5 full shared-vendor resource evidence. Schema 5 requires all four expected package groups and rejects unknown groups, out-of-scope paths, duplicates, missing or changed files and package/path mismatches. The hosted distribution assessment runs this comparison against the frozen build installation and retains a separate vendor-provenance.json receipt alongside the existing evidence artifacts. It does not install new dependencies or copy resource contents into the receipt. This proves a scoped packaged-resource-to-installed-file byte comparison, not source-commit identity, integrity of every upstream build step, or licensing clearance.
+
+All 53 local regressions, source, syntax and diff checks passed. Actual schema-5 comparison against the freshly built distribution is pending exact hosted acceptance. The remaining v4 upstream source and asset-specific rights obligations, browser qualification and release review are unchanged.
 
 ## Remaining acceptance gates
 

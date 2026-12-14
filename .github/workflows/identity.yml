@@ -95,6 +95,7 @@ jobs:
           name: identity-qualification-evidence
           path: |
             qualification-evidence/distribution.json
+            qualification-evidence/vendor-provenance.json
             qualification-evidence/sbom.cdx.json
             qualification-evidence/scan-summary.json
           if-no-files-found: warn

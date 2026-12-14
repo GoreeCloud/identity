@@ -23,15 +23,18 @@ def relative_path(value):
 
 
 def compare(report, js_root, expected_source):
-    if (report.get("schema") != 4 or not re.fullmatch("[0-9a-f]{40}", expected_source)
+    if (report.get("schema") not in (4, 5) or not re.fullmatch("[0-9a-f]{40}", expected_source)
             or report.get("source_commit") != expected_source
             or not re.fullmatch("[0-9a-f]{64}", report["distribution"]["sha256"])):
-        raise ValueError("Exact schema-4 evidence revision required")
+        raise ValueError("Exact schema-4 or schema-5 evidence revision required")
     js_root = Path(js_root).resolve(strict=True)
     modules = js_root / "themes-vendor/node_modules"
     roots = {}
     counts = {}
-    for group, (path, name, version, subdir) in PACKAGES.items():
+    packages = dict(PACKAGES)
+    if report["schema"] == 5:
+        packages["rfc4648"] = ("rfc4648", "rfc4648", "1.5.4", "lib")
+    for group, (path, name, version, subdir) in packages.items():
         package = (modules / path).resolve(strict=True)
         if not package.is_relative_to(js_root):
             raise ValueError("Package escapes reviewed installation")
@@ -45,13 +48,19 @@ def compare(report, js_root, expected_source):
         counts[group] = dict(exact=0, missing=0, different=0)
     records = []
     seen = set()
-    for jar in report["jars"]:
-        for asset in jar["theme_asset_candidates"]:
+    inventories = ([report["vendor_resource_inventory"]] if report["schema"] == 5
+                   else [jar["theme_asset_candidates"] for jar in report["jars"]])
+    for inventory in inventories:
+        for asset in inventory:
             path = asset["path"]
             if not path.startswith(PREFIX):
+                if report["schema"] == 5:
+                    raise ValueError("Unexpected packaged vendor resource path")
                 continue
             group, sep, rel = path[len(PREFIX):].partition("/")
             if group not in roots:
+                if report["schema"] == 5:
+                    raise ValueError("Unexpected packaged vendor group")
                 continue
             if not sep or path in seen or not re.fullmatch("[0-9a-f]{64}", asset["sha256"]):
                 raise ValueError("Invalid or duplicate vendor candidate")
@@ -71,7 +80,8 @@ def compare(report, js_root, expected_source):
         raise ValueError("Expected candidates for all three vendor packages")
     return {"source_commit": expected_source, "distribution_sha256": report["distribution"]["sha256"],
             "groups": counts, "nonmatching": sorted((r for r in records if r["status"] != "exact"), key=lambda r:r["path"]),
-            "scope": "Recognized theme image/font candidates only; not source-commit provenance or licensing clearance."}
+            "scope": ("All regular files under the shared vendor resource prefix in the packaged vendor JAR; not source-commit provenance or licensing clearance."
+                      if report["schema"] == 5 else "Recognized theme image/font candidates only; not source-commit provenance or licensing clearance.")}
 
 
 def main():

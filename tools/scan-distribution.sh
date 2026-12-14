@@ -16,6 +16,8 @@ download_tool 'https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.
 download_tool 'https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz' 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6' trivy
 python3 tools/distribution-evidence.py --extract-to "$work/server" --output "$evidence_dir/distribution.json"
 source_sha="$(git rev-parse HEAD)"
+# Compare every packaged vendor resource against the frozen build installation.
+python3 tools/compare-vendor-assets.py "$evidence_dir/distribution.json" engines/keycloak/js --expected-source "$source_sha" > "$evidence_dir/vendor-provenance.json"
 SYFT_CHECK_FOR_APP_UPDATE=false SYFT_JAVA_USE_NETWORK=false "$work/syft" scan "dir:$work/server" --source-name goreecloud-identity --source-version "$source_sha" -o "cyclonedx-json=$evidence_dir/sbom.cdx.json" --quiet
 # Scan the SBOM, rather than making remote Maven metadata lookups. Database retrieval remains required.
 "$work/trivy" sbom --offline-scan --scanners vuln --timeout 5m --format json --output "$work/scan.json" --quiet "$evidence_dir/sbom.cdx.json"

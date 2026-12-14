@@ -58,6 +58,29 @@ class VendorComparison(unittest.TestCase):
         self.files[0].symlink_to(self.files[1])
         with self.assertRaises(ValueError): self.result()
 
+    def schema5(self):
+        self.report["schema"] = 5
+        self.report["vendor_resource_inventory"] = list(self.assets)
+        package = self.root / "themes-vendor/node_modules/rfc4648"
+        (package / "lib").mkdir(parents=True)
+        (package / "package.json").write_text(json.dumps({"name":"rfc4648","version":"1.5.4"}))
+        (package / "lib/rfc4648.js").write_bytes(b"synthetic")
+        self.report["vendor_resource_inventory"].append({"path":compare.PREFIX+"rfc4648/rfc4648.js","bytes":9,"sha256":hashlib.sha256(b"synthetic").hexdigest()})
+
+    def test_schema5_all_groups(self):
+        self.schema5()
+        self.assertEqual(sum(c["exact"] for c in self.result()["groups"].values()),4)
+
+    def test_schema5_unknown_group(self):
+        self.schema5()
+        self.report["vendor_resource_inventory"][0]["path"]=compare.PREFIX+"unknown/example.css"
+        with self.assertRaises(ValueError): self.result()
+
+    def test_schema5_missing_script_group(self):
+        self.schema5()
+        self.report["vendor_resource_inventory"].pop()
+        with self.assertRaises(ValueError): self.result()
+
     def test_missing_group(self):
         self.assets.pop()
         with self.assertRaises(ValueError): self.result()

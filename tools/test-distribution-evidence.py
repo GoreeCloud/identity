@@ -53,7 +53,10 @@ class DistributionEvidenceTests(unittest.TestCase):
             report = evidence.inspect(archive, "a"*40, p/"unpacked")
             self.assertEqual(report["distribution"]["sha256"], evidence.file_digest(archive))
             self.assertEqual(len(report["jars"]), 3)
-            self.assertEqual(report["schema"], 4)
+            self.assertEqual(report["schema"], 5)
+            self.assertEqual(len(report["vendor_resource_inventory"]), 6)
+            self.assertEqual(next(r for r in report["vendor_resource_inventory"] if r["path"].endswith("/rfc4648.js"))["sha256"], evidence.digest(b"fixture"))
+            self.assertTrue(any(r["path"].endswith(".css") for r in report["vendor_resource_inventory"]))
             assets = [a for j in report["jars"] for a in j["theme_asset_candidates"]]
             self.assertEqual(len(assets), 2)
             self.assertEqual({Path(a["path"]).suffix for a in assets}, {".svg", ".woff2"})
