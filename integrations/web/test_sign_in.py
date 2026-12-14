@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 from unittest.mock import patch
 import unittest
-from sign_in import render_sign_in_form, render_sign_in_options
+from sign_in import render_sign_in_form, render_sign_in_options, render_identity_space_options
 from verify_gc_ui import verify_checkout
 
 TOKEN = "synthetic-csrf-fixture-1234"
@@ -98,6 +98,47 @@ class SignInOptionsTests(unittest.TestCase):
         ):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 self.render(**options)
+
+
+class IdentitySpaceTests(unittest.TestCase):
+    spaces = (("Personal", "/auth/identity/personal"),
+              ("Administration", "/auth/identity/administration"))
+
+    def test_explicit_native_post_selection(self):
+        parsed = FormParser(render_identity_space_options(self.spaces, TOKEN))
+        self.assertEqual(parsed.text, ["Choose your Identity Space", "Personal", "Administration"])
+        self.assertEqual([a for t, a in parsed.tags if t == "form"], [
+            {"method": "post", "action": route} for label, route in self.spaces])
+        self.assertEqual([a for t, a in parsed.tags if t == "input"],
+                         [{"type": "hidden", "name": "csrf_token", "value": TOKEN}]*2)
+
+    def test_unavailable(self):
+        parsed = FormParser(render_identity_space_options(self.spaces, TOKEN, available=False))
+        self.assertEqual(len([a for t,a in parsed.tags if t == "button" and "disabled" in a]), 2)
+        self.assertIn("Identity sign-in is unavailable.", parsed.text)
+
+    def test_escaped_labels(self):
+        html = render_identity_space_options((("<Private & Family>", "/a"), ("Other", "/b")), TOKEN)
+        self.assertIn("&lt;Private &amp; Family&gt;", html)
+        self.assertNotIn("<Private", html)
+
+    def test_reject_invalid_configuration(self):
+        for spaces in (None, (), (("Only", "/a"),),
+                       (("A", "/a"), ("a", "/b")),
+                       (("A", "/a"), ("B", "/a")),
+                       (("A", "/a"), ("B", "//external.invalid")),
+                       (("A", "/a"), ("B", "/a/../b")),
+                       (("A", "/a"), ("B\n", "/b")),
+                       (("A", "/a"), ("x"*65, "/b")),
+                       (("A", "/a"), ("B", None)),
+                       (("A", "/a"), "bad"),
+                       tuple((str(n), "/p"+str(n)) for n in range(9))):
+            with self.subTest(spaces=spaces), self.assertRaises(ValueError):
+                render_identity_space_options(spaces, TOKEN)
+        with self.assertRaises(ValueError):
+            render_identity_space_options(self.spaces, "bad")
+        with self.assertRaises(ValueError):
+            render_identity_space_options(self.spaces, TOKEN, available="false")
 
 
 class SourcePinTests(unittest.TestCase):

@@ -23,6 +23,7 @@ from consumer_fixture import qualify_consumer
 from dynamic_consumer import qualify_dynamic
 from dynamic_website import qualify_website
 from mariadb_recovery import restore_database
+from identity_spaces_fixture import qualify_identity_spaces
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -283,6 +284,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             qualify_consumer(request, new_opener, LoginForm, base, realm, token, "native-user", user_password, cert, key)
             qualify_dynamic(request, new_opener, LoginForm, base, realm, token, "native-user", user_password, cert)
             qualify_website(request, new_opener, LoginForm, base, realm, token, "native-user", user_password, cert, key)
+            qualify_identity_spaces(request, new_opener, LoginForm, challenge, base, token)
 
             # Administrative logout must revoke all of the user's server-side sessions,
             # not merely clear a single browser cookie.

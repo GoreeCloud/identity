@@ -57,3 +57,33 @@ def render_sign_in_options(action, csrf_token, *, available=True,
                                  "Sign in with email and password", "gc-button")
     status = "" if available else '<p class="gc-support" role="status">Identity sign-in is unavailable.</p>'
     return '<div class="gc-stack">' + primary + secondary + status + '</div>'
+
+
+def render_identity_space_options(spaces, csrf_token, *, available=True):
+    """Render configured spaces, not an account lookup or authentication flow.
+
+    The relying party supplies a fixed, reviewed list of (label, POST route)
+    pairs, never derived from the submitted email or password. Each endpoint
+    must independently enforce availability, CSRF and a fixed trusted issuer,
+    and initiate the qualified provider flow. Do not infer privileges from
+    the selection. No credentials or externally supplied URLs are collected.
+    """
+    if not isinstance(spaces, (tuple, list)) or not 2 <= len(spaces) <= 8:
+        raise ValueError("Expected two to eight configured identity spaces")
+    labels, routes, forms = set(), set(), []
+    for item in spaces:
+        if not isinstance(item, (tuple, list)) or len(item) != 2:
+            raise ValueError("Expected a label and local POST route")
+        label, route = item
+        if (not isinstance(label, str) or not 1 <= len(label) <= 64
+                or label != label.strip() or not label.isprintable()):
+            raise ValueError("Expected a bounded printable space label")
+        form = _render_form(route, csrf_token, available,
+                            escape(label, quote=True), "gc-button gc-button--lg")
+        if label.casefold() in labels or route in routes:
+            raise ValueError("Identity spaces must have distinct labels and routes")
+        labels.add(label.casefold())
+        routes.add(route)
+        forms.append(form)
+    status = "" if available else '<p class="gc-support" role="status">Identity sign-in is unavailable.</p>'
+    return '<fieldset class="gc-stack"><legend>Choose your Identity Space</legend>' + "".join(forms) + status + '</fieldset>'
