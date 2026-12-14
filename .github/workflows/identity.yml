@@ -17,6 +17,7 @@ jobs:
       - run: python3 tools/check-source.py
       - run: python3 tools/test-distribution-evidence.py
       - run: python3 tools/test-mariadb-recovery.py
+      - run: python3 tools/test-compare-vendor-assets.py
       - run: python3 integrations/oidc/test_client_registration.py
       - run: python3 integrations/web/test_sign_in.py
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

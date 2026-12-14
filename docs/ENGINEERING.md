@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T15:29:29+00:00 |
+| Last edited | 2026-12-14T14:47:15+00:00 |
 | Status | Development candidate; not release-qualified |
 | Owning source | GoreeCloud/identity/docs/ENGINEERING.md |
 
@@ -23,6 +23,10 @@ Restart persistence does not establish recovery into new storage. The new MariaD
 After the existing restart checks, the harness captures synthetic realm/user/client identifiers and the public RSA signing-key set, stops Identity cleanly, and creates a logical backup using the fixture database user. It rejects empty or unexpectedly large dumps (32 MiB acceptance limit), requires an empty target schema, disables generated DROP TABLE statements, and restores only into that separate fixture database. The temporary dump is created with mode 0600 and removed in finally; it is not uploaded, printed or retained as a qualification artifact. Secrets stay scoped to fixture processes; recovery database credentials are removed from the smoke environment before launching unrelated consumer subprocesses. The restored Identity instance starts without bootstrap credentials, must authenticate the original synthetic admin and native account, preserve exact realm/user/client IDs and public signing keys, return the original subject and authorized account data, and deny anonymous account access. This is logical single-database recovery at a quiescent checkpoint, not a claim of encrypted production backup, point-in-time restore, cross-version upgrade, session invalidation, cluster or disaster recovery readiness.
 
 All 43 local regression tests passed, including nine offline recovery admission/cleanup tests (positive simulated transfer; wrong identity/storage/ports; non-hosted execution; shared target/volume; nonempty or changed destination; empty dump). Source, syntax and diff checks passed. No local Docker or database operations were performed. Actual backup/restore, startup and continuity assertions await hosted CI on the exact follow-up revision. No new runtime dependency or production configuration. Preserve the preceding qualified baseline; rollback through a reviewed revert of the test-only changes. The CI recovery test does not authorize production recovery or removal of existing backups.
+
+## Accepted isolated recovery result
+
+Exact 6828789244b0b0dcf793872b01bc7f84831939a6 passed both mandatory checks in [run 49310970156](https://github.com/GoreeCloud/identity/actions/runs/49310970156). The actual MariaDB stage logged successful logical backup and isolated restore at 2026-12-14T14:40:19.2748112Z. The recovered engine verified original realm, user and client IDs, public RSA signing keys, fresh native authentication, original subject and account access, anonymous denial and fixture cleanup. All 43 local tests were rerun successfully. The exact distribution report and scan summary agree on ZIP SHA-256 832a77523348660186df1a79893b070ecd854d9fd70e5d878793f316b28d3bce; 993 SBOM entries, seven reviewed notices, 509 matching archive files, no reported vulnerability findings. This is quiescent, single-database synthetic recovery, not production backup encryption, cluster, point-in-time or cross-version recovery acceptance.
 
 ## Historical engineering evidence
 

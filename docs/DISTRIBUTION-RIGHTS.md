@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.7 |
+| Internal document revision | rev.8 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T15:23:29+00:00 |
+| Last edited | 2026-12-14T14:47:15+00:00 |
 | Status | Development evidence; redistribution clearance outstanding |
 | Owning source | GoreeCloud/identity/docs/DISTRIBUTION-RIGHTS.md |
 
@@ -88,6 +88,21 @@ All 34 local regressions, source, syntax and diff checks passed. The original ar
 The neutral-background replacement at df684c11fd4407193a06edd8194f54bd5b8133dd passed source integrity in [run 49127059193](https://github.com/GoreeCloud/identity/actions/runs/49127059193); full hosted runtime and distribution acceptance were pending when this follow-up was prepared. The preceding qualified f225180 package contains four now-unreferenced default background files: v2 keycloak-bg-darken.svg (66,325 bytes), v2 keycloak-bg.png (81,862 bytes), legacy keycloak-bg.png (81,862 bytes) and welcome background.svg (66,325 bytes), totaling 296,374 uncompressed bytes. A scoped tracked engine reference search at df684c1 found no remaining references. The follow-up adds precisely these four Maven resource exclusions, preserving original files and attribution, and expands the existing exact logo exclusion gate to eight artwork paths. Both the packaged JAR and loose distribution negative fixtures exercise every excluded path; unrelated custom logo/background and the shared favicon remain allowed.
 
 All 34 local regressions, source, syntax and diff checks passed. This candidate must remain separate from the preceding hosted qualification until replacement acceptance is known. Actual minimized archive absence and authentication regression acceptance require its own exact hosted run. No image deletion, production theme modification or new dependencies. Custom themes referencing excluded URLs may require migration; browser appearance and accessibility, favicon replacement, full asset rights and native GC UI remain unqualified. Rollback via reviewed revert of the narrow packaging and verification changes.
+
+## Accepted minimized distribution and frozen-vendor byte reconciliation
+
+Exact 6828789244b0b0dcf793872b01bc7f84831939a6 passed both mandatory hosted checks in [run 49310970156](https://github.com/GoreeCloud/identity/actions/runs/49310970156), including isolated MariaDB logical recovery. ZIP SHA-256 832a77523348660186df1a79893b070ecd854d9fd70e5d878793f316b28d3bce, 993 SBOM entries, seven reviewed supplemental notices, 509 matching regular archive files, zero reported vulnerability findings. All 542 theme candidate records match the preceding qualified minimized distribution. The eight obsolete logos/backgrounds are absent from the packaged distribution (335,667 uncompressed bytes); original source files and attribution remain preserved.
+
+The offline tools/compare-vendor-assets.py verifier compared schema-4 image/font candidates against the separately retained frozen vendor installation, using the resource mappings in themes-vendor/pom.xml, exact package identities and versions, and relative path, byte size and SHA-256:
+
+| Package | Exact matches | Missing | Different |
+| --- | ---: | ---: | ---: |
+| patternfly 3.59.5 | 117 | 0 | 0 |
+| @patternfly/patternfly 4.224.5 | 159 | 0 | 0 |
+| @patternfly/patternfly 5.4.2 (alias) | 92 | 0 | 0 |
+| Total | 368 | 0 | 0 |
+
+This compares recognized image/font candidates, including SVG, not all vendor resources, nested archives or CSS. Source commit identity and asset-specific licensing remain separate obligations. The exact installed v4 package manifest declares the expected name/version, but no root license/notice file was found; the earlier registry declaration and lock integrity do not establish the exact source or complete obligations. Do not synthesize an upstream notice. The remaining common favicon is 627 bytes and has active references in base/v2 login and welcome templates; preserve pending reviewed visual identity and browser acceptance. The comparison is offline and read-only, takes a previously reviewed installation, rejects source revision or package identity mismatch, duplicates, invalid paths and resolved paths outside their package, and reports missing or differing bytes. It neither installs dependencies nor qualifies an installation by itself. Seven local verifier tests pass; CI source-integrity includes the synthetic tests. Full distribution hosted acceptance for this follow-up remains pending.
 
 ## Remaining acceptance gates
 

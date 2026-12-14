@@ -2,12 +2,20 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.19 |
+| Internal document revision | rev.20 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T14:44:28+00:00 |
+| Last edited | 2026-12-14T14:47:15+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
+
+## Native application access-mode contract
+
+Native consumer onboarding remains a development contract, not an implemented platform SDK. Where appropriate, guest-first exploration and local-only work must remain usable without a cloud account. These are distinct application access modes, not Identity authentication grants. A guest/local profile must not receive another user's private data, remote privileges or a fabricated authenticated principal. An offline outage must not silently convert a protected remote operation into a guest or local action. Clearly distinguish disconnected, signed-out, local-only, guest and verified-account states. An Identity account is requested on demand for an operation requiring it; the Identity service itself continues to require authentication and authorization for private account and administrative operations.
+
+For native consumers, use reviewed maintained OIDC libraries and the platform system authentication browser; never collect the Identity password in the app, embed a confidential client secret, or implement custom cryptography. Preserve the issuer/subject identity boundary, explicit scope consent, platform-protected storage, session expiry and account separation. Review platform redirect ownership and registration per consumer. Local-only data remains device-local unless the owner explicitly enables an authorized synchronization path; Open Sync must not copy credential material. Local sign-out and Identity-wide sign-out have distinct semantics; do not promise instantaneous offline revocation. Require negative acceptance for cross-account data access, cancelled authentication, network failure and unauthorized remote access, and physical-device and accessibility tests on each supported platform. No operational issuer, device registration, persistent store or live consumer is admitted by this contract.
+
+The actual Dynamic Websites server-side request-handler fixture has isolated HTTPS qualification, not native-device or production browser acceptance. The six MIPS remain separately assessed in the roadmap; UI presentation, Mesh integration, Identity authority, Open Sync application-state boundaries, Wardveil security and GoreeShield privacy are not interchangeable. No native implementation or device acceptance is claimed here.
 
 ## Consumer integration
 
