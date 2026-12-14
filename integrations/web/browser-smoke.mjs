@@ -166,7 +166,58 @@ try {
     assert(await evaluate("document.querySelectorAll('button').length===2 && Array.from(document.querySelectorAll('button')).every(b=>b.disabled) && document.querySelector('[role=status]').textContent.includes('unavailable')"));
     assert.equal(await post(secondaryBody,base,true,emailPath),503);
     assert.equal(await post(secondaryBody),503);
-    console.log("Browser fixture passed: legacy and dual-option layout, keyboard ordering and submit, CSRF and unavailable/unqualified route denial; no authentication performed.");
+    const personalPath="/auth/identity/personal", restrictedPath="/auth/identity/restricted";
+    for(const width of [900,320]) {
+        await cmd("Emulation.setDeviceMetricsOverride",{width,height:760,deviceScaleFactor:1,mobile:false});
+        await navigate("/spaces");
+        assert.equal(await evaluate("document.querySelector('fieldset legend').textContent"),"Choose your Identity Space");
+        const choices=await evaluate(`Array.from(document.querySelectorAll("fieldset button"),b=>{
+            const r=b.getBoundingClientRect();
+            return {text:b.textContent,action:b.form.action,method:b.form.method,
+                height:r.height,disabled:b.disabled,fits:r.left>=0 && r.right<=innerWidth
+                && document.documentElement.scrollWidth<=innerWidth};
+        })`);
+        assert.deepEqual(choices.map(b=>b.text),["Personal","Restricted"]);
+        assert.deepEqual(choices.map(b=>b.action),[base+personalPath,base+restrictedPath]);
+        assert(choices.every(b=>!b.disabled && b.method==="post" && b.height>=44 && b.fits));
+        assert(await evaluate("document.querySelectorAll('input').length===2 && Array.from(document.querySelectorAll('input')).every(x=>x.type==='hidden' && x.name==='csrf_token')"));
+        await key("Tab","Tab",9);
+        assert(await evaluate("document.activeElement===document.querySelectorAll('button')[0] && getComputedStyle(document.activeElement).outlineStyle!=='none'"));
+        await key("Tab","Tab",9);
+        assert(await evaluate("document.activeElement===document.querySelectorAll('button')[1] && getComputedStyle(document.activeElement).outlineStyle!=='none'"));
+    }
+    const spaceBody=await evaluate("new URLSearchParams(new FormData(document.querySelectorAll('form')[1])).toString()");
+    for(const path of [personalPath,restrictedPath]) {
+        assert.equal(await post("csrf_token=invalid",base,true,path),403);
+        assert.equal(await post(spaceBody,base,false,path),403);
+        assert.equal(await post(spaceBody,"https://unregistered.example.invalid",true,path),403);
+        assert.equal(await post(spaceBody+"&issuer=synthetic",base,true,path),403);
+        assert.equal(await post(spaceBody+"&password=synthetic",base,true,path),403);
+    }
+    assert.equal(await post(spaceBody,base,true,"/auth/identity/unknown"),404);
+    assert.equal(await post(spaceBody),403);
+    await cmd("Input.dispatchKeyEvent",{type:"rawKeyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+    await cmd("Input.dispatchKeyEvent",{type:"char",key:"Enter",code:"Enter",text:"\r",unmodifiedText:"\r",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+    await cmd("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+    await until(()=>evaluate("location.pathname==='/accepted-restricted' && document.body.textContent.includes('Restricted space selected; no authentication performed')"),
+                "Restricted space keyboard submission did not reach its own endpoint");
+    assert.equal((await fetch(base+"/accepted-personal",{headers:{Cookie:"fixture_session="+cookie.value}})).status,403);
+    await navigate("/spaces");
+    await key("Tab","Tab",9);
+    assert(await evaluate("document.activeElement===document.querySelectorAll('button')[0]"));
+    await cmd("Input.dispatchKeyEvent",{type:"rawKeyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+    await cmd("Input.dispatchKeyEvent",{type:"char",key:"Enter",code:"Enter",text:"\r",unmodifiedText:"\r",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+    await cmd("Input.dispatchKeyEvent",{type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+    await until(()=>evaluate("location.pathname==='/accepted-personal' && document.body.textContent.includes('Personal space selected; no authentication performed')"),
+                "Personal space keyboard submission did not reach its own endpoint");
+    assert.equal((await fetch(base+"/accepted-restricted",{headers:{Cookie:"fixture_session="+cookie.value}})).status,403);
+    await navigate("/primary-only");
+    assert.equal(await post(spaceBody,base,true,personalPath),403);
+    assert.equal(await post(spaceBody,base,true,restrictedPath),403);
+    await navigate("/spaces-unavailable");
+    assert(await evaluate("document.querySelectorAll('button').length===2 && Array.from(document.querySelectorAll('button')).every(b=>b.disabled) && document.querySelector('[role=status]').textContent.includes('unavailable')"));
+    for(const path of [personalPath,restrictedPath]) assert.equal(await post(spaceBody,base,true,path),503);
+    console.log("Browser fixture passed: legacy, dual-option and identity-space layout, keyboard selection, CSRF and unavailable/unqualified route denial; no authentication performed.");
 } catch(error) {
     console.error("Fixture HTTP observations",JSON.stringify(observed.slice(-12)));
     throw error;
