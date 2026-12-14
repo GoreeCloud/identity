@@ -1,0 +1,19 @@
+{
+  "repository": "https://github.com/GoreeCloud/gc-ui",
+  "commit": "bdef9afce94e60ac5845f6378c08eedec18244ca",
+  "source_version": "1.1.0",
+  "files": {
+    "src/tokens.css": {
+      "git_blob": "2cde5a57836ba868a09b655c899659b3ac53d031",
+      "sha256": "ce3a5dacbce5d6bd380f83e94b56fd191f5a2db45f7adb3289645c7e6e078bbc"
+    },
+    "src/components.css": {
+      "git_blob": "7ca431d1da2dc71188bdd606624f11d5aca5ad31",
+      "sha256": "9fb79619db570b8a5a430a458f56ba71cac593fbce21ff43cff448d59248dd5e"
+    },
+    "LICENSE": {
+      "git_blob": "1ca5ac91dfb32202f113f4686d593d127fafde11",
+      "sha256": "cf6d03d1d5b1a0bf28ce369c3df4a9386ca5fe1449014a2f540a8d21181a10f6"
+    }
+  }
+}

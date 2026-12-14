@@ -16,11 +16,24 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: python3 tools/check-source.py
       - run: python3 tools/test-distribution-evidence.py
+      - run: python3 tools/test-mariadb-recovery.py
+      - run: python3 tools/test-compare-vendor-assets.py
+      - run: python3 integrations/oidc/test_client_registration.py
+      - run: python3 integrations/web/test_sign_in.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/gc-ui
+          ref: bdef9afce94e60ac5845f6378c08eedec18244ca
+          path: .gc-ui-review
+          persist-credentials: false
+      - run: python3 integrations/web/verify_gc_ui.py .gc-ui-review
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.9.0'
+      - name: Sign In with Identity Chromium integration
+        run: node integrations/web/browser-smoke.mjs .gc-ui-review
       - name: Session iframe security regression tests
-        run: node --test tools/session-iframe.test.mjs
+        run: node --test tools/session-iframe.test.mjs tools/verify-id-token.test.mjs
   engine:
     name: engine-build-and-smoke
     runs-on: ubuntu-latest
@@ -34,6 +47,31 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.9.0'
+      - name: Install locked consumer fixture dependencies
+        working-directory: integrations/oidc/consumer-fixture
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Audit consumer fixture dependencies
+        working-directory: integrations/oidc/consumer-fixture
+        run: npm audit --omit=dev --audit-level=high
+      - name: Consumer session isolation regression tests
+        run: node --test integrations/oidc/consumer-fixture/sessions.test.mjs
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/dynamic-websites
+          ref: 0719babf505fbad27e70a268ffb3d84dbf6c9f42
+          path: .dynamic-consumer-review
+          persist-credentials: false
+      - name: Install exact Dynamic Websites server adapter dependencies
+        working-directory: .dynamic-consumer-review/server/identity
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Audit Dynamic Websites server adapter dependencies
+        working-directory: .dynamic-consumer-review/server/identity
+        run: npm audit --omit=dev --audit-level=high
+      - name: Test pinned Dynamic Websites adapter
+        run: node --test .dynamic-consumer-review/server/identity/client.test.mjs .dynamic-consumer-review/server/identity/session-boundary.test.mjs
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -41,8 +79,12 @@ jobs:
         working-directory: engines/keycloak
         run: ./mvnw -B -pl quarkus/deployment,quarkus/dist -am clean install -DskipTests
       - name: Smoke test
+        env:
+          IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
         run: python3 tools/smoke.py
-      - name: MariaDB native authentication and persistence
+      - name: MariaDB authentication, persistence and isolated recovery
+        env:
+          IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
         run: python3 tools/smoke-mariadb.py
       - name: Distribution inventory and vulnerability qualification
         run: bash tools/scan-distribution.sh
@@ -53,6 +95,7 @@ jobs:
           name: identity-qualification-evidence
           path: |
             qualification-evidence/distribution.json
+            qualification-evidence/vendor-provenance.json
             qualification-evidence/sbom.cdx.json
             qualification-evidence/scan-summary.json
           if-no-files-found: warn

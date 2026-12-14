@@ -18,6 +18,11 @@ import urllib.parse
 import urllib.request
 import zipfile
 from html.parser import HTMLParser
+from sso_fixture import qualify_sso
+from consumer_fixture import qualify_consumer
+from dynamic_consumer import qualify_dynamic
+from dynamic_website import qualify_website
+from mariadb_recovery import restore_database
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -72,11 +77,16 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
     if db_fixture is not None:
         assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
         assert re.fullmatch(r"[0-9]{1,5}", db_fixture) and 1 <= int(db_fixture) <= 65535
-        db_password = os.environ["IDENTITY_CI_MARIADB_PASSWORD"]
+        db_password = os.environ.pop("IDENTITY_CI_MARIADB_PASSWORD")
+        recovery = {name: os.environ.pop("IDENTITY_CI_RECOVERY_" + name)
+                    for name in ("SOURCE", "TARGET", "NONCE", "PORT", "PASSWORD")}
         assert len(db_password) >= 32
         env.update(KC_DB="mariadb", KC_DB_URL=f"jdbc:mariadb://127.0.0.1:{db_fixture}/identity_ci?sslMode=disable",
                    KC_DB_USERNAME="identity_ci", KC_DB_PASSWORD=db_password)
         env.pop("IDENTITY_CI_MARIADB_PASSWORD", None)
+        for name in tuple(env):
+            if name.startswith("IDENTITY_CI_RECOVERY_"):
+                env.pop(name)
 
     # A fresh fixture-only certificate: validate both trust and IP SAN.
     # Never disable certificate checks or relax the server's Secure cookies.
@@ -91,7 +101,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
         return urllib.request.build_opener(urllib.request.ProxyHandler({}),
             urllib.request.HTTPSHandler(context=context), NoRedirect(), *handlers)
     opener = new_opener()
-    def request(path, *, data=None, payload=None, token=None, expected=200, accept="application/json", client=opener, with_headers=False):
+    def request(path, *, data=None, payload=None, token=None, expected=200, accept="application/json", client=opener, with_headers=False, method=None):
         assert path.startswith("/") and not path.startswith("//")
         headers = {"Accept": accept}
         if token:
@@ -102,7 +112,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
         if payload is not None:
             data = json.dumps(payload).encode()
             headers["Content-Type"] = "application/json"
-        req = urllib.request.Request(base + path, data=data, headers=headers)
+        req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
         try:
             with client.open(req, timeout=10) as response:
                 status, body, response_headers = response.status, response.read(), response.headers
@@ -162,11 +172,19 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             token = json.loads(request(token_path, data=credentials))["access_token"]
             realms = json.loads(request("/admin/realms", token=token))
             assert any(r["realm"] == "master" for r in realms)
-            print("Discovery, admin authentication/denial and console exclusion passed.", flush=True)
+            master = json.loads(request("/admin/realms/master", token=token))
+            brand = master["displayNameHtml"]
+            assert brand == '<div class="kc-logo-text"><span>GoreeCloud Identity</span></div>'
+            welcome = request("/", accept="text/html").decode()
+            assert "<title>Welcome to GoreeCloud Identity</title>" in welcome
+            assert '<p class="kc-brand">GoreeCloud Identity</p>' in welcome
+            assert "/logo.svg" not in welcome and "/background.svg" not in welcome
+            print("Discovery, admin authentication/denial, console exclusion and text-first welcome branding passed.", flush=True)
 
             realm = "identity-ci"
             request("/admin/realms", token=token, expected=201, payload={
-                "realm": realm, "enabled": True, "revokeRefreshToken": True, "refreshTokenMaxReuse": 0,
+                "realm": realm, "enabled": True, "displayNameHtml": brand, "revokeRefreshToken": True, "refreshTokenMaxReuse": 0,
+                "loginWithEmailAllowed": True, "duplicateEmailsAllowed": False,
                 "clients": [{"clientId": client_id, "enabled": True, "publicClient": True,
                              "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
                              "fullScopeAllowed": False, "protocol": "openid-connect",
@@ -193,7 +211,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             auth_path = prefix + "/protocol/openid-connect/auth"
             native_token = prefix + "/protocol/openid-connect/token"
 
-            def authorize(client_id="native-ci"):
+            def authorize(client_id="native-ci", *, login_name="native-user"):
                 verifier = secrets.token_urlsafe(48)
                 state = secrets.token_urlsafe(24)
                 jar = http.cookiejar.CookieJar()
@@ -202,14 +220,16 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
                     "redirect_uri":callback, "state":state, "code_challenge":challenge(verifier),
                     "code_challenge_method":"S256"})
                 form = LoginForm()
-                form.feed(request(auth_path + "?" + query, accept="text/html", client=browser).decode())
+                page = request(auth_path + "?" + query, accept="text/html", client=browser).decode()
+                assert "GoreeCloud Identity</span>" in page, "Sanitized product display name missing"
+                form.feed(page)
                 assert form.action, "Browser login form missing"
                 action = urllib.parse.urlsplit(urllib.parse.urljoin(base, form.action))
                 assert (action.scheme, action.netloc) == ("https", f"127.0.0.1:{port}")
                 assert any(c.name == "AUTH_SESSION_ID" and c.secure for c in jar), "Secure login session cookie missing"
                 assert action.path.startswith(prefix + "/login-actions/")
                 _, headers = request(action.path + "?" + action.query, accept="text/html", client=browser,
-                    data={"username":"native-user", "password":user_password}, expected=302, with_headers=True)
+                    data={"username":login_name, "password":user_password}, expected=302, with_headers=True)
                 location = urllib.parse.urlsplit(headers["Location"])
                 assert location._replace(query="", fragment="").geturl() == callback and not location.fragment
                 args = urllib.parse.parse_qs(location.query)
@@ -225,6 +245,14 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             assert tokens.get("access_token") and tokens.get("refresh_token") and tokens.get("id_token")
             user = json.loads(request(prefix + "/protocol/openid-connect/userinfo", token=tokens["access_token"]))
             assert user.get("preferred_username") == "native-user"
+            # Exercise email as the login identifier through the real provider
+            # form, never by passing credentials to a relying-party endpoint.
+            settings = json.loads(request("/admin/realms/" + realm, token=token))
+            assert settings["loginWithEmailAllowed"] is True and settings["duplicateEmailsAllowed"] is False
+            by_email = json.loads(request(native_token, data=authorize(login_name="native@example.invalid")))
+            email_user = json.loads(request(prefix + "/protocol/openid-connect/userinfo", token=by_email["access_token"]))
+            assert email_user["sub"] == user["sub"] and email_user["preferred_username"] == "native-user"
+            print("Identity-hosted email/password form login resolved the same synthetic account.", flush=True)
             # A successful login alone does not authorize this resource.
             unscoped = json.loads(request(native_token, data=authorize("unscoped-ci")))
             request(prefix + "/account/", token=unscoped["access_token"], expected=401)
@@ -250,6 +278,11 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             check_oauth_error(request(native_token, data={"grant_type":"refresh_token","client_id":"native-ci",
                 "refresh_token":revocable["refresh_token"]}, expected=400), "invalid_grant")
             request(revoke_path, data=revoke_data)
+
+            qualify_sso(request, new_opener, LoginForm, challenge, base, realm, token, "native-user", user_password)
+            qualify_consumer(request, new_opener, LoginForm, base, realm, token, "native-user", user_password, cert, key)
+            qualify_dynamic(request, new_opener, LoginForm, base, realm, token, "native-user", user_password, cert)
+            qualify_website(request, new_opener, LoginForm, base, realm, token, "native-user", user_password, cert, key)
 
             # Administrative logout must revoke all of the user's server-side sessions,
             # not merely clear a single browser cookie.
@@ -283,5 +316,41 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
                 persisted_account = json.loads(request(prefix + "/account/", token=fresh_tokens["access_token"]))
                 assert persisted_account["username"] == "native-user"
                 print("MariaDB realm, native user, client and account access persisted across Identity restart.", flush=True)
+
+                # Capture nonsecret identity and signing-key evidence before a
+                # clean stop. Restore into a distinct, empty synthetic DB.
+                def recovery_state(admin):
+                    realm_record = json.loads(request("/admin/realms/" + realm, token=admin))
+                    account_records = json.loads(request("/admin/realms/" + realm + "/users?username=native-user&exact=true", token=admin))
+                    client_records = json.loads(request("/admin/realms/" + realm + "/clients?clientId=native-ci", token=admin))
+                    assert len(account_records) == len(client_records) == 1
+                    assert account_records[0]["username"] == "native-user"
+                    assert client_records[0]["clientId"] == "native-ci"
+                    keys = json.loads(request(prefix + "/protocol/openid-connect/certs"))["keys"]
+                    signing = sorted((k["kid"], k["n"], k["e"]) for k in keys if k.get("kty") == "RSA" and k.get("use") == "sig")
+                    assert signing
+                    return (realm_record["id"], account_records[0]["id"], client_records[0]["id"], signing)
+
+                expected_state = recovery_state(fresh_admin)
+                stop_server(process)
+                target_port = recovery["PORT"]
+                target_password = recovery["PASSWORD"]
+                assert re.fullmatch(r"[0-9]{1,5}", target_port) and len(target_password) >= 32
+                restore_database(work, recovery["SOURCE"],
+                                 recovery["TARGET"], recovery["NONCE"],
+                                 db_fixture, target_port)
+                env.update(KC_DB_URL=f"jdbc:mariadb://127.0.0.1:{target_port}/identity_ci?sslMode=disable",
+                           KC_DB_PASSWORD=target_password)
+                process = start_server(output)
+                assert wait_for_discovery(process)["issuer"] == base + "/realms/master"
+                restored_admin = json.loads(request(token_path, data=credentials))["access_token"]
+                assert recovery_state(restored_admin) == expected_state
+                recovered = json.loads(request(native_token, data=authorize()))
+                recovered_user = json.loads(request(prefix + "/protocol/openid-connect/userinfo", token=recovered["access_token"]))
+                assert recovered_user["sub"] == expected_state[1]
+                recovered_account = json.loads(request(prefix + "/account/", token=recovered["access_token"]))
+                assert recovered_account["username"] == "native-user"
+                request(prefix + "/account/", expected=401)
+                print("MariaDB logical backup and isolated restore: realm, user, client, signing keys and fresh native account access verified.", flush=True)
         finally:
             stop_server(process)

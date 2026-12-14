@@ -1,13 +1,10 @@
-/* Patternfly CSS places a "bg-login.jpg" as the background on this ".login-pf" class.
-   This clashes with the "keycloak-bg.png' background defined on the body below.
-   Therefore the Patternfly background must be set to none. */
+/* Suppress inherited PatternFly artwork in the neutral fallback. */
 .login-pf {
     background: none;
 }
 
 .login-pf body {
-    background: url("../img/keycloak-bg.png") no-repeat center center fixed;
-    background-size: cover;
+    background: #1b1b1b;
     height: 100%;
 }
 
@@ -80,16 +77,11 @@ button#kc-current-locale-link::after {
     width: 100%;
 }
 
+/* GoreeCloud Identity: render the sanitized realm display name as text. */
 div.kc-logo-text {
-    background-image: url(../img/keycloak-logo-text.png);
-    background-repeat: no-repeat;
-    height: 63px;
-    width: 300px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     margin: 0 auto;
-}
-
-div.kc-logo-text span {
-    display: none;
 }
 
 #kc-header {
@@ -403,9 +395,6 @@ ul#kc-totp-supported-apps {
 
     div.kc-logo-text {
         margin: 0;
-        width: 150px;
-        height: 32px;
-        background-size: 100%;
     }
 
     #kc-form {

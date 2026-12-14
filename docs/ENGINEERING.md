@@ -1,5 +1,35 @@
 # Engineering gates
 
+| Document control | Value |
+| --- | --- |
+| Internal document revision | rev.4 |
+| External document version | 0.1 (development draft) |
+| Last edited | 2026-12-14T14:47:15+00:00 |
+| Status | Development candidate; not release-qualified |
+| Owning source | GoreeCloud/identity/docs/ENGINEERING.md |
+
+## Current qualification and release boundary
+
+Exact development revision `e9725a4497e40b72ec43640dd2d3105500507ab4` passed both mandatory hosted checks in [run 49119298683](https://github.com/GoreeCloud/identity/actions/runs/49119298683), including embedded and MariaDB authentication, consumer OIDC sessions, Chromium and distribution qualification. This is historical exact-revision evidence, not proof that a later documentation or source commit has passed CI.
+
+Fresh authentication and retry handling: Passed in both database fixtures at the exact qualified baseline. The historical engineering entries below retain their original checkpoint status; later exact evidence supersedes historical pending statements, not the acceptance gates. See [feature inventory](FEATURES.md), [roadmap](ROADMAP.md) and [integration contract](SIGN-IN-WITH-IDENTITY.md) for current scope.
+
+## Isolated relational database recovery qualification
+
+The preceding neutral-background revision df684c11fd4407193a06edd8194f54bd5b8133dd passed both mandatory hosted checks in [run 49127059193](https://github.com/GoreeCloud/identity/actions/runs/49127059193). The background-artwork exclusion candidate 6a7dcf195ffccc88a2c10f9b1ff9c0e9c056e603 passed source integrity and engine build in [run 49127682814](https://github.com/GoreeCloud/identity/actions/runs/49127682814); runtime and distribution acceptance were pending at preparation. The recovery follow-up is independent of UI changes and retains all prior protocol, security and distribution gates.
+
+Restart persistence does not establish recovery into new storage. The new MariaDB test provisions two disposable containers from the existing pinned image, with distinct random credentials, owner-local temporary environment files, invocation-specific labels, random loopback ports and separate anonymous volumes. Both are restricted to GitHub-hosted CI. Only exact newly created fixture container IDs are cleaned up. No host mount, live data or production credential is admitted. The recovery helper checks image, ID, labels, role, loopback port and anonymous-volume identity and refuses shared container, port or storage. It revalidates the target after the backup.
+
+After the existing restart checks, the harness captures synthetic realm/user/client identifiers and the public RSA signing-key set, stops Identity cleanly, and creates a logical backup using the fixture database user. It rejects empty or unexpectedly large dumps (32 MiB acceptance limit), requires an empty target schema, disables generated DROP TABLE statements, and restores only into that separate fixture database. The temporary dump is created with mode 0600 and removed in finally; it is not uploaded, printed or retained as a qualification artifact. Secrets stay scoped to fixture processes; recovery database credentials are removed from the smoke environment before launching unrelated consumer subprocesses. The restored Identity instance starts without bootstrap credentials, must authenticate the original synthetic admin and native account, preserve exact realm/user/client IDs and public signing keys, return the original subject and authorized account data, and deny anonymous account access. This is logical single-database recovery at a quiescent checkpoint, not a claim of encrypted production backup, point-in-time restore, cross-version upgrade, session invalidation, cluster or disaster recovery readiness.
+
+All 43 local regression tests passed, including nine offline recovery admission/cleanup tests (positive simulated transfer; wrong identity/storage/ports; non-hosted execution; shared target/volume; nonempty or changed destination; empty dump). Source, syntax and diff checks passed. No local Docker or database operations were performed. Actual backup/restore, startup and continuity assertions await hosted CI on the exact follow-up revision. No new runtime dependency or production configuration. Preserve the preceding qualified baseline; rollback through a reviewed revert of the test-only changes. The CI recovery test does not authorize production recovery or removal of existing backups.
+
+## Accepted isolated recovery result
+
+Exact 6828789244b0b0dcf793872b01bc7f84831939a6 passed both mandatory checks in [run 49310970156](https://github.com/GoreeCloud/identity/actions/runs/49310970156). The actual MariaDB stage logged successful logical backup and isolated restore at 2026-12-14T14:40:19.2748112Z. The recovered engine verified original realm, user and client IDs, public RSA signing keys, fresh native authentication, original subject and account access, anonymous denial and fixture cleanup. All 43 local tests were rerun successfully. The exact distribution report and scan summary agree on ZIP SHA-256 832a77523348660186df1a79893b070ecd854d9fd70e5d878793f316b28d3bce; 993 SBOM entries, seven reviewed notices, 509 matching archive files, no reported vulnerability findings. This is quiescent, single-database synthetic recovery, not production backup encryption, cluster, point-in-time or cross-version recovery acceptance.
+
+## Historical engineering evidence
+
 - Preserve protocol correctness and upstream security patches.
 - Build source server; verify no account/admin UI jars in distribution.
 - Exercise OIDC discovery, auth code + PKCE, login, logout, token refresh, admin/account APIs, MFA/passkeys and denial cases with disposable realms.

@@ -38,3 +38,33 @@ assert not manifest.get("devDependencies")
 assert not (vendor / "src/main/js/web-crypto-shim.js").exists()
 assert not (vendor / "rollup.config.js").exists()
 print("Asset-only vendor boundary verified.")
+
+# Default fallback branding must expose text rather than substitute upstream logos.
+theme = engine / "themes/src/main/resources/theme"
+for rel in ("keycloak/login/resources/css/login.css", "keycloak.v2/login/resources/css/styles.css"):
+    css = (theme / rel).read_text()
+    assert "keycloak-logo-text." not in css and "--keycloak-logo-url" not in css, rel
+    assert "keycloak-bg" not in css and "background: #1b1b1b;" in css, rel
+    assert not re.search(r"div\.kc-logo-text\s+span\s*\{[^}]*display\s*:\s*none", css), rel
+welcome = (theme / "keycloak/welcome/index.ftl").read_text()
+assert '<p class="kc-brand">${productName}</p>' in welcome and '/logo.svg"' not in welcome
+assert "/background.svg" not in welcome and "pf-v5-c-background-image" not in welcome
+assert "background: #1b1b1b;" in (theme / "keycloak/welcome/resources/css/welcome.css").read_text()
+# Keep the exact build exclusions aligned with the distribution evidence gate.
+excluded_artwork = {
+    'theme/keycloak.v2/login/resources/img/keycloak-logo-text.svg',
+    'theme/keycloak/login/resources/img/keycloak-logo-text.png',
+    'theme/keycloak/login/resources/img/keycloak-logo.png',
+    'theme/keycloak/welcome/resources/logo.svg',
+    'theme/keycloak.v2/login/resources/img/keycloak-bg-darken.svg',
+    'theme/keycloak.v2/login/resources/img/keycloak-bg.png',
+    'theme/keycloak/login/resources/img/keycloak-bg.png',
+    'theme/keycloak/welcome/resources/background.svg',
+}
+theme_pom = ET.parse(engine / "themes/pom.xml")
+main_resources = [resource for resource in theme_pom.findall("./m:build/m:resources/m:resource", ns)
+                  if resource.findtext("m:directory", namespaces=ns) == "src/main/resources"]
+assert len(main_resources) == 1
+assert {e.text for e in main_resources[0].findall("m:excludes/m:exclude", ns)} == excluded_artwork
+assert all((engine / "themes/src/main/resources" / path).is_file() for path in excluded_artwork)
+print("Text-first fallback branding and exact artwork packaging exclusions verified.")

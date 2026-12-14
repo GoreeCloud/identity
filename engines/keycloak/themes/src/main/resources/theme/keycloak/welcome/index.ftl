@@ -48,12 +48,11 @@
     </#if>
   </head>
   <body data-page-id="welcome">
-    <div class="pf-v5-c-background-image" style="--pf-v5-c-background-image--BackgroundImage: url(${baseUrl}${resourcesPath}/background.svg)"></div>
     <div class="pf-v5-c-login">
       <div class="pf-v5-c-login__container">
         <header class="pf-v5-c-login__header">
           <div class="pf-v5-c-brand">
-            <img src="${resourcesPath}/logo.svg" alt="${productName} Logo" class="kc-brand">
+            <p class="kc-brand">${productName}</p>
           </div>
         </header>
         <#if adminConsoleEnabled && (bootstrap || successMessage?has_content)>
