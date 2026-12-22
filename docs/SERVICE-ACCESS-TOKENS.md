@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T05:50:00+00:00 |
+| Last edited | 2026-12-22T08:30:00+00:00 |
 | Status | Approved by the founder on December 21, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -75,6 +75,8 @@ The generated records use a client secret. Before production, prefer a signed cl
 `integrations/oidc/consumer-fixture/access-token.mjs` applies these rules with two maintained libraries, `jose` 6.3.1 and `oauth4webapi` 3.8.9. It is a reference, not a production SDK. A service in another language should use its own maintained library and pass the same refusal cases in `access-token.test.mjs`.
 
 `tools/access_token_fixture.py` runs the reference, and then Mesh's own Go verifier at a pinned revision, against the built engine, with both the embedded database and MariaDB. Each verifier gets two disposable Spaces with the same user and client names. It covers accepted person and service calls, each refusal above, revocation, a disabled client, logout, expiry, key rotation and failed introspection. Results for an exact revision are in its pull request and hosted run.
+
+With Mesh's verifier, it also makes whole protected reads. A token from the engine is checked online, Mesh decides whether that caller may read that instance, and a confined worker reads the status of a pinned Wardveil process. Every refused caller is stopped before Wardveil is contacted. A token revoked while a read is running hides the answer. Wardveil checks only Mesh's own credential and makes no decision about the caller.
 
 ## Not covered yet
 
