@@ -98,6 +98,8 @@ jobs:
           test -z "$(gofmt -l .)"
           go vet ./...
           go test -race -count=1 ./...
+          mkdir "$RUNNER_TEMP/signed-client"
+          go build -trimpath -o "$RUNNER_TEMP/signed-client/" ./cmd/...
       - name: Build the pinned Mesh token verifier
         working-directory: .mesh-verifier-review/examples/mesh-identity-go
         env:
@@ -154,6 +156,7 @@ jobs:
       - name: Smoke test
         env:
           IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
+          IDENTITY_CI_SIGNED_CLIENT: ${{ runner.temp }}/signed-client
           IDENTITY_CI_MESH_VERIFIER: ${{ runner.temp }}/mesh-token-verifier
           IDENTITY_CI_MESH_RECOVERY: .mesh-verifier-review/examples/worker-recovery
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
@@ -162,6 +165,7 @@ jobs:
       - name: MariaDB authentication, persistence and isolated recovery
         env:
           IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
+          IDENTITY_CI_SIGNED_CLIENT: ${{ runner.temp }}/signed-client
           IDENTITY_CI_MESH_VERIFIER: ${{ runner.temp }}/mesh-token-verifier
           IDENTITY_CI_MESH_RECOVERY: .mesh-verifier-review/examples/worker-recovery
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner

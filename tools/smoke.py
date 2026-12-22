@@ -24,6 +24,7 @@ from dynamic_consumer import qualify_dynamic
 from dynamic_website import qualify_website
 from mariadb_recovery import restore_database
 from identity_spaces_fixture import qualify_identity_spaces
+from signed_client_fixture import qualify_signed_clients
 from access_token_fixture import qualify_access_tokens
 from shield_choices_fixture import qualify_shield_choices
 
@@ -289,6 +290,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             qualify_identity_spaces(request, new_opener, LoginForm, challenge, base, token)
             # Default admin tokens last one minute, so longer stages request their own.
             fresh_token = lambda: json.loads(request(token_path, data=credentials))["access_token"]
+            qualify_signed_clients(request, base, fresh_token, cert)
             qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
             qualify_shield_choices(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
             token = fresh_token()
