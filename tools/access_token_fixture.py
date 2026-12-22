@@ -22,6 +22,12 @@ SCOPE, OTHER_SCOPE = "mesh.status.read", "relay.status.read"
 CALLBACK = "http://127.0.0.1:18772/callback"
 USER = "access-user"
 KEY_CACHE_SECONDS, KEY_COOLDOWN_SECONDS, TOLERANCE_SECONDS = 4, 1, 5
+# Each verifier names its refusals in its own words. The fixture checks the meaning.
+NODE = {"type": "ERR_JWT_CLAIM_VALIDATION_FAILED:typ", "algorithm": "ERR_JOSE_ALG_NOT_ALLOWED",
+        "audience": "ERR_JWT_CLAIM_VALIDATION_FAILED:aud", "several audiences": "multiple_audiences",
+        "foreign": "ERR_JWKS_NO_MATCHING_KEY", "withdrawn key": "ERR_JWKS_NO_MATCHING_KEY", "expired": "ERR_JWT_EXPIRED:exp"}
+MESH = {"type": "type", "algorithm": "format", "audience": "audience", "several audiences": "audience",
+        "foreign": "issuer", "withdrawn key": "key", "expired": "expired"}
 ALLOWED_CLAIMS = {"exp", "iat", "auth_time", "jti", "iss", "aud", "sub", "typ", "azp", "client_id", "sid", "scope"}
 
 
@@ -30,14 +36,27 @@ def payload(token):
     return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
 
 
+def verifiers():
+    """The reference check always runs. Hosted runs must also test the pinned Mesh verifier."""
+    found = [("reference", ["node", str(ROOT / "integrations/oidc/consumer-fixture/access-token-service.mjs")], NODE)]
+    mesh = os.environ.get("IDENTITY_CI_MESH_VERIFIER")
+    if mesh:
+        assert os.access(mesh, os.X_OK), "Mesh verifier was not built"
+        found.append(("mesh", [mesh], MESH))
+    else:
+        assert os.environ.get("GITHUB_ACTIONS") != "true", "Hosted runs require the Mesh verifier"
+        print("Access tokens (mesh): SKIPPED in this local run.", flush=True)
+    return found
+
+
 @contextmanager
-def test_service(config, cert):
-    """Run the reference verifier as its own process; tokens go only through stdin."""
+def test_service(command, config, cert):
+    """Run one verifier as its own process; tokens go only through stdin."""
     env = dict(os.environ, NODE_EXTRA_CA_CERTS=str(cert))
     env.pop("NODE_TLS_REJECT_UNAUTHORIZED", None)
     env.pop("NODE_OPTIONS", None)
-    process = subprocess.Popen(["node", str(ROOT / "integrations/oidc/consumer-fixture/access-token-service.mjs")],
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, text=True, env=env)
 
     def ask(value):
         process.stdin.write(json.dumps(value) + "\n")
@@ -48,7 +67,7 @@ def test_service(config, cert):
         return json.loads(line)
 
     try:
-        assert ask(config) == {"ready": True}
+        assert ask({**config, "caFile": str(cert)}) == {"ready": True}
         yield lambda token, scope=SCOPE, online=False: ask({"token": token, "scope": scope, "online": online})
     finally:
         process.stdin.close()
@@ -59,8 +78,15 @@ def test_service(config, cert):
             process.wait()
 
 
-def qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh_admin, cert):
-    realms = ("identity-access-primary-ci", "identity-access-other-ci")
+def qualify_access_tokens(*args):
+    for verifier in verifiers():
+        qualify_verifier(verifier, *args)
+
+
+def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, fresh_admin, cert):
+    name, command, words = verifier
+    label = f"Access tokens ({name}): "
+    realms = (f"identity-access-{name}-ci", f"identity-access-{name}other-ci")
     callers = {"mesh-desktop": "person", "relay-worker": "service", "disabled-worker": "service",
                "expiring-worker": "service", "lasting-worker": "service", "untyped-worker": "service"}
     unlisted = "unlisted-worker"
@@ -138,13 +164,13 @@ def qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh
 
     def refused(result, code, reason):
         got = {key: result.get(key) for key in ("ok", "code", "reason")}
-        assert got == {"ok": False, "code": code, "reason": reason}, got
+        assert got == {"ok": False, "code": code, "reason": words.get(reason, reason)}, (reason, got)
 
     realm = realms[0]
     issuer = base + "/realms/" + realm
     config = {"issuer": issuer, "audience": "mesh-api", "secret": keys[realm]["mesh-api"], "callers": callers,
               "keyCacheSeconds": KEY_CACHE_SECONDS, "keyCooldownSeconds": KEY_COOLDOWN_SECONDS}
-    with test_service(config, cert) as check:
+    with test_service(command, config, cert) as check:
         expiring, expiring_since = service_token("expiring-worker"), time.monotonic()
         person = person_tokens()
         worker = service_token("relay-worker")
@@ -160,18 +186,18 @@ def qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh
                 assert principal["subject"] == claims["sub"] and SCOPE in principal["scopes"]
         assert payload(worker)["sub"] != payload(person["access_token"])["sub"]
 
-        refused(check(person["id_token"]), "invalid_token", "ERR_JWT_CLAIM_VALIDATION_FAILED:typ")
-        refused(check(person["refresh_token"]), "invalid_token", "ERR_JOSE_ALG_NOT_ALLOWED")
-        refused(check(service_token("untyped-worker")), "invalid_token", "ERR_JWT_CLAIM_VALIDATION_FAILED:typ")
-        refused(check(person_tokens("openid")["access_token"]), "invalid_token", "ERR_JWT_CLAIM_VALIDATION_FAILED:aud")
-        refused(check(service_token("relay-worker", OTHER_SCOPE)), "invalid_token", "ERR_JWT_CLAIM_VALIDATION_FAILED:aud")
-        refused(check(service_token("relay-worker", SCOPE + " " + OTHER_SCOPE)), "invalid_token", "multiple_audiences")
+        refused(check(person["id_token"]), "invalid_token", "type")
+        refused(check(person["refresh_token"]), "invalid_token", "algorithm")
+        refused(check(service_token("untyped-worker")), "invalid_token", "type")
+        refused(check(person_tokens("openid")["access_token"]), "invalid_token", "audience")
+        refused(check(service_token("relay-worker", OTHER_SCOPE)), "invalid_token", "audience")
+        refused(check(service_token("relay-worker", SCOPE + " " + OTHER_SCOPE)), "invalid_token", "several audiences")
         refused(check(worker, "mesh.status.write"), "insufficient_scope", "scope")
         refused(check(service_token("lasting-worker")), "invalid_token", "lifetime")
         refused(check(service_token(unlisted)), "invalid_token", "unregistered_client")
         for foreign in (service_token("relay-worker", realm=realms[1]), person_tokens(realm=realms[1])["access_token"]):
-            # Another Space signs with its own keys, so the key lookup fails before the issuer check.
-            refused(check(foreign), "invalid_token", "ERR_JWKS_NO_MATCHING_KEY")
+            # Another Space has its own issuer and its own keys. Either one is enough to refuse.
+            refused(check(foreign), "invalid_token", "foreign")
         assert service_token("relay-worker", "mesh.status.write", expected=400) is None
         request(endpoint(realm, "token"), expected=401, data={"grant_type": "client_credentials", "client_id": "mesh-api",
                                                             "client_secret": keys[realm]["mesh-api"]})
@@ -179,7 +205,7 @@ def qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh
         blind = json.loads(request(endpoint(realm, "token/introspect"), data={
             "client_id": "relay-api", "client_secret": keys[realm]["relay-api"], "token": worker}))
         assert blind == {"active": False}
-        print("Access tokens: person and service callers, one audience, exact scope, and ID, refresh, untyped, foreign-Space, "
+        print(label + "person and service callers, one audience, exact scope, and ID, refresh, untyped, foreign-Space, "
               "long-lived and unregistered refusals passed.", flush=True)
 
         def only_online(token):
@@ -208,8 +234,8 @@ def qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh
         assert not CALLER_NETWORK_CLAIMS & set(payload(service_token("relay-worker")))
 
         time.sleep(max(0, 2 + TOLERANCE_SECONDS + 2 - (time.monotonic() - expiring_since)))
-        refused(check(expiring), "invalid_token", "ERR_JWT_EXPIRED:exp")
-        print("Access tokens: revocation, disabled client and logout are refused online at once, and offline only at expiry.", flush=True)
+        refused(check(expiring), "invalid_token", "expired")
+        print(label + "revocation, disabled client and logout are refused online at once, and offline only at expiry.", flush=True)
 
         # Rotate the signing key: old and new tokens overlap, then the old key is withdrawn.
         def key_ids():
@@ -234,13 +260,13 @@ def qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh
         admin(realm, "/components/" + urllib.parse.quote(old["id"], safe=""), payload=old, method="PUT", expected=204)
         assert not old_ids & key_ids()
         time.sleep(KEY_CACHE_SECONDS + 1)
-        refused(check(old_token), "invalid_token", "ERR_JWKS_NO_MATCHING_KEY")
+        refused(check(old_token), "invalid_token", "withdrawn key")
         assert check(new_token)["ok"]
-        print("Access tokens: signing-key rotation with overlap, then withdrawal of the old key, passed.", flush=True)
+        print(label + "signing-key rotation with overlap, then withdrawal of the old key, passed.", flush=True)
 
     # Without a working credential, the service must report an outage, not accept the token.
-    with test_service({**config, "secret": secrets.token_urlsafe(48)}, cert) as check:
+    with test_service(command, {**config, "secret": secrets.token_urlsafe(48)}, cert) as check:
         token = service_token("relay-worker")
         assert check(token)["ok"]
         refused(check(token, online=True), "temporarily_unavailable", "introspection")
-        print("Access tokens: failed introspection refuses the call.", flush=True)
+        print(label + "failed introspection refuses the call.", flush=True)

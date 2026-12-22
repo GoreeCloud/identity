@@ -76,6 +76,27 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - name: Test pinned Dynamic Websites adapter
         run: node --test .dynamic-consumer-review/server/identity/client.test.mjs .dynamic-consumer-review/server/identity/session-boundary.test.mjs
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/mesh
+          ref: 59a1b01193d21dd0bd07ae7cedab261c26bbd042
+          path: .mesh-verifier-review
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build the pinned Mesh token verifier
+        working-directory: .mesh-verifier-review/examples/mesh-identity-go
+        env:
+          GOFLAGS: '-mod=readonly'
+          GOTOOLCHAIN: 'local'
+          GOWORK: 'off'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 59a1b01193d21dd0bd07ae7cedab261c26bbd042
+          go mod verify
+          go build -trimpath -o "$RUNNER_TEMP/mesh-token-verifier" ./cmd/check-service
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -85,10 +106,12 @@ jobs:
       - name: Smoke test
         env:
           IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
+          IDENTITY_CI_MESH_VERIFIER: ${{ runner.temp }}/mesh-token-verifier
         run: python3 tools/smoke.py
       - name: MariaDB authentication, persistence and isolated recovery
         env:
           IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
+          IDENTITY_CI_MESH_VERIFIER: ${{ runner.temp }}/mesh-token-verifier
         run: python3 tools/smoke-mariadb.py
       - name: Distribution inventory and vulnerability qualification
         run: bash tools/scan-distribution.sh
