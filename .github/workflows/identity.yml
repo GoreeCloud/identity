@@ -117,10 +117,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/goreeshield
-          ref: 0317f651df9cc73c93854f0691cf0f59f56ae7b7
+          ref: 13572abf67d5f968676a49070fe5adda02900c5a
           path: .goreeshield-review
           persist-credentials: false
-      - name: Build the pinned GoreeShield choices test service
+      - name: Build the pinned GoreeShield test services
         working-directory: .goreeshield-review
         env:
           GOFLAGS: '-mod=readonly'
@@ -128,9 +128,10 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 0317f651df9cc73c93854f0691cf0f59f56ae7b7
+          test "$(git rev-parse HEAD)" = 13572abf67d5f968676a49070fe5adda02900c5a
           go mod verify
           go build -trimpath -o "$RUNNER_TEMP/goreeshield-identity-check" ./cmd/goreeshield-identity-check
+          go build -trimpath -o "$RUNNER_TEMP/goreeshield-web" ./cmd/goreeshield-web
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -144,6 +145,7 @@ jobs:
           IDENTITY_CI_MESH_RECOVERY: .mesh-verifier-review/examples/worker-recovery
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
           IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
+          IDENTITY_CI_SHIELD_WEB: ${{ runner.temp }}/goreeshield-web
         run: python3 tools/smoke.py
       - name: MariaDB authentication, persistence and isolated recovery
         env:
@@ -152,6 +154,7 @@ jobs:
           IDENTITY_CI_MESH_RECOVERY: .mesh-verifier-review/examples/worker-recovery
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
           IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
+          IDENTITY_CI_SHIELD_WEB: ${{ runner.temp }}/goreeshield-web
         run: python3 tools/smoke-mariadb.py
       - name: Distribution inventory and vulnerability qualification
         run: bash tools/scan-distribution.sh

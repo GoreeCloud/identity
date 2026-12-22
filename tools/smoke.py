@@ -26,6 +26,7 @@ from mariadb_recovery import restore_database
 from identity_spaces_fixture import qualify_identity_spaces
 from access_token_fixture import qualify_access_tokens
 from shield_choices_fixture import qualify_shield_choices
+from shield_sign_in_fixture import qualify_shield_sign_in
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -291,6 +292,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             fresh_token = lambda: json.loads(request(token_path, data=credentials))["access_token"]
             qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
             qualify_shield_choices(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
+            qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_token, cert, key)
             token = fresh_token()
 
             # Administrative logout must revoke all of the user's server-side sessions,
