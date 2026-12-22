@@ -2,10 +2,10 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.6 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T09:21:45+00:00 |
-| Status | Approved by the founder on December 21, 2026; tested only in disposable fixtures; no deployment |
+| Last edited | 2026-12-22T09:35:50+00:00 |
+| Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
 This profile says what a GoreeCloud service must require of an access token before it answers a call. [Sign In with Identity](SIGN-IN-WITH-IDENTITY.md) covers the other half: how an app signs a person in. GoreeCloud Mesh is the first intended user ([issue #5](https://github.com/GoreeCloud/identity/issues/5)).
@@ -45,6 +45,43 @@ Withdrawing a signing key has the same kind of delay. A running service can trus
 
 For a planned rotation, add the new key first. Keep the old one published for at least 10 minutes after Identity stops signing with it, so that every token it signed has expired.
 
+## Calling another service for a caller
+
+Sometimes a service answers by reading from another one. Mesh reads a status that Wardveil owns. The owner must still learn who is asking, so that it can decide for itself. The caller's token cannot be passed on, because it names only Mesh.
+
+Instead, Mesh exchanges it at Identity for a new token that names only the owner ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)). Mesh is then an **intermediary**.
+
+| Topic | Rule |
+| --- | --- |
+| Who may exchange | Only a receiving service registered to forward, and only a token that already names it. It still cannot obtain a token of its own or choose a person. |
+| What it gets | One access token with exactly one owner as audience and one registered read scope of that owner. Never a refresh or ID token. |
+| Identity | `sub` stays the original caller. `client_id` and `azp` name the intermediary. |
+| Lifetime | Never later than the caller's own token. |
+| At the owner | The owner lists the intermediary as `intermediary` in its own registry. `auth_time` then tells a person from a service account. All other rules above still apply. |
+| The owner's decision | The owner decides from `iss` plus `sub`, and may also limit what the intermediary can do. A valid token alone is not permission. |
+| Handling | Use an exchanged token for one call. Do not store, log or share it. |
+| Further hops | Not allowed. An owner is not registered to exchange again. |
+
+**What this protects against.** A compromised intermediary cannot invent a caller. It can still misuse tokens that callers send it, for the scopes it may forward, until those tokens expire: at most 305 seconds. Register as few forwarding scopes as possible.
+
+**What the owner cannot see.** The token does not name the app the caller started from. The engine can record that chain only with a preview feature, which stays off.
+
+**Revocation.** What happens to a token that was already exchanged:
+
+| Event | New exchanges | Token already exchanged, checked online |
+| --- | --- | --- |
+| The person signs out, or an administrator signs them out | Refused at once | Refused at once |
+| The intermediary's registration is disabled | Refused at once | Refused at once |
+| Only the caller's own token is revoked (person or service account) | Refused at once | **Accepted until it expires** |
+
+The last row is how the engine works, not a choice. So:
+
+- Forwarding is for reads only. The generator refuses other scopes.
+- The intermediary checks the caller's original token online before the exchange, and again before it discloses the answer.
+- The owner still checks the exchanged token online, to catch the first two rows.
+
+An exchange is one extra request to Identity per call, and fails if Identity is unavailable.
+
 ## First scope
 
 `mesh.status.read` is suitable as the first scope. It is read-only, reveals no personal data and can be checked offline. It covers only the status answer, not capability search, other reads or any action.
@@ -59,12 +96,13 @@ The generator prints review records. It contacts no server, contains no secret a
 
 ```sh
 python3 integrations/oidc/service_access.py api --service mesh
+python3 integrations/oidc/service_access.py api --service mesh --forwards wardveil.status.read
 python3 integrations/oidc/service_access.py scope --scope mesh.status.read
 python3 integrations/oidc/service_access.py person-client --client-id mesh-desktop --kind native --redirect-uri http://127.0.0.1:18772/callback --scope mesh.status.read
 python3 integrations/oidc/service_access.py service-client --client-id relay-worker --scope mesh.status.read
 ```
 
-Create the API and scope first, then the callers. Three engine behaviors need attention:
+Create the API and scope first, then the callers. A service that forwards calls comes after the owner's API and scope. Three engine behaviors need attention:
 
 - **Token type.** The engine uses the older `JWT` header by default. The generator turns on `at+jwt` for each client. A client registered by hand without it is refused.
 - **Caller network address.** The engine's built-in `service_account` scope writes the caller's host name and IP address into every service token. Remove its two mappers, `clientHost` and `clientAddress`, once per realm. Removing the scope from one client is not enough, because the engine attaches it again on the next client update.
@@ -85,7 +123,8 @@ With Mesh's verifier, it also makes whole protected reads. A token from the engi
 ## Not covered yet
 
 - Any real issuer, client, credential or consumer. Mesh has a tested development verifier, but no running Mesh service uses it.
-- Tokens bound to one device or connection (DPoP or mutual TLS), and one service acting for a person at another service.
+- Tokens bound to one device or connection (DPoP or mutual TLS), and calls through more than one intermediary.
+- Any owner that uses exchanged tokens. Mesh does not exchange tokens yet, and Wardveil does not read them.
 - Verifiers in languages other than JavaScript and Go, load behavior, and revocation across a cluster.
 
 This profile adds no runtime code to the engine. Roll it back by reverting the change.

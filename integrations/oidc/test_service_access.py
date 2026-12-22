@@ -18,6 +18,26 @@ class ServiceAccessTests(unittest.TestCase):
             self.assertIs(api[key], False, key)
         self.assertEqual(api["defaultClientScopes"] + api["optionalClientScopes"] + api["redirectUris"], [])
 
+    def test_forwarding_is_opt_in_and_narrow(self):
+        plain, api = build_api("mesh"), build_api("mesh", ["wardveil.status.read"])
+        self.assertFalse(any("exchange" in key for key in plain["attributes"]))
+        self.assertNotIn("protocolMappers", plain)
+        for key in ("enabled", "publicClient", "standardFlowEnabled", "directAccessGrantsEnabled",
+                    "implicitFlowEnabled", "serviceAccountsEnabled", "fullScopeAllowed"):
+            self.assertIs(api[key], False, key)
+        self.assertEqual(api["optionalClientScopes"], ["wardveil.status.read"])
+        attributes = api["attributes"]
+        self.assertEqual(attributes["standard.token.exchange.enabled"], "true")
+        self.assertEqual(attributes["standard.token.exchange.enableRefreshRequestedTokenType"], "NO")
+        self.assertEqual(attributes["standard.token.exchange.allowTokenExpirationAfterSubjectTokenExpiration"], "false")
+        self.assertEqual(attributes["access.token.header.type.rfc9068"], "true")
+        self.assertEqual(attributes["access.token.lifespan"], "300")
+        self.assertEqual(api["protocolMappers"][0]["config"]["claim.value"], "mesh-api")
+        for bad in (["mesh.status.read"], ["wardveil.status.read", "mesh.status.read"], ["wardveil.*.read"],
+                    ["wardveil.status.write"], ["wardveil.status.read"] * 2, "wardveil.status.read"):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                build_api("mesh", bad)
+
     def test_scope_names_exactly_its_own_service(self):
         record = build_scope(SCOPE)
         self.assertEqual(len(record["protocolMappers"]), 1)
@@ -66,6 +86,8 @@ class ServiceAccessTests(unittest.TestCase):
         tool = str(Path(__file__).with_name("service_access.py"))
         run = lambda *args: subprocess.run([sys.executable, tool, *args], capture_output=True, text=True, timeout=20)
         self.assertEqual(json.loads(run("api", "--service", "mesh").stdout), build_api("mesh"))
+        self.assertEqual(json.loads(run("api", "--service", "mesh", "--forwards", "wardveil.status.read").stdout),
+                         build_api("mesh", ["wardveil.status.read"]))
         self.assertEqual(json.loads(run("scope", "--scope", SCOPE).stdout), build_scope(SCOPE))
         self.assertEqual(json.loads(run("service-client", "--client-id", "relay-worker", "--scope", SCOPE).stdout),
                          build_service_client("relay-worker", [SCOPE]))

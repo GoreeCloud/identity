@@ -122,7 +122,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
         except urllib.error.HTTPError as exc:
             with exc:
                 status, body, response_headers = exc.code, exc.read(), exc.headers
-        assert status == expected, (path.split("?")[0], status, expected)
+        assert status in (expected if isinstance(expected, tuple) else (expected,)), (path.split("?")[0], status, expected)
         return (body, response_headers) if with_headers else body
 
     log = work / "server.log"

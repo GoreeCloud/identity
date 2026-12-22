@@ -63,15 +63,46 @@ def _confidential(client_id):
     }
 
 
-def build_api(service):
-    """The receiving service. It can only introspect; it can never obtain a token."""
-    return _confidential(api_id(service))
-
-
 def _token_policy(client):
     client["attributes"].update({"access.token.header.type.rfc9068": "true",
                                  "access.token.signed.response.alg": "RS256",
                                  "access.token.lifespan": str(MAX_LIFETIME_SECONDS)})
+
+
+def _client_id_claim(client_id):
+    # RFC 9068 requires client_id. The engine adds it only for service accounts.
+    return {
+        "name": "client-id", "protocol": "openid-connect",
+        "protocolMapper": "oidc-hardcoded-claim-mapper",
+        "config": {"claim.name": "client_id", "claim.value": client_id, "jsonType.label": "String",
+                   "access.token.claim": "true", "introspection.token.claim": "true",
+                   "id.token.claim": "false", "userinfo.token.claim": "false"}}
+
+
+def build_api(service, forwards=()):
+    """The receiving service. It can never obtain a token of its own.
+
+    With forwards, it can also exchange a caller's token for one that names an
+    owning service. Without them it can only introspect.
+    """
+    client = _confidential(api_id(service))
+    if not forwards:
+        return client
+    if any(isinstance(s, str) and s.split(".")[0] == service for s in _scopes(forwards)):
+        raise ValueError("A service does not forward calls to itself")
+    # Revoking a caller's token does not end one already exchanged from it.
+    if any(s.split(".")[2] != "read" for s in forwards):
+        raise ValueError("A service forwards reads only")
+    client["defaultClientScopes"] = ["basic"]
+    client["optionalClientScopes"] = list(forwards)
+    client["attributes"].update({
+        "standard.token.exchange.enabled": "true",
+        "standard.token.exchange.enableRefreshRequestedTokenType": "NO",
+        # An exchanged token never outlives the caller's own token.
+        "standard.token.exchange.allowTokenExpirationAfterSubjectTokenExpiration": "false"})
+    _token_policy(client)
+    client["protocolMappers"] = [_client_id_claim(client["clientId"])]
+    return client
 
 
 def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None):
@@ -81,13 +112,7 @@ def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None):
     client = build_client(client_id, kind, redirect_uri, logout_uri)
     client["optionalClientScopes"] = _scopes(scopes)
     _token_policy(client)
-    # RFC 9068 requires client_id. The engine adds it only for service accounts.
-    client["protocolMappers"] = [{
-        "name": "client-id", "protocol": "openid-connect",
-        "protocolMapper": "oidc-hardcoded-claim-mapper",
-        "config": {"claim.name": "client_id", "claim.value": client_id, "jsonType.label": "String",
-                   "access.token.claim": "true", "introspection.token.claim": "true",
-                   "id.token.claim": "false", "userinfo.token.claim": "false"}}]
+    client["protocolMappers"] = [_client_id_claim(client_id)]
     return client
 
 
@@ -107,7 +132,10 @@ def build_service_client(client_id, scopes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="record", required=True)
-    sub.add_parser("api").add_argument("--service", required=True)
+    api = sub.add_parser("api")
+    api.add_argument("--service", required=True)
+    api.add_argument("--forwards", action="append", default=[], metavar="SCOPE",
+                     help="scope of an owning service that this service may call for its callers")
     sub.add_parser("scope").add_argument("--scope", required=True)
     person, service = sub.add_parser("person-client"), sub.add_parser("service-client")
     for item in (person, service):
@@ -119,7 +147,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.record == "api":
-            result = build_api(args.service)
+            result = build_api(args.service, args.forwards)
         elif args.record == "scope":
             result = build_scope(args.scope)
         elif args.record == "service-client":
