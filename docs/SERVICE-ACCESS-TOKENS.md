@@ -2,10 +2,10 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T05:20:00+00:00 |
-| Status | Proposed profile; tested only in disposable fixtures; no deployment |
+| Last edited | 2026-12-22T05:50:00+00:00 |
+| Status | Approved by the founder on December 21, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
 This profile says what a GoreeCloud service must require of an access token before it answers a call. [Sign In with Identity](SIGN-IN-WITH-IDENTITY.md) covers the other half: how an app signs a person in. GoreeCloud Mesh is the first intended user ([issue #5](https://github.com/GoreeCloud/identity/issues/5)).
@@ -74,12 +74,12 @@ The generated records use a client secret. Before production, prefer a signed cl
 
 `integrations/oidc/consumer-fixture/access-token.mjs` applies these rules with two maintained libraries, `jose` 6.3.1 and `oauth4webapi` 3.8.9. It is a reference, not a production SDK. A service in another language should use its own maintained library and pass the same refusal cases in `access-token.test.mjs`.
 
-`tools/access_token_fixture.py` runs the reference against the built engine, with both the embedded database and MariaDB. It uses two disposable Spaces with the same user and client names. It covers accepted person and service calls, each refusal above, revocation, a disabled client, logout, expiry, key rotation and failed introspection. Results for an exact revision are in its pull request and hosted run.
+`tools/access_token_fixture.py` runs the reference, and then Mesh's own Go verifier at a pinned revision, against the built engine, with both the embedded database and MariaDB. Each verifier gets two disposable Spaces with the same user and client names. It covers accepted person and service calls, each refusal above, revocation, a disabled client, logout, expiry, key rotation and failed introspection. Results for an exact revision are in its pull request and hosted run.
 
 ## Not covered yet
 
-- Any real issuer, client, credential or consumer. Mesh does not use this yet.
+- Any real issuer, client, credential or consumer. Mesh has a tested development verifier, but no running Mesh service uses it.
 - Tokens bound to one device or connection (DPoP or mutual TLS), and one service acting for a person at another service.
-- Verifiers in other languages, load behavior, and revocation across a cluster.
+- Verifiers in languages other than JavaScript and Go, load behavior, and revocation across a cluster.
 
 This profile adds no runtime code to the engine. Roll it back by reverting the change.
