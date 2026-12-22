@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.13 |
+| Internal document revision | rev.14 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T19:54:49+00:00 |
+| Last edited | 2026-12-22T19:56:26+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -136,6 +136,8 @@ cd integrations/oidc/accesstoken
 go run ./cmd/client-key new --out /path/to/mesh-api.key > mesh-api.public.json
 python3 ../service_access.py api --service mesh --public-keys mesh-api.public.json
 ```
+
+An app that signs people in from its own server uses a key in the same way: `person-client --kind web --public-keys FILE`. It sends a new proof when it finishes a sign-in, renews access or revokes it. An app on a person's device cannot keep a key, so it stays a public client that relies on PKCE.
 
 **To replace a key** without an interruption:
 

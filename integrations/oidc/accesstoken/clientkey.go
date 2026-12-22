@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"net/url"
 	"os"
 	"runtime"
 	"time"
@@ -137,6 +138,30 @@ func (k *ClientKey) String() string { return "ClientKey(" + k.public.KeyID + ")"
 
 // GoString does the same for %#v.
 func (k *ClientKey) GoString() string { return k.String() }
+
+// SignIn adds a new proof of this key to a form for one of the issuer's own
+// endpoints, such as token or revocation. The issuer accepts it once and for at
+// most 60 seconds, so call SignIn again for each request, and send no secret.
+//
+// Take clientID and issuer from the host's configuration, never from a request.
+func (k *ClientKey) SignIn(form url.Values, clientID, issuer string) error {
+	if k == nil || k.signer == nil || form == nil || clientID == "" || issuer == "" {
+		return ErrClientKey
+	}
+	return k.signIn(form, clientID, issuer, time.Now())
+}
+
+func (k *ClientKey) signIn(form url.Values, clientID, issuer string, now time.Time) error {
+	assertion, err := k.assertion(clientID, issuer, now)
+	if err != nil {
+		return ErrClientKey
+	}
+	form.Del("client_secret")
+	form.Set("client_id", clientID)
+	form.Set("client_assertion_type", assertionType)
+	form.Set("client_assertion", assertion)
+	return nil
+}
 
 // assertion proves once, to one issuer, that this service holds the key.
 func (k *ClientKey) assertion(clientID, issuer string, now time.Time) (string, error) {
