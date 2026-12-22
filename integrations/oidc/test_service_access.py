@@ -106,6 +106,21 @@ class ServiceAccessTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 build_service_client("relay-worker", [SCOPE], bad)
 
+    def test_account_name_is_opt_in_and_reaches_only_the_app(self):
+        plain = build_person_client("mesh-desktop", "native", CALLBACK, [SCOPE])
+        named = build_person_client("mesh-desktop", "native", CALLBACK, [SCOPE], account_name=True)
+        self.assertNotIn("username", json.dumps(plain))
+        extra = named["protocolMappers"].pop()
+        self.assertEqual(named, plain)
+        config = extra["config"]
+        self.assertEqual((config["user.attribute"], config["claim.name"]), ("username", "preferred_username"))
+        self.assertEqual({k: v for k, v in config.items() if k.endswith(".token.claim")},
+                         {"id.token.claim": "true", "access.token.claim": "false",
+                          "introspection.token.claim": "false", "userinfo.token.claim": "false"})
+        for bad in ("true", 1, None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                build_person_client("mesh-desktop", "native", CALLBACK, [SCOPE], account_name=bad)
+
     def test_rejects_ambiguous_names(self):
         for value in ("mesh", "mesh.status", "mesh.status.read.all", "Mesh.status.read", "mesh.status.*",
                       "mesh:status:read", "mesh.status.read ", "mesh.status.read\n", "", None):
@@ -148,6 +163,9 @@ class ServiceAccessTests(unittest.TestCase):
                 refused = run("api", "--service", "mesh", "--public-keys", str(file))
                 self.assertEqual((refused.returncode, refused.stdout), (2, ""), content)
             self.assertEqual(run("api", "--service", "mesh", "--public-keys", folder + "/absent").returncode, 2)
+        self.assertEqual(json.loads(run("person-client", "--client-id", "mesh-desktop", "--kind", "native", "--account-name",
+                                        "--redirect-uri", CALLBACK, "--scope", SCOPE).stdout),
+                         build_person_client("mesh-desktop", "native", CALLBACK, [SCOPE], account_name=True))
         bad = run("scope", "--scope", "mesh.*.read")
         self.assertEqual((bad.returncode, bad.stdout), (2, ""))
 
