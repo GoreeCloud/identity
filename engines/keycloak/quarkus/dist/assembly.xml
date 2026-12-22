@@ -96,6 +96,14 @@
             </includes>
         </fileSet>
         <fileSet>
+            <directory>src/main/content/licenses</directory>
+            <outputDirectory>licenses</outputDirectory>
+            <filtered>false</filtered>
+            <includes>
+                <include>identity-reviewed/**</include>
+            </includes>
+        </fileSet>
+        <fileSet>
             <directory>../../</directory>
             <outputDirectory></outputDirectory>
             <includes>
@@ -104,6 +112,12 @@
         </fileSet>
     </fileSets>
     <files>
+        <file>
+            <source>${project.basedir}/../../../../NOTICE</source>
+            <outputDirectory>/</outputDirectory>
+            <destName>NOTICE</destName>
+            <filtered>false</filtered>
+        </file>
         <file>
             <source>src/main/version.txt</source>
             <outputDirectory/>
