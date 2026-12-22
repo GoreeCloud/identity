@@ -5,14 +5,17 @@ Checks GoreeCloud Identity access tokens in a receiving service, under the [serv
 - `Connect` reads one issuer's metadata and returns a verifier. The service supplies the issuer, its own client ID and credential, and every client it accepts. None of it may come from a token.
 - `Verify` checks a token offline. A revoked token can still pass until it expires.
 - `VerifyOnline` also asks Identity whether the token is still live. Use it for writes, administration, and personal or family data.
+- `LoadClientKey` reads the key this service signs in with. Set it as `Config.Key`. `Config.Secret` still accepts a shared secret, but never both.
 - `Exchange` swaps a caller's token for one that names an owning service, for reads only.
 
 Requests to Identity are limited, so that one caller cannot use it up for everyone. Each caller gets a burst of 60 requests, then 20 each second. A service has at most 32 open at once. Beyond that, the call is refused as `temporarily_unavailable` with the reason `busy`. Only callers with a properly signed token are counted. The limits apply to each running service separately.
 
 List a client as `Person`, `Service` or `Intermediary`. An intermediary, such as Mesh, calls for someone else. The verified `Principal` then names the real caller in `Subject` and sets `Intermediary`.
 
+`cmd/client-key` makes a key file and prints its public half for registration. See [signing in with a key](../../../docs/SERVICE-ACCESS-TOKENS.md#signing-in-with-a-key).
+
 A verified token is not permission. The service must still decide whether that caller may do this.
 
 `go-jose` performs all signature work and is the only dependency. From this folder, run `go vet ./...` and `go test -race ./...`. The tests use a stand-in for Identity.
 
-The code comes from Mesh's verifier at GoreeCloud/mesh `07d5fc2c25d4d04bb63da1769d1d5439948cb87f`, which Identity's CI tests with the real engine. This module has not been tested with the real engine itself. Mesh still uses its own copy.
+Mesh and Wardveil both use this module. Identity's CI runs their pinned versions of it with the real engine. It also tests signing in with a key there: an online check, a revoked token and an exchange.

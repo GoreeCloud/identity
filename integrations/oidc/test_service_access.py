@@ -1,12 +1,18 @@
+import base64
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from service_access import api_id, build_api, build_person_client, build_scope, build_service_client
 
 SCOPE = "mesh.status.read"
 CALLBACK = "http://127.0.0.1:18772/callback"
+# Public halves of two throwaway keys. The private halves were never saved.
+KEYS = [{"alg": "ES256", "crv": "P-256", "kid": "MBre3tAh_HitI8SzUbzA2KISfZuhKzvQ0J4LF_MEbtc", "kty": "EC", "use": "sig", "x": "f3bQEgMwX8vdwKCxG1l-PCERTdKzlQmfxllfrKVTT_c", "y": "E_ZniCQb7w3BPIU3mZr-2HM5zXvCRZ99JWKtDDxLebE"},
+        {"alg": "ES256", "crv": "P-256", "kid": "he6p_BJzsQi3Vnc3oXv2ZzTAOcrBC9YcSfOEU2AcoZ4", "kty": "EC", "use": "sig", "x": "2aNsI9G_veJfDTXBoTw-ATACaY28-50iVPe5ZaanWJA", "y": "faIEq0imTsI6qcwROnmM3-OIzI9-8Rf-P4XlQaJuR5Q"}]
 
 
 class ServiceAccessTests(unittest.TestCase):
@@ -65,6 +71,56 @@ class ServiceAccessTests(unittest.TestCase):
         self.assertEqual(person["attributes"]["pkce.code.challenge.method"], "S256")
         self.assertEqual(person["protocolMappers"][0]["config"]["claim.value"], "mesh-desktop")
 
+    def test_a_key_replaces_the_shared_secret(self):
+        for plain, signed in ((build_api("mesh"), build_api("mesh", public_keys={"keys": KEYS[:1]})),
+                              (build_service_client("relay-worker", [SCOPE]),
+                               build_service_client("relay-worker", [SCOPE], {"keys": KEYS}))):
+            self.assertEqual(plain["clientAuthenticatorType"], "client-secret")
+            self.assertFalse(any("jwks" in key or "auth.signing" in key for key in plain["attributes"]))
+            self.assertEqual(signed["clientAuthenticatorType"], "client-jwt")
+            attributes = signed["attributes"]
+            self.assertEqual((attributes["use.jwks.string"], attributes["use.jwks.url"]), ("true", "false"))
+            self.assertEqual(attributes["token.endpoint.auth.signing.alg"], "ES256")
+            self.assertEqual(attributes["token.endpoint.auth.signing.max.exp"], "60")
+            self.assertIn(json.loads(attributes["jwks.string"])["keys"], (KEYS[:1], KEYS))
+            # Nothing else about the client changes.
+            for field in set(plain) - {"clientAuthenticatorType", "attributes"}:
+                self.assertEqual(plain[field], signed[field], field)
+            self.assertEqual({k: v for k, v in attributes.items() if k in plain["attributes"]}, plain["attributes"])
+            self.assertNotIn("secret", signed)
+
+    def test_only_public_signing_keys_are_registered(self):
+        one = KEYS[0]
+        without = {k: v for k, v in one.items() if k != "kid"}
+        # A wrong coordinate is refused even when the key ID matches it.
+        short = {**one, "x": one["x"][:-2]}
+        named = '{"crv":"P-256","kty":"EC","x":"%s","y":"%s"}' % (short["x"], short["y"])
+        short["kid"] = base64.urlsafe_b64encode(hashlib.sha256(named.encode()).digest()).decode().rstrip("=")
+        for bad in ({}, [], "", {"keys": []}, {"keys": [one, one]}, {"keys": KEYS + KEYS[:1]}, {"keys": [None]}, {"keys": one},
+                    {"keys": [one], "more": 1}, {"keys": [{**one, "d": one["x"]}]}, {"keys": [without]}, {"keys": [short]},
+                    *({"keys": [{**one, **change}]} for change in (
+                        {"kid": KEYS[1]["kid"]}, {"x": KEYS[1]["x"]}, {"y": one["y"][:-1]}, {"y": 5}, {"alg": "ES384"}, {"alg": "HS256"},
+                        {"alg": "none"}, {"kty": "oct"}, {"kty": "RSA"}, {"crv": "P-384"}, {"use": "enc"}))):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                build_api("mesh", public_keys=bad)
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                build_service_client("relay-worker", [SCOPE], bad)
+
+    def test_account_name_is_opt_in_and_reaches_only_the_app(self):
+        plain = build_person_client("mesh-desktop", "native", CALLBACK, [SCOPE])
+        named = build_person_client("mesh-desktop", "native", CALLBACK, [SCOPE], account_name=True)
+        self.assertNotIn("username", json.dumps(plain))
+        extra = named["protocolMappers"].pop()
+        self.assertEqual(named, plain)
+        config = extra["config"]
+        self.assertEqual((config["user.attribute"], config["claim.name"]), ("username", "preferred_username"))
+        self.assertEqual({k: v for k, v in config.items() if k.endswith(".token.claim")},
+                         {"id.token.claim": "true", "access.token.claim": "false",
+                          "introspection.token.claim": "false", "userinfo.token.claim": "false"})
+        for bad in ("true", 1, None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                build_person_client("mesh-desktop", "native", CALLBACK, [SCOPE], account_name=bad)
+
     def test_rejects_ambiguous_names(self):
         for value in ("mesh", "mesh.status", "mesh.status.read.all", "Mesh.status.read", "mesh.status.*",
                       "mesh:status:read", "mesh.status.read ", "mesh.status.read\n", "", None):
@@ -94,6 +150,22 @@ class ServiceAccessTests(unittest.TestCase):
         self.assertEqual(json.loads(run("person-client", "--client-id", "mesh-desktop", "--kind", "native",
                                         "--redirect-uri", CALLBACK, "--scope", SCOPE).stdout),
                          build_person_client("mesh-desktop", "native", CALLBACK, [SCOPE]))
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder, "public.json")
+            file.write_text(json.dumps({"keys": KEYS}))
+            self.assertEqual(json.loads(run("api", "--service", "mesh", "--public-keys", str(file)).stdout),
+                             build_api("mesh", public_keys={"keys": KEYS}))
+            self.assertEqual(json.loads(run("service-client", "--client-id", "relay-worker", "--scope", SCOPE,
+                                            "--public-keys", str(file)).stdout),
+                             build_service_client("relay-worker", [SCOPE], {"keys": KEYS}))
+            for content in ("", "{}", "null", "not json"):
+                file.write_text(content)
+                refused = run("api", "--service", "mesh", "--public-keys", str(file))
+                self.assertEqual((refused.returncode, refused.stdout), (2, ""), content)
+            self.assertEqual(run("api", "--service", "mesh", "--public-keys", folder + "/absent").returncode, 2)
+        self.assertEqual(json.loads(run("person-client", "--client-id", "mesh-desktop", "--kind", "native", "--account-name",
+                                        "--redirect-uri", CALLBACK, "--scope", SCOPE).stdout),
+                         build_person_client("mesh-desktop", "native", CALLBACK, [SCOPE], account_name=True))
         bad = run("scope", "--scope", "mesh.*.read")
         self.assertEqual((bad.returncode, bad.stdout), (2, ""))
 

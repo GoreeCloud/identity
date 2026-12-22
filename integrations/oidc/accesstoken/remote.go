@@ -32,7 +32,8 @@ var errRemote = errors.New("identity request failed")
 type Config struct {
 	Issuer   string                // Exact issuer of one Identity Space.
 	Audience string                // This service's client ID, such as mesh-api.
-	Secret   string                // This service's own introspection credential.
+	Secret   string                // This service's shared secret. Leave empty when Key is set.
+	Key      *ClientKey            // This service's own key. Preferred over Secret.
 	Callers  map[string]CallerType // Every client allowed to call, and its type.
 	RootCAs  *x509.CertPool        // Nil uses the system roots.
 
@@ -44,7 +45,8 @@ type remote struct {
 	client                *http.Client
 	keysURL, checkURL     string
 	tokenURL              string
-	id, secret            string
+	issuer, id, secret    string
+	signer                *ClientKey
 	keyCache, keyCooldown time.Duration
 	now                   func() time.Time
 
@@ -64,7 +66,7 @@ func Connect(ctx context.Context, c Config) (*Verifier, error) {
 	}
 	issuer, err := url.Parse(c.Issuer)
 	if err != nil || issuer.Scheme != "https" || issuer.Host == "" || issuer.User != nil || issuer.RawQuery != "" || issuer.Fragment != "" ||
-		strings.HasSuffix(c.Issuer, "/") || c.Audience == "" || c.Secret == "" || len(c.Callers) == 0 ||
+		strings.HasSuffix(c.Issuer, "/") || c.Audience == "" || (c.Secret == "") == (c.Key == nil) || len(c.Callers) == 0 ||
 		c.KeyCache < 0 || c.KeyCache > MaxKeyCache || c.KeyCooldown < 0 || c.KeyCooldown > MaxKeyCooldown {
 		return nil, ErrConfiguration
 	}
@@ -74,7 +76,7 @@ func Connect(ctx context.Context, c Config) (*Verifier, error) {
 		}
 	}
 	r := &remote{
-		id: c.Audience, secret: c.Secret, keyCache: c.KeyCache, keyCooldown: c.KeyCooldown, now: time.Now, gate: make(chan struct{}, 1),
+		issuer: c.Issuer, id: c.Audience, secret: c.Secret, signer: c.Key, keyCache: c.KeyCache, keyCooldown: c.KeyCooldown, now: time.Now, gate: make(chan struct{}, 1),
 		client: &http.Client{
 			Timeout:       requestTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
