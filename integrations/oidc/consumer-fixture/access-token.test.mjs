@@ -29,7 +29,7 @@ const live = claims => ({ active: true, iss: claims.iss, sub: claims.sub, client
 test("accepts a person and a service account and tells them apart", async () => {
     const result = await make().verify(await sign(person), scope);
     assert.deepEqual({ ...result, scopes: [...result.scopes] }, { issuer, subject: "subject-1", clientId: "mesh-desktop",
-        callerType: "person", scopes: ["openid", scope], tokenId: "token-1", expiresAt: person.exp });
+        callerType: "person", intermediary: false, scopes: ["openid", scope], tokenId: "token-1", expiresAt: person.exp });
     assert.equal((await make().verify(await sign(service), scope)).callerType, "service");
     assert.equal((await make().verify(await sign({ ...person, aud: ["mesh-api"] }), scope)).subject, "subject-1");
 });
@@ -65,6 +65,20 @@ for (const [name, [claims, header, reason]] of Object.entries(refusals)) {
 
 test("refuses a service client whose token carries a person's sign-in", async () => {
     await assert.rejects(make().verify(await sign({ ...service, auth_time: seconds }), scope), denied("invalid_token", "caller_type"));
+});
+
+test("accepts an exchanged token only from a listed intermediary and keeps the caller's identity", async () => {
+    const exchanged = { ...person, aud: "wardveil-api", client_id: "mesh-api", azp: "mesh-api", scope: "wardveil.status.read" };
+    const owner = callers => make({ audience: "wardveil-api", callers });
+    const listed = owner({ "mesh-api": "intermediary", "mesh-desktop": "person" });
+    const result = await listed.verify(await sign(exchanged), "wardveil.status.read");
+    assert.deepEqual([result.subject, result.clientId, result.callerType, result.intermediary], ["subject-1", "mesh-api", "person", true]);
+    const { auth_time: _, ...worker } = exchanged;
+    assert.equal((await listed.verify(await sign(worker), "wardveil.status.read")).callerType, "service");
+    await assert.rejects(owner({ "mesh-desktop": "person" }).verify(await sign(exchanged), "wardveil.status.read"), denied("invalid_token", "unregistered_client"));
+    // The caller's original token is for Mesh. It must not work at the owner, nor the reverse.
+    await assert.rejects(listed.verify(await sign(person), scope), denied("invalid_token", "ERR_JWT_CLAIM_VALIDATION_FAILED:aud"));
+    await assert.rejects(make().verify(await sign(exchanged), "wardveil.status.read"), denied("invalid_token", "ERR_JWT_CLAIM_VALIDATION_FAILED:aud"));
 });
 
 test("refuses a foreign key, tampering, other algorithms, malformed and oversized input", async () => {
