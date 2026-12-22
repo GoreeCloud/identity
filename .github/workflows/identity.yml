@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/mesh
-          ref: d283f40c42f5b5fe2c92c2a6e05db14dc0668dc3
+          ref: a0cd993bb71efce6f9f745f0ee77383430823b5a
           path: .mesh-verifier-review
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
@@ -106,7 +106,7 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = d283f40c42f5b5fe2c92c2a6e05db14dc0668dc3
+          test "$(git rev-parse HEAD)" = a0cd993bb71efce6f9f745f0ee77383430823b5a
           go mod verify
           go build -trimpath -o "$RUNNER_TEMP/mesh-token-verifier" ./cmd/check-service
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -131,10 +131,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/goreeshield
-          ref: 0317f651df9cc73c93854f0691cf0f59f56ae7b7
+          ref: 5b2e5e81fbcc74f789fc3d9b680e6b20712ad09b
           path: .goreeshield-review
           persist-credentials: false
-      - name: Build the pinned GoreeShield choices test service
+      - name: Build the pinned GoreeShield test services
         working-directory: .goreeshield-review
         env:
           GOFLAGS: '-mod=readonly'
@@ -142,9 +142,33 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 0317f651df9cc73c93854f0691cf0f59f56ae7b7
+          test "$(git rev-parse HEAD)" = 5b2e5e81fbcc74f789fc3d9b680e6b20712ad09b
           go mod verify
           go build -trimpath -o "$RUNNER_TEMP/goreeshield-identity-check" ./cmd/goreeshield-identity-check
+          go build -trimpath -o "$RUNNER_TEMP/goreeshield-web" ./cmd/goreeshield-web
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/notify
+          ref: 86b5e57c1dfa189801034d61a363eb8d198cc9a4
+          path: .notify-review
+          persist-credentials: false
+      - name: Build the pinned Notify token verifier
+        working-directory: .notify-review
+        env:
+          SDK: mcr.microsoft.com/dotnet/sdk@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 86b5e57c1dfa189801034d61a363eb8d198cc9a4
+          tests=tests/Notify.Postgres.Tests
+          isolated=(docker run --rm --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -v "$PWD:/src" -w /src)
+          "${isolated[@]}" "$SDK" dotnet restore "$tests" --locked-mode --configfile "$tests/NuGet.Config" --packages /src/.adapter-packages
+          "${isolated[@]}" --network none "$SDK" dotnet build "$tests" -c Release --no-restore
+          # Run it with the runtime from the same pinned image, not whatever the runner has.
+          image=$(docker create "$SDK")
+          docker cp "$image:/usr/share/dotnet" "$RUNNER_TEMP/notify-dotnet"
+          docker rm "$image"
+          printf '#!/bin/sh\nexec "%s/dotnet" "%s" --engine-check\n' "$RUNNER_TEMP/notify-dotnet" "$PWD/$tests/bin/Release/net10.0/Notify.Postgres.Tests.dll" > "$RUNNER_TEMP/notify-token-verifier"
+          chmod +x "$RUNNER_TEMP/notify-token-verifier"
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -155,17 +179,21 @@ jobs:
         env:
           IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
           IDENTITY_CI_MESH_VERIFIER: ${{ runner.temp }}/mesh-token-verifier
+          IDENTITY_CI_NOTIFY_VERIFIER: ${{ runner.temp }}/notify-token-verifier
           IDENTITY_CI_MESH_RECOVERY: .mesh-verifier-review/examples/worker-recovery
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
           IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
+          IDENTITY_CI_SHIELD_WEB: ${{ runner.temp }}/goreeshield-web
         run: python3 tools/smoke.py
       - name: MariaDB authentication, persistence and isolated recovery
         env:
           IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
           IDENTITY_CI_MESH_VERIFIER: ${{ runner.temp }}/mesh-token-verifier
+          IDENTITY_CI_NOTIFY_VERIFIER: ${{ runner.temp }}/notify-token-verifier
           IDENTITY_CI_MESH_RECOVERY: .mesh-verifier-review/examples/worker-recovery
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
           IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
+          IDENTITY_CI_SHIELD_WEB: ${{ runner.temp }}/goreeshield-web
         run: python3 tools/smoke-mariadb.py
       - name: Distribution inventory and vulnerability qualification
         run: bash tools/scan-distribution.sh

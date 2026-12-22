@@ -105,14 +105,31 @@ def build_api(service, forwards=()):
     return client
 
 
-def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None):
-    """An app that calls a service for a signed-in person."""
+def _account_name():
+    # Only the app's own ID token carries the name. A service that receives the
+    # access token never sees it.
+    return {
+        "name": "account-name", "protocol": "openid-connect",
+        "protocolMapper": "oidc-usermodel-attribute-mapper",
+        "config": {"user.attribute": "username", "claim.name": "preferred_username", "jsonType.label": "String",
+                   "id.token.claim": "true", "access.token.claim": "false",
+                   "introspection.token.claim": "false", "userinfo.token.claim": "false"}}
+
+
+def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, account_name=False):
+    """An app that calls a service for a signed-in person.
+
+    With account_name, the app also learns the person's account name, so that it
+    can show whose account is open. It learns nothing else from the profile.
+    """
+    if type(account_name) is not bool:
+        raise ValueError("Invalid account name selection")
     if isinstance(client_id, str) and client_id.endswith("-api"):
         raise ValueError("The -api suffix is reserved for receiving services")
     client = build_client(client_id, kind, redirect_uri, logout_uri)
     client["optionalClientScopes"] = _scopes(scopes)
     _token_policy(client)
-    client["protocolMappers"] = [_client_id_claim(client_id)]
+    client["protocolMappers"] = [_client_id_claim(client_id)] + ([_account_name()] if account_name else [])
     return client
 
 
@@ -144,6 +161,7 @@ def main():
     person.add_argument("--kind", required=True, choices=("native", "web"))
     person.add_argument("--redirect-uri", required=True)
     person.add_argument("--logout-uri")
+    person.add_argument("--account-name", action="store_true", help="let the app show whose account is open")
     args = parser.parse_args()
     try:
         if args.record == "api":
@@ -153,7 +171,8 @@ def main():
         elif args.record == "service-client":
             result = build_service_client(args.client_id, args.scope)
         else:
-            result = build_person_client(args.client_id, args.kind, args.redirect_uri, args.scope, args.logout_uri)
+            result = build_person_client(args.client_id, args.kind, args.redirect_uri, args.scope, args.logout_uri,
+                                         args.account_name)
     except ValueError as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2))

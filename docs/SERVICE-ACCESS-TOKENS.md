@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.9 |
+| Internal document revision | rev.12 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T13:25:00+00:00 |
+| Last edited | 2026-12-22T19:15:27+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -88,6 +88,10 @@ An exchange is one extra request to Identity per call, and fails if Identity is 
 
 GoreeShield owns two more, approved by the founder on December 22, 2026 and received by `shield-api`: `shield.choices.read` and `shield.choices.write`. They cover a person's own privacy choices, so both always need introspection, and only a person's app may use them. A service account is refused.
 
+Open Sync owns two more, approved by the founder on December 22, 2026 and received by `opensync-api`: `opensync.state.read` and `opensync.state.write`. They cover a person's synchronized app data, so both always need introspection, and only a person's app may use them. Open Sync also requires the calling device's own secret. Its [Rust verifier](https://github.com/GoreeCloud/open-sync/blob/main/adapters/identity/README.md) passes the applicable refusal cases with synthetic tokens; it has not been tested against the engine.
+
+GoreeCloud Database owns two more, approved by the founder on December 22, 2026 and received by `database-api`: `database.rows.read` and `database.rows.write`. They cover rows that an app stores, which can be personal, so both always need introspection. A person's app or a registered service may use them, and only for the projects that list it. A service gets no person's rows unless a table's own rules allow it. [Database's own test](https://github.com/GoreeCloud/database/blob/main/scripts/identity-test.sh) runs its API with records from this generator against upstream Keycloak 26.8.4, not against the engine built here.
+
 New scopes are proposed by the service that owns the resource and approved by the founder with the client registration. A scope is always optional on a client, so an ordinary sign-in reaches no service.
 
 ## Registering a service and its callers
@@ -101,6 +105,8 @@ python3 integrations/oidc/service_access.py scope --scope mesh.status.read
 python3 integrations/oidc/service_access.py person-client --client-id mesh-desktop --kind native --redirect-uri http://127.0.0.1:18772/callback --scope mesh.status.read
 python3 integrations/oidc/service_access.py service-client --client-id relay-worker --scope mesh.status.read
 ```
+
+**Showing whose account is open.** An app on a shared device can ask for the person's account name with `person-client --account-name`. Only the app's own ID token then carries it, as `preferred_username`. The access token does not, so a receiving service never learns it. It is for display and never identifies anyone: use `iss` and `sub`.
 
 Create the API and scope first, then the callers. A service that forwards calls comes after the owner's API and scope. Three engine behaviors need attention:
 
@@ -116,7 +122,7 @@ The generated records use a client secret. Before production, prefer a signed cl
 
 Go services share [one module](../integrations/oidc/accesstoken/README.md) for these checks. Its tests use a stand-in for Identity.
 
-`tools/access_token_fixture.py` runs the reference, and then Mesh's own Go verifier at a pinned revision, against the built engine, with both the embedded database and MariaDB. Each verifier gets two disposable Spaces with the same user and client names. It covers accepted person and service calls, each refusal above, revocation, a disabled client, logout, expiry, key rotation and failed introspection. Results for an exact revision are in its pull request and hosted run.
+`tools/access_token_fixture.py` runs the reference, Mesh's own Go verifier and Notify's own .NET verifier, the last two at pinned revisions, against the built engine, with both the embedded database and MariaDB. Each verifier gets two disposable Spaces with the same user and client names. It covers accepted person and service calls, each refusal above, revocation, a disabled client, logout, expiry, key rotation and failed introspection. Results for an exact revision are in its pull request and hosted run.
 
 With Mesh's verifier, it also makes whole protected reads. A token from the engine is checked online, Mesh decides whether that caller may read that instance, and a confined worker reads the status of a pinned Wardveil process. Every refused caller is stopped before Wardveil is contacted. A token revoked while a read is running hides the answer. Wardveil checks only Mesh's own credential and makes no decision about the caller.
 
@@ -126,11 +132,13 @@ Last, a pinned Wardveil process takes the owner's place and decides from its own
 
 `tools/shield_choices_fixture.py` does the same for GoreeShield at a pinned revision. Two synthetic people in each of two disposable Spaces sign in and change their privacy choices. It shows that nobody can reach another person's choices, that read and write stay separate, and that a revoked token, a sign-out, a disabled account or a failed introspection stops the next call.
 
+`tools/shield_sign_in_fixture.py` runs GoreeShield's own web server from the same revision. Synthetic people sign in through Identity's pages with a confidential web client. It covers renewal with single-use refresh tokens, sign-out, a different person taking over the same browser, a disabled account and wrong secrets.
+
 ## Not covered yet
 
 - Any real issuer, client, credential or consumer. Mesh has a tested development verifier, but no running Mesh service uses it.
 - Tokens bound to one device or connection (DPoP or mutual TLS), and calls through more than one intermediary.
 - Any owner that uses exchanged tokens. Mesh and Wardveil use them in tests only.
-- Verifiers in languages other than JavaScript and Go, load behavior, and revocation across a cluster.
+- Verifiers in languages other than JavaScript, Go and C#, load behavior, and revocation across a cluster.
 
 This profile adds no runtime code to the engine. Roll it back by reverting the change.
