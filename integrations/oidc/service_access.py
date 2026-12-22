@@ -5,6 +5,8 @@ It prints review records. It contacts no server, holds no secret, and leaves
 every client disabled.
 """
 import argparse
+import base64
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -16,6 +18,8 @@ from client_registration import CLIENT_ID, RESERVED, build_client
 SERVICE = re.compile(r"[a-z][a-z0-9]{1,31}\Z")
 SCOPE = re.compile(r"[a-z][a-z0-9]{1,31}(?:\.[a-z][a-z0-9]{1,31}){2}\Z")
 MAX_LIFETIME_SECONDS = 300
+MAX_ASSERTION_SECONDS = 60
+COORDINATE = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 # The engine's built-in service_account scope writes these into each token.
 CALLER_NETWORK_CLAIMS = frozenset({"clientHost", "clientAddress"})
 
@@ -63,6 +67,34 @@ def _confidential(client_id):
     }
 
 
+def _sign_in_with_key(client, public_keys):
+    """Replace the shared secret with public keys. Two are allowed while one is replaced."""
+    if public_keys is None:
+        return client
+    keys = public_keys.get("keys") if isinstance(public_keys, dict) and len(public_keys) == 1 else None
+    if not isinstance(keys, list) or len(keys) not in (1, 2):
+        raise ValueError("Name one or two public keys")
+    for key in keys:
+        # An exact list of fields also refuses a private key.
+        if not isinstance(key, dict) or set(key) != {"kty", "crv", "x", "y", "kid", "alg", "use"} \
+                or (key["kty"], key["crv"], key["alg"], key["use"]) != ("EC", "P-256", "ES256", "sig") \
+                or not all(isinstance(key[n], str) and COORDINATE.fullmatch(key[n]) for n in ("x", "y")):
+            raise ValueError("Keys must be public P-256 signing keys for ES256")
+        # RFC 7638: the key ID follows from the key, so it cannot name another one.
+        named = json.dumps({n: key[n] for n in ("crv", "kty", "x", "y")}, separators=(",", ":"), sort_keys=True)
+        if key["kid"] != base64.urlsafe_b64encode(hashlib.sha256(named.encode()).digest()).decode().rstrip("="):
+            raise ValueError("The key ID does not match the key")
+    if len({key["kid"] for key in keys}) != len(keys):
+        raise ValueError("Name each key once")
+    client["clientAuthenticatorType"] = "client-jwt"
+    client["attributes"].update({
+        "use.jwks.string": "true", "use.jwks.url": "false",
+        "jwks.string": json.dumps({"keys": keys}, separators=(",", ":"), sort_keys=True),
+        "token.endpoint.auth.signing.alg": "ES256",
+        "token.endpoint.auth.signing.max.exp": str(MAX_ASSERTION_SECONDS)})
+    return client
+
+
 def _token_policy(client):
     client["attributes"].update({"access.token.header.type.rfc9068": "true",
                                  "access.token.signed.response.alg": "RS256",
@@ -79,13 +111,13 @@ def _client_id_claim(client_id):
                    "id.token.claim": "false", "userinfo.token.claim": "false"}}
 
 
-def build_api(service, forwards=()):
+def build_api(service, forwards=(), public_keys=None):
     """The receiving service. It can never obtain a token of its own.
 
     With forwards, it can also exchange a caller's token for one that names an
     owning service. Without them it can only introspect.
     """
-    client = _confidential(api_id(service))
+    client = _sign_in_with_key(_confidential(api_id(service)), public_keys)
     if not forwards:
         return client
     if any(isinstance(s, str) and s.split(".")[0] == service for s in _scopes(forwards)):
@@ -133,9 +165,9 @@ def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, 
     return client
 
 
-def build_service_client(client_id, scopes):
+def build_service_client(client_id, scopes, public_keys=None):
     """A service that calls another service as itself. No person can sign in with it."""
-    client = _confidential(client_id)
+    client = _sign_in_with_key(_confidential(client_id), public_keys)
     if client_id.endswith("-api"):
         raise ValueError("The -api suffix is reserved for receiving services")
     client["serviceAccountsEnabled"] = True
@@ -158,23 +190,33 @@ def main():
     for item in (person, service):
         item.add_argument("--client-id", required=True)
         item.add_argument("--scope", action="append", required=True)
+    for item in (api, service):
+        item.add_argument("--public-keys", type=Path, metavar="FILE",
+                          help="output of client-key; the service then signs in with its key, not a shared secret")
     person.add_argument("--kind", required=True, choices=("native", "web"))
     person.add_argument("--redirect-uri", required=True)
     person.add_argument("--logout-uri")
     person.add_argument("--account-name", action="store_true", help="let the app show whose account is open")
     args = parser.parse_args()
     try:
+        keys = None
+        if getattr(args, "public_keys", None):
+            keys = json.loads(args.public_keys.read_text(encoding="utf-8"))
+            if keys is None:  # Never fall back to a shared secret.
+                raise ValueError("Name one or two public keys")
         if args.record == "api":
-            result = build_api(args.service, args.forwards)
+            result = build_api(args.service, args.forwards, keys)
         elif args.record == "scope":
             result = build_scope(args.scope)
         elif args.record == "service-client":
-            result = build_service_client(args.client_id, args.scope)
+            result = build_service_client(args.client_id, args.scope, keys)
         else:
             result = build_person_client(args.client_id, args.kind, args.redirect_uri, args.scope, args.logout_uri,
                                          args.account_name)
+    except OSError:
+        parser.error("Cannot read the public keys")
     except ValueError as exc:
-        parser.error(str(exc))
+        parser.error("The public keys are not JSON" if isinstance(exc, json.JSONDecodeError) else str(exc))
     print(json.dumps(result, indent=2))
 
 

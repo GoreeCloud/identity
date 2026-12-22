@@ -2,10 +2,10 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.12 |
+| Internal document revision | rev.13 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T19:15:27+00:00 |
-| Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
+| Last edited | 2026-12-22T19:54:49+00:00 |
+| Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
 This profile says what a GoreeCloud service must require of an access token before it answers a call. [Sign In with Identity](SIGN-IN-WITH-IDENTITY.md) covers the other half: how an app signs a person in. GoreeCloud Mesh is the first intended user ([issue #5](https://github.com/GoreeCloud/identity/issues/5)).
@@ -114,13 +114,48 @@ Create the API and scope first, then the callers. A service that forwards calls 
 - **Caller network address.** The engine's built-in `service_account` scope writes the caller's host name and IP address into every service token. Remove its two mappers, `clientHost` and `clientAddress`, once per realm. Removing the scope from one client is not enough, because the engine attaches it again on the next client update.
 - **Audience.** The engine's standard way to request an audience (RFC 8707) is still experimental in this version. This profile attaches the audience to the scope instead.
 
-The generated records use a client secret. Before production, prefer a signed client assertion (`private_key_jwt`), which avoids a shared secret. That is not yet tested here.
+Without `--public-keys`, the generated records use a shared secret. Prefer a key.
+
+## Signing in with a key
+
+A service must prove who it is when it asks Identity for a token, checks one or exchanges one. With a shared secret, Identity and the service hold the same password, and the service sends it each time. With a key, Identity holds only the public half, so a copy of Identity's database cannot be used to sign in as the service. This is the standard `private_key_jwt` method ([RFC 7523](https://www.rfc-editor.org/rfc/rfc7523)).
+
+| Topic | Rule |
+| --- | --- |
+| Key | One P-256 key per service and Space, for ES256 only. Never shared between services. |
+| Private half | Made on the machine that uses it, in a file that only the service's account can read. It never leaves that machine. |
+| Registration | One public key, or two while a key is being replaced. Identity never fetches keys from an address. |
+| Proof | A signed statement that names the service twice (`iss` and `sub`) and one issuer (`aud`). It has a random `jti` and lasts at most 60 seconds. |
+| Use | Once. A new one is made for each request. |
+| Shared secret | Refused for a client registered with a key, even if an old one is still stored. |
+
+Make the key where the service runs. The command prints only the public half. Then register it:
+
+```sh
+cd integrations/oidc/accesstoken
+go run ./cmd/client-key new --out /path/to/mesh-api.key > mesh-api.public.json
+python3 ../service_access.py api --service mesh --public-keys mesh-api.public.json
+```
+
+**To replace a key** without an interruption:
+
+1. Make the new key. Register both with the output of `client-key public --key OLD --next NEW`.
+2. Move the service to the new key and check that it works.
+3. Register only the new key. The old one stops working at once.
+
+**If a key may be stolen**, skip the overlap. Register only a new key, and accept a short interruption. Tokens already issued to the service keep working until they expire, unless they are checked online and revoked.
+
+**What a key does not protect against.** Someone who controls the service's account can read the file and sign in as the service. Keep the file out of backups that others can read.
+
+The engine remembers used proofs in memory. Whether one can be reused within its 60 seconds after the engine restarts, or on another member of a cluster, is not tested.
 
 ## Reference check and tests
 
 `integrations/oidc/consumer-fixture/access-token.mjs` applies these rules with two maintained libraries, `jose` 6.3.1 and `oauth4webapi` 3.8.9. It is a reference, not a production SDK. A service in another language should use its own maintained library and pass the same refusal cases in `access-token.test.mjs`.
 
-Go services share [one module](../integrations/oidc/accesstoken/README.md) for these checks. Its tests use a stand-in for Identity.
+Go services share [one module](../integrations/oidc/accesstoken/README.md) for these checks. Its own tests use a stand-in for Identity.
+
+`tools/signed_client_fixture.py` tests signing in with a key against the built engine. A service gets a token with its key, both directly and through `oauth4webapi`. The Go module then checks a token online, exchanges it and refuses it once revoked, all without a shared secret. Twenty-six wrong proofs are refused, such as a reused, expired or unsigned one, one made for another Space, and one signed by another client. The fixture also replaces a key without an interruption and disables a client.
 
 `tools/access_token_fixture.py` runs the reference, Mesh's own Go verifier and Notify's own .NET verifier, the last two at pinned revisions, against the built engine, with both the embedded database and MariaDB. Each verifier gets two disposable Spaces with the same user and client names. It covers accepted person and service calls, each refusal above, revocation, a disabled client, logout, expiry, key rotation and failed introspection. Results for an exact revision are in its pull request and hosted run.
 
