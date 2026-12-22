@@ -183,7 +183,8 @@ def qualify_owner_read(label, command, config, cert, person_tokens, service_toke
     print(label + "protected Wardveil read through Mesh, refusals before the owner, and revocation during a read passed.", flush=True)
 
 
-def qualify_exchange(label, command, config, cert, person_tokens, service_token, exchange, revoke, log_out, owner_secret, foreign_realm):
+def qualify_exchange(label, command, config, cert, person_tokens, service_token, exchange, revoke, sign_out, log_out, disable,
+                     owner_secret, foreign_realm):
     """A service swaps its caller's token for one that only the owning service accepts."""
     refused_codes = (400, 401, 403)
     owner = {**config, "audience": "wardveil-api", "secret": owner_secret, "callers": {"mesh-api": "intermediary"}}
@@ -229,23 +230,40 @@ def qualify_exchange(label, command, config, cert, person_tokens, service_token,
                 raise AssertionError(reason) from error
         print(label + "exchange for an owning service, its lifetime limit and every refused exchange passed.", flush=True)
 
-        # A person's exchanged tokens end with the original. A service account
-        # has no session, so its exchanged token stays valid until it expires.
+        # The engine keeps no session for an exchanged token. Ending the original
+        # stops new exchanges, but not a token that was already exchanged. These
+        # checks record that, so that an engine update that changes it is noticed.
+        changed = "Exchanged-token revocation changed: update the profile"
         swapped = exchange(token)
         revoke(token, "mesh-desktop")
-        assert at_owner(swapped)["ok"] and not at_owner(swapped, True)["ok"]
+        assert at_owner(swapped, True)["ok"], changed
         exchange(token, expected=refused_codes)
+
         swapped = exchange(worker)
         revoke(worker)
-        assert at_owner(swapped, True)["ok"], "Service exchange revocation changed: update the profile"
+        assert at_owner(swapped, True)["ok"], changed
         exchange(worker, expected=refused_codes)
-        again = person_tokens()["access_token"]
-        swapped = exchange(again)
-        log_out(payload(again)["sub"])
+
+        person = person_tokens()
+        swapped = exchange(person["access_token"])
+        sign_out(person["refresh_token"])
+        assert at_owner(swapped, True)["ok"], changed
+        exchange(person["access_token"], expected=refused_codes)
+
+        # Two actions do end an exchanged token at once.
+        token = person_tokens()["access_token"]
+        swapped = exchange(token)
+        time.sleep(2)  # The engine compares whole seconds.
+        log_out(payload(token)["sub"])
+        assert at_owner(swapped)["ok"] and not at_owner(swapped, True)["ok"]
+        exchange(token, expected=refused_codes)
+
+        swapped = exchange(service_token("relay-worker"))
+        assert at_owner(swapped, True)["ok"]
+        disable("mesh-api")
         assert not at_owner(swapped, True)["ok"]
-        exchange(again, expected=refused_codes)
-        print(label + "revocation and logout stop new exchanges at once; a person's exchanged token ends too, "
-              "and a service account's lasts until expiry.", flush=True)
+        print(label + "revocation and sign-out stop new exchanges, but an exchanged token lasts until expiry unless an "
+              "administrator signs the person out everywhere or disables the intermediary.", flush=True)
 
 
 def qualify_access_tokens(*args):
@@ -353,7 +371,16 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
         assert "refresh_token" not in result and "id_token" not in result
         return result["access_token"]
 
+    def disable(name):
+        path = client_path(realms[0], name)
+        admin(realms[0], path, payload={**json.loads(admin(realms[0], path)), "enabled": False}, method="PUT", expected=204)
+
+    def sign_out(refresh_token):
+        """The person signs out of this app."""
+        request(endpoint(realms[0], "logout"), data={"client_id": "mesh-desktop", "refresh_token": refresh_token}, expected=204)
+
     def log_out(subject):
+        """An administrator signs the person out everywhere."""
         admin(realms[0], "/users/" + urllib.parse.quote(subject, safe="") + "/logout", data={}, expected=204)
 
     def refused(result, code, reason):
@@ -412,8 +439,7 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
         assert check(worker, online=True)["ok"], "Revoking one token must not affect another"
 
         disabled = service_token("disabled-worker")
-        path = client_path(realm, "disabled-worker")
-        admin(realm, path, payload={**json.loads(admin(realm, path)), "enabled": False}, method="PUT", expected=204)
+        disable("disabled-worker")
         only_online(disabled)
         assert service_token("disabled-worker", expected=401) is None
 
@@ -468,5 +494,5 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
         qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, realms[1])
     else:
         # Mesh's verifier does not accept intermediaries until this rule is approved.
-        qualify_exchange(label, command, config, cert, person_tokens, service_token, exchange, revoke, log_out,
+        qualify_exchange(label, command, config, cert, person_tokens, service_token, exchange, revoke, sign_out, log_out, disable,
                          keys[realm]["wardveil-api"], realms[1])

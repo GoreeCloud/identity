@@ -56,7 +56,7 @@ Instead, Mesh exchanges it at Identity for a new token that names only the owner
 | Topic | Rule |
 | --- | --- |
 | Who may exchange | Only a receiving service registered to forward, and only a token that already names it. It still cannot obtain a token of its own or choose a person. |
-| What it gets | One access token with exactly one owner as audience and one registered scope of that owner. Never a refresh or ID token. |
+| What it gets | One access token with exactly one owner as audience and one registered read scope of that owner. Never a refresh or ID token. |
 | Identity | `sub` stays the original caller. `client_id` and `azp` name the intermediary. |
 | Lifetime | Never later than the caller's own token. |
 | At the owner | The owner lists the intermediary as `intermediary` in its own registry. `auth_time` then tells a person from a service account. All other rules above still apply. |
@@ -68,10 +68,11 @@ Instead, Mesh exchanges it at Identity for a new token that names only the owner
 
 **What the owner cannot see.** The token does not name the app the caller started from. The engine can record that chain only with a preview feature, which stays off.
 
-**Revocation.** After a token is revoked, or its user logs out, it can no longer be exchanged. An already exchanged token behaves differently by caller:
+**Revocation.** After a token is revoked, or its person signs out, it can no longer be exchanged. **A token already exchanged from it stays valid until it expires, even for introspection.** The engine keeps no session for exchanged tokens. This is true for people and service accounts. So:
 
-- A person's exchanged token is also refused by introspection at once. This covers every token exchanged in that sign-in from the same app.
-- A service account's exchanged token stays valid, even for introspection, until it expires. The intermediary must check the original token online again before it discloses an answer.
+- Forwarding is for reads only. The generator refuses other scopes.
+- The intermediary checks the caller's original token online before the exchange, and again before it discloses the answer.
+- The owner still checks the exchanged token online. That catches two emergency actions, which do end it at once: an administrator signs the person out everywhere, or disables the intermediary.
 
 An exchange is one extra request to Identity per call, and fails if Identity is unavailable.
 

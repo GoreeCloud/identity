@@ -90,6 +90,9 @@ def build_api(service, forwards=()):
         return client
     if any(isinstance(s, str) and s.split(".")[0] == service for s in _scopes(forwards)):
         raise ValueError("A service does not forward calls to itself")
+    # Revoking a caller's token does not end one already exchanged from it.
+    if any(s.split(".")[2] != "read" for s in forwards):
+        raise ValueError("A service forwards reads only")
     client["defaultClientScopes"] = ["basic"]
     client["optionalClientScopes"] = list(forwards)
     client["attributes"].update({

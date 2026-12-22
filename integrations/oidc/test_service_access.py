@@ -34,7 +34,7 @@ class ServiceAccessTests(unittest.TestCase):
         self.assertEqual(attributes["access.token.lifespan"], "300")
         self.assertEqual(api["protocolMappers"][0]["config"]["claim.value"], "mesh-api")
         for bad in (["mesh.status.read"], ["wardveil.status.read", "mesh.status.read"], ["wardveil.*.read"],
-                    ["wardveil.status.read"] * 2, "wardveil.status.read"):
+                    ["wardveil.status.write"], ["wardveil.status.read"] * 2, "wardveil.status.read"):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 build_api("mesh", bad)
 
