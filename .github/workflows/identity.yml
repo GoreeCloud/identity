@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/mesh
-          ref: de89d8bc183d99fd05f988f022c89a7ce6901173
+          ref: 7a7994aeb8ce12d10a3796eafa361feac3779ec5
           path: .mesh-verifier-review
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
@@ -94,7 +94,7 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = de89d8bc183d99fd05f988f022c89a7ce6901173
+          test "$(git rev-parse HEAD)" = 7a7994aeb8ce12d10a3796eafa361feac3779ec5
           go mod verify
           go build -trimpath -o "$RUNNER_TEMP/mesh-token-verifier" ./cmd/check-service
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
