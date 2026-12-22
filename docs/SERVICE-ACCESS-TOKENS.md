@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.9 |
+| Internal document revision | rev.10 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T13:25:00+00:00 |
+| Last edited | 2026-12-22T17:55:56+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -87,6 +87,8 @@ An exchange is one extra request to Identity per call, and fails if Identity is 
 `mesh.status.read` is suitable as the first scope. It is read-only, reveals no personal data and can be checked offline. It covers only the status answer, not capability search, other reads or any action.
 
 GoreeShield owns two more, approved by the founder on December 22, 2026 and received by `shield-api`: `shield.choices.read` and `shield.choices.write`. They cover a person's own privacy choices, so both always need introspection, and only a person's app may use them. A service account is refused.
+
+Open Sync owns two more, approved by the founder on December 22, 2026 and received by `opensync-api`: `opensync.state.read` and `opensync.state.write`. They cover a person's synchronized app data, so both always need introspection, and only a person's app may use them. Open Sync also requires the calling device's own secret. Its [Rust verifier](https://github.com/GoreeCloud/open-sync/blob/main/adapters/identity/README.md) passes the applicable refusal cases with synthetic tokens; it has not been tested against the engine.
 
 New scopes are proposed by the service that owns the resource and approved by the founder with the client registration. A scope is always optional on a client, so an ordinary sign-in reaches no service.
 
