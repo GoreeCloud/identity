@@ -118,7 +118,7 @@ The generated records use a client secret. Before production, prefer a signed cl
 
 Go services share [one module](../integrations/oidc/accesstoken/README.md) for these checks. Its tests use a stand-in for Identity.
 
-`tools/access_token_fixture.py` runs the reference, and then Mesh's own Go verifier at a pinned revision, against the built engine, with both the embedded database and MariaDB. Each verifier gets two disposable Spaces with the same user and client names. It covers accepted person and service calls, each refusal above, revocation, a disabled client, logout, expiry, key rotation and failed introspection. Results for an exact revision are in its pull request and hosted run.
+`tools/access_token_fixture.py` runs the reference, Mesh's own Go verifier and Notify's own .NET verifier, the last two at pinned revisions, against the built engine, with both the embedded database and MariaDB. Each verifier gets two disposable Spaces with the same user and client names. It covers accepted person and service calls, each refusal above, revocation, a disabled client, logout, expiry, key rotation and failed introspection. Results for an exact revision are in its pull request and hosted run.
 
 With Mesh's verifier, it also makes whole protected reads. A token from the engine is checked online, Mesh decides whether that caller may read that instance, and a confined worker reads the status of a pinned Wardveil process. Every refused caller is stopped before Wardveil is contacted. A token revoked while a read is running hides the answer. Wardveil checks only Mesh's own credential and makes no decision about the caller.
 
@@ -135,6 +135,6 @@ Last, a pinned Wardveil process takes the owner's place and decides from its own
 - Any real issuer, client, credential or consumer. Mesh has a tested development verifier, but no running Mesh service uses it.
 - Tokens bound to one device or connection (DPoP or mutual TLS), and calls through more than one intermediary.
 - Any owner that uses exchanged tokens. Mesh and Wardveil use them in tests only.
-- Verifiers in languages other than JavaScript and Go, load behavior, and revocation across a cluster.
+- Verifiers in languages other than JavaScript, Go and C#, load behavior, and revocation across a cluster.
 
 This profile adds no runtime code to the engine. Roll it back by reverting the change.
