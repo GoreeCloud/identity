@@ -34,6 +34,8 @@ NODE = {"type": "ERR_JWT_CLAIM_VALIDATION_FAILED:typ", "algorithm": "ERR_JOSE_AL
         "foreign": "ERR_JWKS_NO_MATCHING_KEY", "withdrawn key": "ERR_JWKS_NO_MATCHING_KEY", "expired": "ERR_JWT_EXPIRED:exp"}
 MESH = {"type": "type", "algorithm": "format", "audience": "audience", "several audiences": "audience",
         "foreign": "issuer", "withdrawn key": "key", "expired": "expired"}
+NOTIFY = {"type": "type", "algorithm": "algorithm", "audience": "audience", "several audiences": "several_audiences",
+          "foreign": "issuer", "withdrawn key": "key", "expired": "expired"}
 ALLOWED_CLAIMS = {"exp", "iat", "auth_time", "jti", "iss", "aud", "sub", "typ", "azp", "client_id", "sid", "scope"}
 
 
@@ -52,11 +54,18 @@ def verifiers():
     else:
         assert os.environ.get("GITHUB_ACTIONS") != "true", "Hosted runs require the Mesh verifier"
         print("Access tokens (mesh): SKIPPED in this local run.", flush=True)
+    notify = os.environ.get("IDENTITY_CI_NOTIFY_VERIFIER")
+    if notify:
+        assert os.access(notify, os.X_OK), "Notify verifier was not built"
+        found.append(("notify", [notify], NOTIFY))
+    else:
+        assert os.environ.get("GITHUB_ACTIONS") != "true", "Hosted runs require the Notify verifier"
+        print("Access tokens (notify): SKIPPED in this local run.", flush=True)
     return found
 
 
 @contextmanager
-def test_service(command, config, cert):
+def test_service(command, config, cert, default_scope=SCOPE):
     """Run one verifier as its own process; tokens go only through stdin."""
     env = dict(os.environ, NODE_EXTRA_CA_CERTS=str(cert))
     env.pop("NODE_TLS_REJECT_UNAUTHORIZED", None)
@@ -74,7 +83,7 @@ def test_service(command, config, cert):
 
     try:
         assert ask({**config, "caFile": str(cert)}) == {"ready": True}
-        def check(token, scope=SCOPE, online=False):
+        def check(token, scope=default_scope, online=False):
             return ask({"token": token, "scope": scope, "online": online})
 
         check.ask = ask
@@ -387,11 +396,14 @@ def qualify_access_tokens(*args):
 def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, fresh_admin, cert):
     name, command, words = verifier
     label = f"Access tokens ({name}): "
+    # Notify is tested with its own approved name and permission. The others share Mesh's.
+    service, wanted = ("notify", "notify.inbox.read") if name == "notify" else ("mesh", SCOPE)
+    api, unregistered = service + "-api", service + ".status.write"
     realms = (f"identity-access-{name}-ci", f"identity-access-{name}other-ci")
     callers = {"mesh-desktop": "person", "relay-worker": "service", "disabled-worker": "service",
                "expiring-worker": "service", "lasting-worker": "service", "untyped-worker": "service"}
     unlisted = "unlisted-worker"
-    keys = {realm: {name: secrets.token_urlsafe(48) for name in (*callers, unlisted, "mesh-api", "relay-api", "wardveil-api")} for realm in realms}
+    keys = {realm: {name: secrets.token_urlsafe(48) for name in (*callers, unlisted, api, "relay-api", "wardveil-api")} for realm in realms}
     password = {realm: secrets.token_urlsafe(48) for realm in realms}
 
     def admin(realm, path="", **kwargs):
@@ -421,9 +433,9 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
                       method="DELETE", expected=204)
                 removed.add(mapper["config"]["claim.name"])
         assert removed == CALLER_NETWORK_CLAIMS
-        apis = [build_api("mesh", [OWNER_SCOPE]), build_api("relay"), build_api("wardveil")]
-        clients = [build_person_client("mesh-desktop", "native", CALLBACK, [SCOPE, OTHER_SCOPE])]
-        clients += [build_service_client(name, [SCOPE, OTHER_SCOPE]) for name in (*callers, unlisted) if name != "mesh-desktop"]
+        apis = [build_api(service, [OWNER_SCOPE]), build_api("relay"), build_api("wardveil")]
+        clients = [build_person_client("mesh-desktop", "native", CALLBACK, [wanted, OTHER_SCOPE])]
+        clients += [build_service_client(name, [wanted, OTHER_SCOPE]) for name in (*callers, unlisted) if name != "mesh-desktop"]
         by_name = {c["clientId"]: c for c in clients}
         # Three deliberately wrong registrations that the service itself must refuse.
         by_name["expiring-worker"]["attributes"]["access.token.lifespan"] = "2"
@@ -434,20 +446,20 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
         for record in apis[1:]:
             admin(realm, "/clients", expected=201, payload={**record, "enabled": True, "secret": keys[realm][record["clientId"]]})
         admin(realm, "/client-scopes", expected=201, payload=build_scope(OWNER_SCOPE))
-        admin(realm, "/clients", expected=201, payload={**apis[0], "enabled": True, "secret": keys[realm]["mesh-api"]})
-        for scope in (SCOPE, OTHER_SCOPE):
+        admin(realm, "/clients", expected=201, payload={**apis[0], "enabled": True, "secret": keys[realm][api]})
+        for scope in (wanted, OTHER_SCOPE):
             admin(realm, "/client-scopes", expected=201, payload=build_scope(scope))
         for record in clients:
             secret = {} if record["publicClient"] else {"secret": keys[realm][record["clientId"]]}
             admin(realm, "/clients", expected=201, payload={**record, "enabled": True, **secret})
 
-    def service_token(name, scope=SCOPE, realm=realms[0], expected=200):
+    def service_token(name, scope=wanted, realm=realms[0], expected=200):
         result = json.loads(request(endpoint(realm, "token"), expected=expected, data={
             "grant_type": "client_credentials", "client_id": name, "client_secret": keys[realm][name], "scope": scope}))
         assert "refresh_token" not in result and "id_token" not in result
         return result.get("access_token")
 
-    def person_tokens(scope="openid " + SCOPE, realm=realms[0]):
+    def person_tokens(scope="openid " + wanted, realm=realms[0]):
         verifier, state, nonce = (secrets.token_urlsafe(48) for _ in range(3))
         agent = new_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         query = {"client_id": "mesh-desktop", "response_type": "code", "scope": scope, "redirect_uri": CALLBACK,
@@ -471,7 +483,7 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
         secret = {} if client == "mesh-desktop" else {"client_secret": keys[realms[0]][client]}
         request(endpoint(realms[0], "revoke"), data={"client_id": client, **secret, "token": token, "token_type_hint": "access_token"})
 
-    def exchange(token, client="mesh-api", expected=200, **changes):
+    def exchange(token, client=api, expected=200, **changes):
         """Swap a caller's token at the engine, as the named service."""
         kind = "urn:ietf:params:oauth:token-type:access_token"
         result = json.loads(request(endpoint(realms[0], "token"), expected=expected, data={
@@ -502,22 +514,22 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
 
     realm = realms[0]
     issuer = base + "/realms/" + realm
-    config = {"issuer": issuer, "audience": "mesh-api", "secret": keys[realm]["mesh-api"], "callers": callers,
+    config = {"issuer": issuer, "audience": api, "secret": keys[realm][api], "callers": callers,
               "keyCacheSeconds": KEY_CACHE_SECONDS, "keyCooldownSeconds": KEY_COOLDOWN_SECONDS}
-    with test_service(command, config, cert) as check:
+    with test_service(command, config, cert, wanted) as check:
         expiring, expiring_since = service_token("expiring-worker"), time.monotonic()
         person = person_tokens()
         worker = service_token("relay-worker")
         for token, caller, client in ((person["access_token"], "person", "mesh-desktop"), (worker, "service", "relay-worker")):
             claims = payload(token)
             assert set(claims) <= ALLOWED_CLAIMS, sorted(set(claims) - ALLOWED_CLAIMS)
-            assert claims["aud"] == "mesh-api" and claims["exp"] - claims["iat"] == 300
+            assert claims["aud"] == api and claims["exp"] - claims["iat"] == 300
             for online in (False, True):
                 result = check(token, online=online)
                 assert result["ok"], result.get("reason")
                 principal = result["principal"]
                 assert (principal["issuer"], principal["callerType"], principal["clientId"]) == (issuer, caller, client)
-                assert principal["subject"] == claims["sub"] and SCOPE in principal["scopes"]
+                assert principal["subject"] == claims["sub"] and wanted in principal["scopes"]
         assert payload(worker)["sub"] != payload(person["access_token"])["sub"]
 
         refused(check(person["id_token"]), "invalid_token", "type")
@@ -525,16 +537,16 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
         refused(check(service_token("untyped-worker")), "invalid_token", "type")
         refused(check(person_tokens("openid")["access_token"]), "invalid_token", "audience")
         refused(check(service_token("relay-worker", OTHER_SCOPE)), "invalid_token", "audience")
-        refused(check(service_token("relay-worker", SCOPE + " " + OTHER_SCOPE)), "invalid_token", "several audiences")
-        refused(check(worker, "mesh.status.write"), "insufficient_scope", "scope")
+        refused(check(service_token("relay-worker", wanted + " " + OTHER_SCOPE)), "invalid_token", "several audiences")
+        refused(check(worker, unregistered), "insufficient_scope", "scope")
         refused(check(service_token("lasting-worker")), "invalid_token", "lifetime")
         refused(check(service_token(unlisted)), "invalid_token", "unregistered_client")
         for foreign in (service_token("relay-worker", realm=realms[1]), person_tokens(realm=realms[1])["access_token"]):
             # Another Space has its own issuer and its own keys. Either one is enough to refuse.
             refused(check(foreign), "invalid_token", "foreign")
-        assert service_token("relay-worker", "mesh.status.write", expected=400) is None
-        request(endpoint(realm, "token"), expected=401, data={"grant_type": "client_credentials", "client_id": "mesh-api",
-                                                            "client_secret": keys[realm]["mesh-api"]})
+        assert service_token("relay-worker", unregistered, expected=400) is None
+        request(endpoint(realm, "token"), expected=401, data={"grant_type": "client_credentials", "client_id": api,
+                                                            "client_secret": keys[realm][api]})
         # A service cannot learn about a token that was meant for another service.
         blind = json.loads(request(endpoint(realm, "token/introspect"), data={
             "client_id": "relay-api", "client_secret": keys[realm]["relay-api"], "token": worker}))
@@ -597,7 +609,7 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
         print(label + "signing-key rotation with overlap, then withdrawal of the old key, passed.", flush=True)
 
     # Without a working credential, the service must report an outage, not accept the token.
-    with test_service(command, {**config, "secret": secrets.token_urlsafe(48)}, cert) as check:
+    with test_service(command, {**config, "secret": secrets.token_urlsafe(48)}, cert, wanted) as check:
         token = service_token("relay-worker")
         assert check(token)["ok"]
         refused(check(token, online=True), "temporarily_unavailable", "introspection")
@@ -607,7 +619,7 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
         qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, realms[1])
         qualify_forwarded_read(label, command, config, cert, person_tokens, service_token, revoke, sign_out, keys[realm]["wardveil-api"])
         qualify_wardveil_decision(label, command, config, cert, person_tokens, service_token, sign_out, keys[realm]["wardveil-api"])
-    else:
-        # Mesh is an intermediary, not an owner, so its verifier does not accept them.
+    elif name == "reference":
+        # Mesh is an intermediary, not an owner, so its verifier does not accept them. Notify does not either.
         qualify_exchange(label, command, config, cert, person_tokens, service_token, exchange, revoke, sign_out, log_out, disable,
                          keys[realm]["wardveil-api"], realms[1])
