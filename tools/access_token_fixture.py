@@ -7,9 +7,12 @@ import os
 from pathlib import Path
 import secrets
 import select
+import socket
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -68,7 +71,11 @@ def test_service(command, config, cert):
 
     try:
         assert ask({**config, "caFile": str(cert)}) == {"ready": True}
-        yield lambda token, scope=SCOPE, online=False: ask({"token": token, "scope": scope, "online": online})
+        def check(token, scope=SCOPE, online=False):
+            return ask({"token": token, "scope": scope, "online": online})
+
+        check.ask = ask
+        yield check
     finally:
         process.stdin.close()
         try:
@@ -76,6 +83,103 @@ def test_service(command, config, cert):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+
+
+@contextmanager
+def disposable_owner():
+    """Run the pinned Wardveil on loopback with random credentials and no data."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    url, credential = f"http://127.0.0.1:{port}", secrets.token_hex(32)
+    with tempfile.TemporaryDirectory() as data:
+        process = subprocess.Popen([os.environ["IDENTITY_CI_WARDVEIL"]], cwd=data, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={
+            "WARDVEIL_LISTEN": f"127.0.0.1:{port}", "WARDVEIL_DATA_DIR": data + "/journal", "WARDVEIL_STATUS_TOKEN": credential,
+            "WARDVEIL_INGEST_TOKEN": secrets.token_hex(32), "WARDVEIL_READ_TOKEN": secrets.token_hex(32)})
+
+        def stop():
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+
+        def status(token):
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            try:
+                with opener.open(urllib.request.Request(url + "/v1/status", headers={"Authorization": "Bearer " + token}), timeout=5) as r:
+                    return r.status
+            except urllib.error.HTTPError as error:
+                return error.code
+
+        try:
+            for _ in range(100):
+                try:
+                    assert status(credential) == 200
+                    break
+                except (urllib.error.URLError, OSError):
+                    assert process.poll() is None, "Wardveil stopped"
+                    time.sleep(0.1)
+            else:
+                raise AssertionError("Wardveil did not start")
+            yield {"url": url, "credential": credential}, status, stop
+        finally:
+            stop()
+
+
+def qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, foreign_realm):
+    """One whole read: engine token, Mesh decision, confined worker, Wardveil."""
+    if not (os.environ.get("IDENTITY_CI_WARDVEIL") and os.environ.get("IDENTITY_CI_MESH_RECOVERY")):
+        assert os.environ.get("GITHUB_ACTIONS") != "true", "Hosted runs require Wardveil and the Mesh worker"
+        print(label + "protected Wardveil read SKIPPED in this local run.", flush=True)
+        return
+    recovery = Path(os.environ["IDENTITY_CI_MESH_RECOVERY"]).resolve(strict=True)
+    with disposable_owner() as (owner, status, stop), tempfile.TemporaryDirectory() as state:
+        for instance in ("alpha", "beta"):
+            subprocess.run([sys.executable, "-I", "-B", str(recovery / "worker_coordinator.py"), "--initialize", f"{state}/{instance}"],
+                           check=True, timeout=10)
+        # Each caller may read exactly one instance.
+        owner = {**owner, "scope": SCOPE, "recoveryDir": str(recovery), "stateRoot": state,
+                 "allow": {"mesh-desktop": "alpha", "relay-worker": "beta"}}
+        with test_service(command, {**config, "owner": owner}, cert) as check:
+            reached = 0
+
+            def read(token, instance, during=None):
+                """Return the answer, and require that only a real read reaches Wardveil."""
+                nonlocal reached
+                answer = check.ask({"token": token, "read": instance, "hold": during is not None})
+                if during is not None:
+                    assert answer == {"held": True}, answer
+                    during()
+                    answer = check.ask({"resume": True})
+                total = answer.pop("ownerRequests")
+                contacted, reached = total - reached, total
+                return answer, contacted
+
+            def expect(result, allowed, contacted, reason):
+                want = {"outcome": "ok", "state": "ready"} if allowed else {"outcome": "unavailable"}
+                assert result == (want, contacted), (reason, result)
+
+            person, worker = person_tokens(), service_token("relay-worker")
+            token = person["access_token"]
+            expect(read(token, "alpha"), True, 1, "person")
+            expect(read(worker, "beta"), True, 1, "service")
+            for reason, bad, instance in (
+                    ("anonymous", "", "alpha"), ("ID token", person["id_token"], "alpha"), ("refresh token", person["refresh_token"], "alpha"),
+                    ("sign-in only", person_tokens("openid")["access_token"], "alpha"),
+                    ("other service", service_token("relay-worker", OTHER_SCOPE), "beta"),
+                    ("other Space", service_token("relay-worker", realm=foreign_realm), "beta"),
+                    ("overlong token", service_token("lasting-worker"), "beta"),
+                    ("person on another instance", token, "beta"), ("service on another instance", worker, "alpha")):
+                expect(read(bad, instance), False, 0, reason)
+            assert status(token) in (401, 403), "Wardveil must refuse an Identity token"
+
+            expect(read(worker, "beta", during=lambda: None), True, 1, "held read")
+            expect(read(worker, "beta", during=lambda: revoke(worker)), False, 1, "revoked during the read")
+            expect(read(worker, "beta"), False, 0, "revoked before the read")
+            expect(read(token, "alpha"), True, 1, "unrelated caller after revocation")
+            stop()
+            expect(read(token, "alpha"), False, 1, "stopped owner")
+    print(label + "protected Wardveil read through Mesh, refusals before the owner, and revocation during a read passed.", flush=True)
 
 
 def qualify_access_tokens(*args):
@@ -162,6 +266,10 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
             "grant_type": "authorization_code", "client_id": "mesh-desktop", "redirect_uri": CALLBACK,
             "code": args["code"][0], "code_verifier": verifier}))
 
+    def revoke(token):
+        request(endpoint(realms[0], "revoke"), data={"client_id": "relay-worker", "client_secret": keys[realms[0]]["relay-worker"],
+                                                   "token": token, "token_type_hint": "access_token"})
+
     def refused(result, code, reason):
         got = {key: result.get(key) for key in ("ok", "code", "reason")}
         assert got == {"ok": False, "code": code, "reason": words.get(reason, reason)}, (reason, got)
@@ -213,8 +321,7 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
             refused(check(token, online=True), "invalid_token", "inactive")
 
         revoked = service_token("relay-worker")
-        request(endpoint(realm, "revoke"), data={"client_id": "relay-worker", "client_secret": keys[realm]["relay-worker"],
-                                               "token": revoked, "token_type_hint": "access_token"})
+        revoke(revoked)
         only_online(revoked)
         assert check(worker, online=True)["ok"], "Revoking one token must not affect another"
 
@@ -270,3 +377,6 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
         assert check(token)["ok"]
         refused(check(token, online=True), "temporarily_unavailable", "introspection")
         print(label + "failed introspection refuses the call.", flush=True)
+
+    if name == "mesh":
+        qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, realms[1])
