@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.10 |
+| Internal document revision | rev.11 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T17:55:56+00:00 |
+| Last edited | 2026-12-22T18:49:44+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -89,6 +89,8 @@ An exchange is one extra request to Identity per call, and fails if Identity is 
 GoreeShield owns two more, approved by the founder on December 22, 2026 and received by `shield-api`: `shield.choices.read` and `shield.choices.write`. They cover a person's own privacy choices, so both always need introspection, and only a person's app may use them. A service account is refused.
 
 Open Sync owns two more, approved by the founder on December 22, 2026 and received by `opensync-api`: `opensync.state.read` and `opensync.state.write`. They cover a person's synchronized app data, so both always need introspection, and only a person's app may use them. Open Sync also requires the calling device's own secret. Its [Rust verifier](https://github.com/GoreeCloud/open-sync/blob/main/adapters/identity/README.md) passes the applicable refusal cases with synthetic tokens; it has not been tested against the engine.
+
+GoreeCloud Database owns two more, approved by the founder on December 22, 2026 and received by `database-api`: `database.rows.read` and `database.rows.write`. They cover rows that an app stores, which can be personal, so both always need introspection. A person's app or a registered service may use them, and only for the projects that list it. A service gets no person's rows unless a table's own rules allow it. [Database's own test](https://github.com/GoreeCloud/database/blob/main/scripts/identity-test.sh) runs its API with records from this generator against upstream Keycloak 26.8.4, not against the engine built here.
 
 New scopes are proposed by the service that owns the resource and approved by the founder with the client registration. A scope is always optional on a client, so an ordinary sign-in reaches no service.
 
