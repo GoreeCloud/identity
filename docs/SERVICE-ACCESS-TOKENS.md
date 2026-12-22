@@ -128,6 +128,8 @@ Last, a pinned Wardveil process takes the owner's place and decides from its own
 
 `tools/shield_choices_fixture.py` does the same for GoreeShield at a pinned revision. Two synthetic people in each of two disposable Spaces sign in and change their privacy choices. It shows that nobody can reach another person's choices, that read and write stay separate, and that a revoked token, a sign-out, a disabled account or a failed introspection stops the next call.
 
+`tools/shield_sign_in_fixture.py` runs GoreeShield's own web server from the same revision. Synthetic people sign in through Identity's pages with a confidential web client. It covers renewal with single-use refresh tokens, sign-out, a different person taking over the same browser, a disabled account and wrong secrets.
+
 ## Not covered yet
 
 - Any real issuer, client, credential or consumer. Mesh has a tested development verifier, but no running Mesh service uses it.
