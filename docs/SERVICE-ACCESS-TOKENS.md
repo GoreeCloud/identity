@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.9 |
+| Internal document revision | rev.10 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T13:25:00+00:00 |
+| Last edited | 2026-12-22T17:55:56+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -88,6 +88,8 @@ An exchange is one extra request to Identity per call, and fails if Identity is 
 
 GoreeShield owns two more, approved by the founder on December 22, 2026 and received by `shield-api`: `shield.choices.read` and `shield.choices.write`. They cover a person's own privacy choices, so both always need introspection, and only a person's app may use them. A service account is refused.
 
+Open Sync owns two more, approved by the founder on December 22, 2026 and received by `opensync-api`: `opensync.state.read` and `opensync.state.write`. They cover a person's synchronized app data, so both always need introspection, and only a person's app may use them. Open Sync also requires the calling device's own secret. Its [Rust verifier](https://github.com/GoreeCloud/open-sync/blob/main/adapters/identity/README.md) passes the applicable refusal cases with synthetic tokens; it has not been tested against the engine.
+
 New scopes are proposed by the service that owns the resource and approved by the founder with the client registration. A scope is always optional on a client, so an ordinary sign-in reaches no service.
 
 ## Registering a service and its callers
@@ -125,6 +127,8 @@ The fixture then repeats the read with exchanged tokens and a stand-in owner. Th
 Last, a pinned Wardveil process takes the owner's place and decides from its own list. It serves a listed person and refuses a service account that Mesh allows.
 
 `tools/shield_choices_fixture.py` does the same for GoreeShield at a pinned revision. Two synthetic people in each of two disposable Spaces sign in and change their privacy choices. It shows that nobody can reach another person's choices, that read and write stay separate, and that a revoked token, a sign-out, a disabled account or a failed introspection stops the next call.
+
+`tools/shield_sign_in_fixture.py` runs GoreeShield's own web server from the same revision. Synthetic people sign in through Identity's pages with a confidential web client. It covers renewal with single-use refresh tokens, sign-out, a different person taking over the same browser, a disabled account and wrong secrets.
 
 ## Not covered yet
 
