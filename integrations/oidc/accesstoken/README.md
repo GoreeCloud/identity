@@ -8,6 +8,8 @@ Checks GoreeCloud Identity access tokens in a receiving service, under the [serv
 - `LoadClientKey` reads the key this service signs in with. Set it as `Config.Key`. `Config.Secret` still accepts a shared secret, but never both.
 - `Exchange` swaps a caller's token for one that names an owning service, for reads only.
 
+Requests to Identity are limited, so that one caller cannot use it up for everyone. Each caller gets a burst of 60 requests, then 20 each second. A service has at most 32 open at once. Beyond that, the call is refused as `temporarily_unavailable` with the reason `busy`. Only callers with a properly signed token are counted. The limits apply to each running service separately.
+
 List a client as `Person`, `Service` or `Intermediary`. An intermediary, such as Mesh, calls for someone else. The verified `Principal` then names the real caller in `Subject` and sets `Intermediary`.
 
 `cmd/client-key` makes a key file and prints its public half for registration. See [signing in with a key](../../../docs/SERVICE-ACCESS-TOKENS.md#signing-in-with-a-key).
