@@ -7,6 +7,8 @@ Checks GoreeCloud Identity access tokens in a receiving service, under the [serv
 - `VerifyOnline` also asks Identity whether the token is still live. Use it for writes, administration, and personal or family data.
 - `Exchange` swaps a caller's token for one that names an owning service, for reads only.
 
+Requests to Identity are limited, so that one caller cannot use it up for everyone. Each caller gets a burst of 60 requests, then 20 each second. A service has at most 32 open at once. Beyond that, the call is refused as `temporarily_unavailable` with the reason `busy`. Only callers with a properly signed token are counted. The limits apply to each running service separately.
+
 List a client as `Person`, `Service` or `Intermediary`. An intermediary, such as Mesh, calls for someone else. The verified `Principal` then names the real caller in `Subject` and sets `Intermediary`.
 
 A verified token is not permission. The service must still decide whether that caller may do this.

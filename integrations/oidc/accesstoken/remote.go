@@ -110,7 +110,7 @@ func Connect(ctx context.Context, c Config) (*Verifier, error) {
 		}
 	}
 	r.keysURL, r.checkURL, r.tokenURL = metadata.Keys, metadata.Introspection, metadata.Token
-	v := &Verifier{issuer: c.Issuer, audience: c.Audience, callers: maps.Clone(c.Callers), keys: r, online: r, now: time.Now}
+	v := &Verifier{issuer: c.Issuer, audience: c.Audience, callers: maps.Clone(c.Callers), keys: r, online: r, now: time.Now, limit: newLimiter()}
 	if r.tokenURL != "" {
 		v.swap = r
 	}

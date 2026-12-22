@@ -46,7 +46,12 @@ func (e *Exchange) Token(ctx context.Context, original string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	done, ok := e.verifier.limit.admit(caller.Subject, e.verifier.now())
+	if !ok {
+		return "", &Denied{Unavailable, "busy"}
+	}
 	swapped, err := e.verifier.swap.exchange(ctx, original, e.owner, e.forwards)
+	done()
 	if err != nil {
 		return "", &Denied{Unavailable, "exchange"}
 	}
