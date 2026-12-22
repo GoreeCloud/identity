@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.23 |
+| Internal document revision | rev.24 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-14T15:15:16+00:00 |
+| Last edited | 2026-12-22T05:20:00+00:00 |
 | Status | Integration contract proposal; isolated conformance fixture; no deployment |
 
 Sign In with Identity is the first-party sign-in capability for participating GoreeCloud applications and services. Identity is the sole account and authentication authority; individual apps retain domain-level authorization. Use OpenID Connect (OIDC) Core and OAuth security best current practice (RFC 9700); native apps use RFC 8252. No proprietary authentication protocol or shared password database.
@@ -30,7 +30,7 @@ The actual Dynamic Websites server-side request-handler fixture has isolated HTT
 
 Register each client through an authorized administrator with precise redirects and least privilege. Disable implicit and resource-owner password grants for consumer clients; no wildcard callbacks or open dynamic registration. Obtain the approved issuer and discover endpoints via its `/.well-known/openid-configuration`. No operational issuer/domain is approved by this document.
 
-On the user-facing Sign In with Identity action, create a transaction-bound random state, nonce and PKCE verifier; launch the authorization endpoint using the discovered issuer. On callback, compare state, enforce the redirect and issuer, exchange the code with the verifier, and validate the signed ID token against the trusted issuer's JWKS, allowed algorithms, issuer, audience/authorized party, nonce and lifetime. Use a maintained platform OIDC library; the test verifier in tools is not a production SDK. Keep access tokens audience-scoped; identity keys are issuer plus subject, not email. Do not use an ID token as an API bearer token. App roles and API authorization are separately enforced.
+On the user-facing Sign In with Identity action, create a transaction-bound random state, nonce and PKCE verifier; launch the authorization endpoint using the discovered issuer. On callback, compare state, enforce the redirect and issuer, exchange the code with the verifier, and validate the signed ID token against the trusted issuer's JWKS, allowed algorithms, issuer, audience/authorized party, nonce and lifetime. Use a maintained platform OIDC library; the test verifier in tools is not a production SDK. Keep access tokens audience-scoped; identity keys are issuer plus subject, not email. Do not use an ID token as an API bearer token; services follow the [access-token profile](SERVICE-ACCESS-TOKENS.md). App roles and API authorization are separately enforced.
 
 The first interactive authentication establishes an Identity browser session. Other registered clients may reuse it when policy, consent, session lifetime and the user agent permit. An unauthenticated silent request returns login_required; do not bypass interactive login. Applications can request step-up or reauthentication when appropriate. Logout and revocation use supported OIDC/OAuth endpoints; individual app sessions and offline JWT expiration still require enforcement. Service-to-service credentials are a distinct authorization flow, not a user sign-in button.
 

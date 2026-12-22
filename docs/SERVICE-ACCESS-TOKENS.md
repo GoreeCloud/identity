@@ -1,0 +1,85 @@
+# Access tokens for GoreeCloud services
+
+| Document control | Value |
+| --- | --- |
+| Internal document revision | rev.1 |
+| External document version | 0.1 (development draft) |
+| Last edited | 2026-12-22T05:20:00+00:00 |
+| Status | Proposed profile; tested only in disposable fixtures; no deployment |
+| Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
+
+This profile says what a GoreeCloud service must require of an access token before it answers a call. [Sign In with Identity](SIGN-IN-WITH-IDENTITY.md) covers the other half: how an app signs a person in. GoreeCloud Mesh is the first intended user ([issue #5](https://github.com/GoreeCloud/identity/issues/5)).
+
+It narrows existing standards and adds no protocol or cryptography: OAuth 2.0, [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068) (access-token format), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700) (security practice), [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662) (introspection), [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009) (revocation) and [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750) (bearer errors).
+
+A valid token proves who is calling and what they were allowed to ask for. It does not grant the call. The service still makes its own decision about the resource, and consent and security checks stay separate.
+
+## The rules
+
+| Topic | Rule |
+| --- | --- |
+| Audience | Each receiving service has one client ID, `<service>-api`, for example `mesh-api`. `aud` must be exactly that value. A token that names several services is refused. |
+| Token type | The JWT header `typ` must be `at+jwt`. This refuses ID tokens and refresh tokens. |
+| Scope | Named `service.resource.action`, for example `mesh.status.read`. The service requires the exact scope for the operation. No wildcards or prefixes. |
+| Caller | `client_id` and `azp` must match and be on the service's own list, which marks each client as `person` or `service`. |
+| Person or service | A person's token has `auth_time`; a service account's token does not. One client is never both. |
+| Identity Space | Each Space is a separate issuer. A service trusts one exact issuer per verifier, chosen by its own configuration and never from the token. |
+| Principal | The pair of `iss` and `sub`. Never an email address, username or client name. |
+| Lifetime | At most 300 seconds from `iat` to `exp`, checked by the service as well as set by Identity. Clock tolerance is 5 seconds. |
+| Algorithm | RS256 only for now. Adding another is a reviewed profile change. |
+| Keys | From the issuer's own JWKS address. Cached for at most 300 seconds. An unknown key ID triggers one refresh, at most every 30 seconds. |
+| Bound or delegated tokens | Tokens with `cnf`, `act` or `may_act` are refused until a later version defines the extra checks. |
+
+Refusals use standard answers: 401 `invalid_token`, 403 `insufficient_scope`, and 503 when keys or introspection are unavailable. An outage never becomes an acceptance. Never log a token.
+
+## When a revoked token stops working
+
+Offline validation checks the signature and claims without contacting Identity. It cannot see a revoked token, a disabled client, a disabled account or a logout. Such a token keeps working until it expires: **up to 305 seconds**, including clock tolerance.
+
+Introspection asks Identity each time and refuses at once. Identity answers only a service that is in the token's audience.
+
+- **Offline validation is enough** for low-impact reads, such as a service health status.
+- **Introspection is required** for any write, anything administrative, any personal or family data, and any action that cannot be undone. If Identity cannot be reached, the call is refused.
+
+Withdrawing a signing key has the same kind of delay. A running service can trust a withdrawn key for up to 300 seconds. After a suspected key theft, restart receiving services or clear their key cache.
+
+For a planned rotation, add the new key first. Keep the old one published for at least 10 minutes after Identity stops signing with it, so that every token it signed has expired.
+
+## First scope
+
+`mesh.status.read` is suitable as the first scope. It is read-only, reveals no personal data and can be checked offline. It covers only the status answer, not capability search, other reads or any action.
+
+New scopes are proposed by the service that owns the resource and approved by the founder with the client registration. A scope is always optional on a client, so an ordinary sign-in reaches no service.
+
+## Registering a service and its callers
+
+The generator prints review records. It contacts no server, contains no secret and leaves clients disabled:
+
+```sh
+python3 integrations/oidc/service_access.py api --service mesh
+python3 integrations/oidc/service_access.py scope --scope mesh.status.read
+python3 integrations/oidc/service_access.py person-client --client-id mesh-desktop --kind native --redirect-uri http://127.0.0.1:18772/callback --scope mesh.status.read
+python3 integrations/oidc/service_access.py service-client --client-id relay-worker --scope mesh.status.read
+```
+
+Create the API and scope first, then the callers. Three engine behaviors need attention:
+
+- **Token type.** The engine uses the older `JWT` header by default. The generator turns on `at+jwt` for each client. A client registered by hand without it is refused.
+- **Caller network address.** The engine's built-in `service_account` scope writes the caller's host name and IP address into every service token. Remove its two mappers, `clientHost` and `clientAddress`, once per realm. Removing the scope from one client is not enough, because the engine attaches it again on the next client update.
+- **Audience.** The engine's standard way to request an audience (RFC 8707) is still experimental in this version. This profile attaches the audience to the scope instead.
+
+The generated records use a client secret. Before production, prefer a signed client assertion (`private_key_jwt`), which avoids a shared secret. That is not yet tested here.
+
+## Reference check and tests
+
+`integrations/oidc/consumer-fixture/access-token.mjs` applies these rules with two maintained libraries, `jose` 6.3.1 and `oauth4webapi` 3.8.9. It is a reference, not a production SDK. A service in another language should use its own maintained library and pass the same refusal cases in `access-token.test.mjs`.
+
+`tools/access_token_fixture.py` runs the reference against the built engine, with both the embedded database and MariaDB. It uses two disposable Spaces with the same user and client names. It covers accepted person and service calls, each refusal above, revocation, a disabled client, logout, expiry, key rotation and failed introspection. Results for an exact revision are in its pull request and hosted run.
+
+## Not covered yet
+
+- Any real issuer, client, credential or consumer. Mesh does not use this yet.
+- Tokens bound to one device or connection (DPoP or mutual TLS), and one service acting for a person at another service.
+- Verifiers in other languages, load behavior, and revocation across a cluster.
+
+This profile adds no runtime code to the engine. Roll it back by reverting the change.
