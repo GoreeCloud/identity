@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.7 |
+| Internal document revision | rev.8 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T10:05:00+00:00 |
+| Last edited | 2026-12-22T10:30:00+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -120,13 +120,15 @@ With Mesh's verifier, it also makes whole protected reads. A token from the engi
 
 The fixture then repeats the read with exchanged tokens and a stand-in owner. The owner checks each token with the reference verifier and keeps its own list of callers, so it can refuse someone Mesh allows. If the original token is revoked, or the person signs out, while the owner is answering, Mesh hides the answer.
 
+Last, a pinned Wardveil process takes the owner's place and decides from its own list. It serves a listed person and refuses a service account that Mesh allows.
+
 `tools/shield_choices_fixture.py` does the same for GoreeShield at a pinned revision. Two synthetic people in each of two disposable Spaces sign in and change their privacy choices. It shows that nobody can reach another person's choices, that read and write stay separate, and that a revoked token, a sign-out, a disabled account or a failed introspection stops the next call.
 
 ## Not covered yet
 
 - Any real issuer, client, credential or consumer. Mesh has a tested development verifier, but no running Mesh service uses it.
 - Tokens bound to one device or connection (DPoP or mutual TLS), and calls through more than one intermediary.
-- Any owner that uses exchanged tokens. Mesh exchanges them in tests only, and Wardveil does not accept them yet.
+- Any owner that uses exchanged tokens. Mesh and Wardveil use them in tests only.
 - Verifiers in languages other than JavaScript and Go, load behavior, and revocation across a cluster.
 
 This profile adds no runtime code to the engine. Roll it back by reverting the change.
