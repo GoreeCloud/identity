@@ -114,6 +114,23 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = 4440ec41edda5bbbc7ecd42a3c69dfc4cbe67559
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/wardveil-owner" ./cmd/wardveil
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/goreeshield
+          ref: 0317f651df9cc73c93854f0691cf0f59f56ae7b7
+          path: .goreeshield-review
+          persist-credentials: false
+      - name: Build the pinned GoreeShield choices test service
+        working-directory: .goreeshield-review
+        env:
+          GOFLAGS: '-mod=readonly'
+          GOTOOLCHAIN: 'local'
+          GOWORK: 'off'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 0317f651df9cc73c93854f0691cf0f59f56ae7b7
+          go mod verify
+          go build -trimpath -o "$RUNNER_TEMP/goreeshield-identity-check" ./cmd/goreeshield-identity-check
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -126,6 +143,7 @@ jobs:
           IDENTITY_CI_MESH_VERIFIER: ${{ runner.temp }}/mesh-token-verifier
           IDENTITY_CI_MESH_RECOVERY: .mesh-verifier-review/examples/worker-recovery
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
+          IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
         run: python3 tools/smoke.py
       - name: MariaDB authentication, persistence and isolated recovery
         env:
@@ -133,6 +151,7 @@ jobs:
           IDENTITY_CI_MESH_VERIFIER: ${{ runner.temp }}/mesh-token-verifier
           IDENTITY_CI_MESH_RECOVERY: .mesh-verifier-review/examples/worker-recovery
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
+          IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
         run: python3 tools/smoke-mariadb.py
       - name: Distribution inventory and vulnerability qualification
         run: bash tools/scan-distribution.sh
