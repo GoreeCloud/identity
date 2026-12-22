@@ -79,12 +79,24 @@ func (r *remote) exchange(ctx context.Context, token, audience, scope string) (s
 
 // post sends a form with this service's own credential.
 func (r *remote) post(ctx context.Context, endpoint string, form url.Values, out any) error {
+	if r.signer != nil {
+		// RFC 7523. The issuer name is the audience, so another Space refuses it.
+		assertion, err := r.signer.assertion(r.id, r.issuer, r.now())
+		if err != nil {
+			return errRemote
+		}
+		form.Set("client_id", r.id)
+		form.Set("client_assertion_type", assertionType)
+		form.Set("client_assertion", assertion)
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return errRemote
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	// RFC 6749 section 2.3.1 form-encodes both parts first.
-	request.SetBasicAuth(url.QueryEscape(r.id), url.QueryEscape(r.secret))
+	if r.signer == nil {
+		// RFC 6749 section 2.3.1 form-encodes both parts first.
+		request.SetBasicAuth(url.QueryEscape(r.id), url.QueryEscape(r.secret))
+	}
 	return r.do(request, out)
 }
