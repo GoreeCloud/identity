@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.7 |
+| Internal document revision | rev.8 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T10:05:00+00:00 |
+| Last edited | 2026-12-22T10:15:00+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -113,6 +113,8 @@ The generated records use a client secret. Before production, prefer a signed cl
 ## Reference check and tests
 
 `integrations/oidc/consumer-fixture/access-token.mjs` applies these rules with two maintained libraries, `jose` 6.3.1 and `oauth4webapi` 3.8.9. It is a reference, not a production SDK. A service in another language should use its own maintained library and pass the same refusal cases in `access-token.test.mjs`.
+
+Go services share [one module](../integrations/oidc/accesstoken/README.md) for these checks. Its tests use a stand-in for Identity.
 
 `tools/access_token_fixture.py` runs the reference, and then Mesh's own Go verifier at a pinned revision, against the built engine, with both the embedded database and MariaDB. Each verifier gets two disposable Spaces with the same user and client names. It covers accepted person and service calls, each refusal above, revocation, a disabled client, logout, expiry, key rotation and failed introspection. Results for an exact revision are in its pull request and hosted run.
 
