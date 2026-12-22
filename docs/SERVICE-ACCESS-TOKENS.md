@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T09:25:00+00:00 |
+| Last edited | 2026-12-22T10:00:00+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -116,11 +116,13 @@ The generated records use a client secret. Before production, prefer a signed cl
 
 With Mesh's verifier, it also makes whole protected reads. A token from the engine is checked online, Mesh decides whether that caller may read that instance, and a confined worker reads the status of a pinned Wardveil process. Every refused caller is stopped before Wardveil is contacted. A token revoked while a read is running hides the answer. Wardveil checks only Mesh's own credential and makes no decision about the caller.
 
+The fixture then repeats the read with exchanged tokens and a stand-in owner. The owner checks each token with the reference verifier and keeps its own list of callers, so it can refuse someone Mesh allows. If the original token is revoked, or the person signs out, while the owner is answering, Mesh hides the answer.
+
 ## Not covered yet
 
 - Any real issuer, client, credential or consumer. Mesh has a tested development verifier, but no running Mesh service uses it.
 - Tokens bound to one device or connection (DPoP or mutual TLS), and calls through more than one intermediary.
-- Any owner that uses exchanged tokens. Mesh does not exchange tokens yet, and Wardveil does not read them.
+- Any owner that uses exchanged tokens. Mesh exchanges them in tests only, and Wardveil does not accept them yet.
 - Verifiers in languages other than JavaScript and Go, load behavior, and revocation across a cluster.
 
 This profile adds no runtime code to the engine. Roll it back by reverting the change.
