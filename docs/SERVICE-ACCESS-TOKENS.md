@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.10 |
+| Internal document revision | rev.11 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T17:55:56+00:00 |
+| Last edited | 2026-12-22T18:33:11+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -103,6 +103,8 @@ python3 integrations/oidc/service_access.py scope --scope mesh.status.read
 python3 integrations/oidc/service_access.py person-client --client-id mesh-desktop --kind native --redirect-uri http://127.0.0.1:18772/callback --scope mesh.status.read
 python3 integrations/oidc/service_access.py service-client --client-id relay-worker --scope mesh.status.read
 ```
+
+**Showing whose account is open.** An app on a shared device can ask for the person's account name with `person-client --account-name`. Only the app's own ID token then carries it, as `preferred_username`. The access token does not, so a receiving service never learns it. It is for display and never identifies anyone: use `iss` and `sub`.
 
 Create the API and scope first, then the callers. A service that forwards calls comes after the owner's API and scope. Three engine behaviors need attention:
 

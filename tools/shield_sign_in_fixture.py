@@ -71,14 +71,15 @@ def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, ce
     admin("/clients", expected=201, payload={**build_api("shield"), "enabled": True, "secret": api_secret})
     for scope in (READ, WRITE):
         admin("/client-scopes", expected=201, payload=build_scope(scope))
-    admin("/clients", expected=201, payload={**build_person_client(CLIENT, "web", ORIGIN + "/callback", [READ, WRITE]),
+    admin("/clients", expected=201, payload={**build_person_client(CLIENT, "web", ORIGIN + "/callback", [READ, WRITE],
+                                                                   account_name=True),
                                              "enabled": True, "secret": web_secret})
 
     class Browser:
         def __init__(self):
             self.jar = http.cookiejar.CookieJar()
             self.agent = new_opener(urllib.request.HTTPCookieProcessor(self.jar))
-            self.token = ""
+            self.token, self.account = "", None
 
         def site(self, path, body=None, expected=200):
             """One request to GoreeShield. Its replies must never hold a token."""
@@ -98,7 +99,7 @@ def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, ce
 
         def mode(self):
             page = self.site("/api/v1/session")
-            self.token = page["token"]
+            self.token, self.account = page["token"], page.get("account")
             return page["mode"]
 
         def identity(self, address, data=None):
@@ -138,6 +139,7 @@ def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, ce
         def sign_in(self, name):
             _, page = self.identity(self.begin())
             self.finish(self.password(page, name))
+            assert self.account == name, "The page shows the wrong account"
             return self
 
         def allowed(self, *want):
@@ -157,6 +159,19 @@ def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, ce
         user = one("/users?" + urllib.parse.urlencode({"username": name, "exact": "true"}), "username", name)
         path = "/users/" + urllib.parse.quote(user["id"], safe="") + "/sessions"
         return sum(CLIENT in s.get("clients", {}).values() for s in json.loads(admin(path)))
+
+    # Ask the engine what it would put in this app's tokens for alex.
+    record = one("/clients?clientId=" + CLIENT, "clientId", CLIENT)
+    alex_id = one("/users?username=alex&exact=true", "username", "alex")["id"]
+    example = {kind: json.loads(admin("/clients/" + record["id"] + "/evaluate-scopes/generate-example-" + kind + "-token?" +
+                                      urllib.parse.urlencode({"scope": f"openid {READ} {WRITE}", "userId": alex_id})))
+               for kind in ("access", "id")}
+    assert example["access"]["sub"] == example["id"]["sub"] == alex_id and example["access"]["aud"] == "shield-api"
+    assert example["id"].pop("preferred_username") == "alex"
+    for claims in example.values():
+        assert not {"name", "given_name", "family_name", "email", "preferred_username", "locale"} & set(claims)
+        assert "alex" not in claims.values()
+    print(LABEL + "the app learns only the account name; the access token carries no name.", flush=True)
 
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
@@ -197,7 +212,7 @@ def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, ce
             alex.allow(METRICS)
             alex.allowed(METRICS)
             blair.allowed()
-            print(LABEL + "two people sign in and see only their own choices; no token reaches the browser.", flush=True)
+            print(LABEL + "two people sign in and see only their own account name and choices; no token reaches the browser.", flush=True)
 
             # Tokens this short are renewed on every call, with single-use refresh tokens.
             record = one("/clients?clientId=" + CLIENT, "clientId", CLIENT)
@@ -228,6 +243,7 @@ def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, ce
                 callback, page = alex.identity(restart[0])
                 assert callback is None
             alex.finish(alex.password(page, "blair"))
+            assert alex.account == "blair"
             alex.allowed()
             print(LABEL + "another person can take over the same browser and gets only their own choices"
                   + (", after Identity's own restart link." if restart else "."), flush=True)

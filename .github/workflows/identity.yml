@@ -131,7 +131,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/goreeshield
-          ref: 9153b26953dc715837c6980197dff5f74894f1fa
+          ref: 5b2e5e81fbcc74f789fc3d9b680e6b20712ad09b
           path: .goreeshield-review
           persist-credentials: false
       - name: Build the pinned GoreeShield test services
@@ -142,7 +142,7 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 9153b26953dc715837c6980197dff5f74894f1fa
+          test "$(git rev-parse HEAD)" = 5b2e5e81fbcc74f789fc3d9b680e6b20712ad09b
           go mod verify
           go build -trimpath -o "$RUNNER_TEMP/goreeshield-identity-check" ./cmd/goreeshield-identity-check
           go build -trimpath -o "$RUNNER_TEMP/goreeshield-web" ./cmd/goreeshield-web
