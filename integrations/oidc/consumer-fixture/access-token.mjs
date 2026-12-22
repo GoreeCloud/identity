@@ -9,7 +9,8 @@ export const PROFILE = Object.freeze({
     keyCacheSeconds: 300, keyCooldownSeconds: 30, timeoutSeconds: 5,
 });
 const STATUS = { invalid_token: 401, insufficient_scope: 403, temporarily_unavailable: 503 };
-const CALLER_TYPES = new Set(["person", "service"]);
+// An intermediary is another service that calls for someone else with an exchanged token.
+const CALLER_TYPES = new Set(["person", "service", "intermediary"]);
 // Anything outside this list, such as a failed key download, is an outage.
 const TOKEN_ERRORS = [errors.JWTClaimValidationFailed, errors.JWTExpired, errors.JWTInvalid, errors.JWSInvalid,
     errors.JWSSignatureVerificationFailed, errors.JOSEAlgNotAllowed, errors.JOSENotSupported,
@@ -54,13 +55,15 @@ export function createAccessTokenVerifier({ issuer, audience, callers, keys, int
         if ("cnf" in claims) refuse("sender_constrained");
         if ("act" in claims || "may_act" in claims) refuse("delegated");
         if (claims.client_id !== claims.azp) refuse("client_mismatch");
-        const callerType = registered.get(claims.client_id);
-        if (!callerType) refuse("unregistered_client");
+        const listed = registered.get(claims.client_id);
+        if (!listed) refuse("unregistered_client");
         // Only a person's sign-in has an authentication time.
-        if (Number.isInteger(claims.auth_time) !== (callerType === "person")) refuse("caller_type");
+        const callerType = Number.isInteger(claims.auth_time) ? "person" : "service";
+        const intermediary = listed === "intermediary";
+        if (!intermediary && callerType !== listed) refuse("caller_type");
         const scopes = claims.scope.split(" ");
         if (!scopes.includes(requiredScope)) throw new AccessDenied("insufficient_scope", "scope");
-        return Object.freeze({ issuer, subject: claims.sub, clientId: claims.client_id, callerType,
+        return Object.freeze({ issuer, subject: claims.sub, clientId: claims.client_id, callerType, intermediary,
             scopes: Object.freeze(scopes), tokenId: claims.jti, expiresAt: claims.exp });
     }
 

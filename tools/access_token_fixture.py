@@ -22,6 +22,7 @@ from service_access import (CALLER_NETWORK_CLAIMS, build_api, build_person_clien
                             build_service_client)
 
 SCOPE, OTHER_SCOPE = "mesh.status.read", "relay.status.read"
+OWNER_SCOPE = "wardveil.status.read"
 CALLBACK = "http://127.0.0.1:18772/callback"
 USER = "access-user"
 KEY_CACHE_SECONDS, KEY_COOLDOWN_SECONDS, TOLERANCE_SECONDS = 4, 1, 5
@@ -182,6 +183,71 @@ def qualify_owner_read(label, command, config, cert, person_tokens, service_toke
     print(label + "protected Wardveil read through Mesh, refusals before the owner, and revocation during a read passed.", flush=True)
 
 
+def qualify_exchange(label, command, config, cert, person_tokens, service_token, exchange, revoke, log_out, owner_secret, foreign_realm):
+    """A service swaps its caller's token for one that only the owning service accepts."""
+    refused_codes = (400, 401, 403)
+    owner = {**config, "audience": "wardveil-api", "secret": owner_secret, "callers": {"mesh-api": "intermediary"}}
+    with test_service(command, config, cert) as mesh, test_service(command, owner, cert) as wardveil:
+        def at_owner(token, online=False):
+            return wardveil(token, OWNER_SCOPE, online)
+
+        person, worker = person_tokens(), service_token("relay-worker")
+        time.sleep(2)  # So that a full new lifetime would be visibly longer.
+        for original, caller in ((person["access_token"], "person"), (worker, "service")):
+            before, swapped = payload(original), exchange(original)
+            after = payload(swapped)
+            assert set(after) <= ALLOWED_CLAIMS, sorted(set(after) - ALLOWED_CLAIMS)
+            assert after["aud"] == "wardveil-api" and after["scope"] == OWNER_SCOPE
+            assert after["client_id"] == after["azp"] == "mesh-api" and after["sub"] == before["sub"]
+            assert after["exp"] <= before["exp"], "An exchanged token must not outlive the original"
+            for online in (False, True):
+                result = at_owner(swapped, online)
+                assert result["ok"], result.get("reason")
+                principal = result["principal"]
+                assert (principal["subject"], principal["callerType"], principal["clientId"], principal["intermediary"]) == (
+                    before["sub"], caller, "mesh-api", True)
+            assert not at_owner(original)["ok"] and not mesh(swapped)["ok"], "Each token must work at one service only"
+
+        token = person["access_token"]
+        relay_token = service_token("relay-worker", OTHER_SCOPE)
+        for reason, attempt in {
+                "service without permission to forward": lambda: exchange(service_token("relay-worker", OTHER_SCOPE), "relay-api", refused_codes),
+                "the caller itself": lambda: exchange(worker, "relay-worker", refused_codes),
+                "token meant for another service": lambda: exchange(relay_token, expected=refused_codes),
+                "ID token": lambda: exchange(person["id_token"], expected=refused_codes),
+                "refresh token": lambda: exchange(person["refresh_token"], expected=refused_codes),
+                "another Space": lambda: exchange(service_token("relay-worker", realm=foreign_realm), expected=refused_codes),
+                "scope not registered for forwarding": lambda: exchange(token, expected=refused_codes, scope=OTHER_SCOPE, audience="relay-api"),
+                "audience without its scope": lambda: exchange(token, expected=refused_codes, audience="relay-api"),
+                "refresh token requested": lambda: exchange(token, expected=refused_codes,
+                                                            requested_token_type="urn:ietf:params:oauth:token-type:refresh_token"),
+                "chosen subject": lambda: exchange(token, expected=refused_codes, requested_subject=USER),
+                "owner forwarding further": lambda: exchange(exchange(token), "wardveil-api", refused_codes)}.items():
+            try:
+                attempt()
+            except AssertionError as error:
+                raise AssertionError(reason) from error
+        print(label + "exchange for an owning service, its lifetime limit and every refused exchange passed.", flush=True)
+
+        # A person's exchanged tokens end with the original. A service account
+        # has no session, so its exchanged token stays valid until it expires.
+        swapped = exchange(token)
+        revoke(token, "mesh-desktop")
+        assert at_owner(swapped)["ok"] and not at_owner(swapped, True)["ok"]
+        exchange(token, expected=refused_codes)
+        swapped = exchange(worker)
+        revoke(worker)
+        assert at_owner(swapped, True)["ok"], "Service exchange revocation changed: update the profile"
+        exchange(worker, expected=refused_codes)
+        again = person_tokens()["access_token"]
+        swapped = exchange(again)
+        log_out(payload(again)["sub"])
+        assert not at_owner(swapped, True)["ok"]
+        exchange(again, expected=refused_codes)
+        print(label + "revocation and logout stop new exchanges at once; a person's exchanged token ends too, "
+              "and a service account's lasts until expiry.", flush=True)
+
+
 def qualify_access_tokens(*args):
     for verifier in verifiers():
         qualify_verifier(verifier, *args)
@@ -194,7 +260,7 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
     callers = {"mesh-desktop": "person", "relay-worker": "service", "disabled-worker": "service",
                "expiring-worker": "service", "lasting-worker": "service", "untyped-worker": "service"}
     unlisted = "unlisted-worker"
-    keys = {realm: {name: secrets.token_urlsafe(48) for name in (*callers, unlisted, "mesh-api", "relay-api")} for realm in realms}
+    keys = {realm: {name: secrets.token_urlsafe(48) for name in (*callers, unlisted, "mesh-api", "relay-api", "wardveil-api")} for realm in realms}
     password = {realm: secrets.token_urlsafe(48) for realm in realms}
 
     def admin(realm, path="", **kwargs):
@@ -224,7 +290,7 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
                       method="DELETE", expected=204)
                 removed.add(mapper["config"]["claim.name"])
         assert removed == CALLER_NETWORK_CLAIMS
-        apis = [build_api("mesh"), build_api("relay")]
+        apis = [build_api("mesh", [OWNER_SCOPE]), build_api("relay"), build_api("wardveil")]
         clients = [build_person_client("mesh-desktop", "native", CALLBACK, [SCOPE, OTHER_SCOPE])]
         clients += [build_service_client(name, [SCOPE, OTHER_SCOPE]) for name in (*callers, unlisted) if name != "mesh-desktop"]
         by_name = {c["clientId"]: c for c in clients}
@@ -232,8 +298,12 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
         by_name["expiring-worker"]["attributes"]["access.token.lifespan"] = "2"
         by_name["lasting-worker"]["attributes"]["access.token.lifespan"] = "3600"
         by_name["untyped-worker"]["attributes"]["access.token.header.type.rfc9068"] = "false"
-        for record in apis:
+        # An audience mapper names its service, so services come first. A service
+        # that forwards calls needs the owner's scope, so it comes last.
+        for record in apis[1:]:
             admin(realm, "/clients", expected=201, payload={**record, "enabled": True, "secret": keys[realm][record["clientId"]]})
+        admin(realm, "/client-scopes", expected=201, payload=build_scope(OWNER_SCOPE))
+        admin(realm, "/clients", expected=201, payload={**apis[0], "enabled": True, "secret": keys[realm]["mesh-api"]})
         for scope in (SCOPE, OTHER_SCOPE):
             admin(realm, "/client-scopes", expected=201, payload=build_scope(scope))
         for record in clients:
@@ -266,9 +336,25 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
             "grant_type": "authorization_code", "client_id": "mesh-desktop", "redirect_uri": CALLBACK,
             "code": args["code"][0], "code_verifier": verifier}))
 
-    def revoke(token):
-        request(endpoint(realms[0], "revoke"), data={"client_id": "relay-worker", "client_secret": keys[realms[0]]["relay-worker"],
-                                                   "token": token, "token_type_hint": "access_token"})
+    def revoke(token, client="relay-worker"):
+        secret = {} if client == "mesh-desktop" else {"client_secret": keys[realms[0]][client]}
+        request(endpoint(realms[0], "revoke"), data={"client_id": client, **secret, "token": token, "token_type_hint": "access_token"})
+
+    def exchange(token, client="mesh-api", expected=200, **changes):
+        """Swap a caller's token at the engine, as the named service."""
+        kind = "urn:ietf:params:oauth:token-type:access_token"
+        result = json.loads(request(endpoint(realms[0], "token"), expected=expected, data={
+            "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange", "client_id": client,
+            "client_secret": keys[realms[0]][client], "subject_token": token, "subject_token_type": kind,
+            "requested_token_type": kind, "audience": "wardveil-api", "scope": OWNER_SCOPE, **changes}))
+        if expected != 200:
+            assert "access_token" not in result and result.get("error"), "An exchange was not refused clearly"
+            return None
+        assert "refresh_token" not in result and "id_token" not in result
+        return result["access_token"]
+
+    def log_out(subject):
+        admin(realms[0], "/users/" + urllib.parse.quote(subject, safe="") + "/logout", data={}, expected=204)
 
     def refused(result, code, reason):
         got = {key: result.get(key) for key in ("ok", "code", "reason")}
@@ -332,7 +418,7 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
         assert service_token("disabled-worker", expected=401) is None
 
         subject = payload(person["access_token"])["sub"]
-        admin(realm, "/users/" + urllib.parse.quote(subject, safe="") + "/logout", data={}, expected=204)
+        log_out(subject)
         only_online(person["access_token"])
 
         # An ordinary client update must not bring the network claims back.
@@ -380,3 +466,7 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
 
     if name == "mesh":
         qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, realms[1])
+    else:
+        # Mesh's verifier does not accept intermediaries until this rule is approved.
+        qualify_exchange(label, command, config, cert, person_tokens, service_token, exchange, revoke, log_out,
+                         keys[realm]["wardveil-api"], realms[1])
