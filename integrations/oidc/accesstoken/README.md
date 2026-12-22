@@ -13,4 +13,4 @@ A verified token is not permission. The service must still decide whether that c
 
 `go-jose` performs all signature work and is the only dependency. From this folder, run `go vet ./...` and `go test -race ./...`. The tests use a stand-in for Identity.
 
-The code comes from Mesh's verifier at GoreeCloud/mesh `07d5fc2c25d4d04bb63da1769d1d5439948cb87f`, which Identity's CI tests with the real engine. This module has not been tested with the real engine itself. Mesh still uses its own copy.
+Mesh and Wardveil both use this module. Identity's CI runs their pinned versions of it with the real engine.
