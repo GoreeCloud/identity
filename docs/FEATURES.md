@@ -2,21 +2,31 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.5 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-13T12:07:40+00:00 |
+| Last edited | 2026-12-13T14:11:12+00:00 |
 | Status | Development candidate; not release-qualified |
+| Owning source | GoreeCloud/identity/docs/FEATURES.md |
 
-| Capability | Evidence / status |
+Exact development revision `e9725a4497e40b72ec43640dd2d3105500507ab4` passed both mandatory hosted checks in [run 49119298683](https://github.com/GoreeCloud/identity/actions/runs/49119298683), including embedded and MariaDB authentication, consumer OIDC sessions, Chromium and distribution qualification. This is historical exact-revision evidence, not proof that a later documentation or source commit has passed CI.
+
+| Capability | Development evidence / boundary |
 | --- | --- |
-| Independent Keycloak-derived source engine | Imported on draft branch; hosted Linux JDK 21 distribution builds passed |
-| Account and administration web console exclusion | Artifact absence and route denial checked in disposable runtime |
-| OIDC discovery and administrative authentication | Disposable runtime passed |
-| Browser login, S256 authorization code exchange, wrong verifier denial and userinfo | Reached expected results on prior TLS fixture |
-| Authenticated account API, refresh, replay denial and missing-audience denial | Passed at exact head bf54889140625e0111e7f6cd1fbe10292c77ceca, hosted run 49032731596; passed again at c1e0852; secure iframe revision requalification pending |
-| SAML, MFA/passkeys, federation and storage | Imported engine capabilities; not independently qualified for this product |
-| Native clients, additional engines, original features and MIPS integration | Not implemented or not qualified |
+| Independent Keycloak-derived server | Hosted Linux JDK 21 build; backend-focused source import |
+| Account and administration console exclusion | Distribution and route denial checked; REST interfaces retained |
+| OIDC discovery, native S256 code flow and account REST | Disposable TLS runtime; wrong verifier/code replay and unauthorized API denial |
+| Session monitoring iframe | Secure-context native digest and initialized origin/client checks; local VM regression and packaged tests |
+| Refresh rotation and online token revocation | Disposable realm, replay denial, RFC 7009 and administrative logout |
+| Embedded and MariaDB persistence | Hosted isolated database tests and MariaDB restart evidence |
+| Sign In with Identity SSO | Native and confidential web fixtures; shared login, signed tokens and client isolation |
+| Client registration and disablement | Offline disabled generator, isolated activation/readback, privilege and minimal disclosure tests |
+| Centralized logout | RP-initiated logout, exact redirect and online session/token denial; not instant offline JWT revocation |
+| GC UI web sign-in control | Reusable form, pinned UI source, local and hosted Chromium checks; not full native/visual/accessibility acceptance |
+| Maintained-library consumer sign-in | Disposable HTTPS relying party; independent subjects, cookies, CSRF/state and replay denial |
+| Application-local sign-out and SSO re-entry | Server-side session deletion, stale-cookie rejection and unaffected other account |
+| Explicit fresh authentication and failed sign-in recovery | Passed in both database fixtures at the exact qualified baseline. |
+| MFA/passkeys, account recovery, SAML and federation | Imported engine capabilities or outstanding development; not independently product-qualified |
+| Actual app integration, production session store, native UI and MIPS | Not accepted; qualification fixtures must not be deployed |
+| License and security evidence | Historical baseline: seven reviewed notices, 509 matching archive files, 993 SBOM components, zero reported vulnerabilities; not full redistribution or security clearance |
 
-React and React DOM were removed from the candidate vendor build; hosted build and full packaged runtime passed at c1e0852 (run 49033117723). Subsequent asset-only vendor reduction and secure iframe changes await full requalification.
-
-No feature is represented as Stable or Anchor. See [provenance](../UPSTREAM.md) and [engineering gates](ENGINEERING.md).
+The browser vendor build removes React and React DOM; retained login assets and executable boundaries are checked by the distribution tests. The [integration contract](SIGN-IN-WITH-IDENTITY.md) contains detailed test scope, dependencies, failures, and remediations. The [roadmap](ROADMAP.md) lists outstanding adoption and release gates. No Stable or Anchor status is asserted.

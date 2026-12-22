@@ -1,8 +1,4 @@
 :root {
-    --keycloak-logo-url: url('../img/keycloak-logo-text.svg');
-    --keycloak-bg-logo-url: url("../img/keycloak-bg-darken.svg");
-    --keycloak-logo-height: 63px;
-    --keycloak-logo-width: 300px;
     --keycloak-card-top-color: var(--pf-v5-global--palette--blue-400);
 }
 
@@ -27,23 +23,16 @@
 /* Info section */
 
 .login-pf body {
-    background: var(--keycloak-bg-logo-url) no-repeat center center fixed;
-    background-size: cover;
+    /* Neutral fallback; no upstream background artwork. */
+    background: #1b1b1b;
     height: 100%;
 }
 
+/* GoreeCloud Identity: render the sanitized realm display name as text. */
 div.kc-logo-text {
-    background-image: var(--keycloak-logo-url);
-    height: var(--keycloak-logo-height);
-    width: var(--keycloak-logo-width);
-    background-repeat: no-repeat;
-    background-size: contain;
-    background-position: center;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     margin: 0 auto;
-}
-
-div.kc-logo-text span {
-    display: none;
 }
 
 .kc-login-tooltip {

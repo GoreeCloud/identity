@@ -19,6 +19,18 @@ REVIEWED_JARS = {
     "org.mariadb.jdbc.mariadb-java-client-": "3.5.11",
 }
 
+# Exact obsolete default artwork paths, not a blanket asset or trademark filter.
+EXCLUDED_THEME_ARTWORK = frozenset({
+    'theme/keycloak.v2/login/resources/img/keycloak-logo-text.svg',
+    'theme/keycloak/login/resources/img/keycloak-logo-text.png',
+    'theme/keycloak/login/resources/img/keycloak-logo.png',
+    'theme/keycloak/welcome/resources/logo.svg',
+    'theme/keycloak.v2/login/resources/img/keycloak-bg-darken.svg',
+    'theme/keycloak.v2/login/resources/img/keycloak-bg.png',
+    'theme/keycloak/login/resources/img/keycloak-bg.png',
+    'theme/keycloak/welcome/resources/background.svg',
+})
+
 NOTICE_ROOT = ROOT / "engines/keycloak/quarkus/dist/src/main/content/licenses/identity-reviewed"
 REVIEWED_NOTICES = {
     'angus-mail-2.0.5-LICENSE.md': 'a8f94fd9e41984cfadc6d26821c21ed047e3bdf48c5af899d735287e7cddd997',
@@ -61,6 +73,34 @@ def zip_file_hashes(archive):
             hashes[entry.filename] = hashlib.file_digest(stream, "sha256").hexdigest()
     return hashes
 
+def jar_content_evidence(data):
+    """Fingerprint named uncompressed file bytes, independently of ZIP metadata.
+
+    This does not verify signatures, permissions, class loading or legal rights.
+    Retain the original JAR SHA-256 alongside this secondary fingerprint.
+    """
+    with zipfile.ZipFile(io.BytesIO(data)) as jar:
+        hashes = zip_file_hashes(jar)
+        if EXCLUDED_THEME_ARTWORK.intersection(hashes):
+            raise ValueError("Excluded default artwork present in packaged JAR")
+        records = [{"path": name, "sha256": value} for name, value in sorted(hashes.items())]
+        notices = [record for record in records if re.match(
+            r"^(LICENSE|LICENCE|NOTICE|COPYING|COPYRIGHT|ADDITIONAL_LICENSE_INFO)([._-]|$)",
+            PurePosixPath(record["path"]).name, re.IGNORECASE)]
+        # SVG can contain image, font or executable markup: record it as a
+        # candidate without parsing, rendering or asserting its rights.
+        assets = [dict(record, bytes=jar.getinfo(record["path"]).file_size)
+                  for record in records
+                  if record["path"].startswith("theme/")
+                  and PurePosixPath(record["path"]).suffix.lower() in {
+                      ".svg", ".png", ".ico", ".jpg", ".jpeg", ".gif", ".webp",
+                      ".avif", ".bmp", ".woff", ".woff2", ".ttf", ".otf", ".eot"}]
+        return {"content_sha256": digest(json.dumps(records, ensure_ascii=True,
+                                                    separators=(",", ":")).encode("ascii")),
+                "content_files": len(records), "notice_candidates": notices,
+                "theme_asset_candidates": assets}
+
+
 def verify_tar_parity(tar_path, expected):
     """Compare all regular file bytes; never extract or follow TAR links."""
     seen = set()
@@ -97,6 +137,7 @@ def inspect(archive_path, source_commit, extract_to, tar_path=None):
     jars = []
     vendor_scripts = []
     vendor_fonts = []
+    vendor_resources = []
     vendor_count = 0
     with zipfile.ZipFile(archive_path) as archive:
         members = checked_members(archive)
@@ -104,12 +145,16 @@ def inspect(archive_path, source_commit, extract_to, tar_path=None):
             if not entry.filename.endswith(".jar"):
                 continue
             data = archive.read(entry)
-            jars.append({"path": entry.filename, "bytes": len(data), "sha256": digest(data)})
+            jars.append({"path": entry.filename, "bytes": len(data), "sha256": digest(data),
+                         **jar_content_evidence(data)})
             if "keycloak-themes-vendor-" not in entry.filename:
                 continue
             vendor_count += 1
             with zipfile.ZipFile(io.BytesIO(data)) as vendor:
                 assets = [x.filename for x in checked_members(vendor)]
+                for name, value in sorted(zip_file_hashes(vendor).items()):
+                    if name.startswith("theme/keycloak/common/resources/vendor/"):
+                        vendor_resources.append({"path": name, "bytes": vendor.getinfo(name).file_size, "sha256": value})
                 for name in assets:
                     if PurePosixPath(name).suffix.lower() in {".woff", ".woff2", ".ttf", ".otf", ".eot"}:
                         data = vendor.read(name)
@@ -150,15 +195,22 @@ def inspect(archive_path, source_commit, extract_to, tar_path=None):
             if path not in archive.namelist() or digest(archive.read(path)) != expected:
                 raise ValueError("Missing or modified distribution attribution: " + name)
             attribution.append({"path": path, "sha256": expected})
-        tar_report = verify_tar_parity(tar_path, zip_file_hashes(archive)) if tar_path is not None else None
+        hashes = zip_file_hashes(archive)
+        if any(name.partition("/")[2] in EXCLUDED_THEME_ARTWORK for name in hashes):
+            raise ValueError("Excluded default artwork present in loose distribution files")
+        loose_files = [{"path": name, "bytes": archive.getinfo(name).file_size, "sha256": value}
+                       for name, value in sorted(hashes.items()) if not name.endswith(".jar")]
+        tar_report = verify_tar_parity(tar_path, hashes) if tar_path is not None else None
         archive.extractall(extract_to)
-    return {"schema": 2, "source_commit": source_commit,
+    return {"schema": 5, "source_commit": source_commit,
             "distribution": {"filename": archive_path.name, "sha256": file_digest(archive_path), "bytes": archive_path.stat().st_size},
             "jars": sorted(jars, key=lambda x: x["path"]),
+            "loose_files": loose_files,
             "vendor_javascript": sorted(vendor_scripts),
             "reviewed_license_notices": notices,
             "root_attribution": attribution,
             "vendor_font_inventory": sorted(vendor_fonts, key=lambda x: x["path"]),
+            "vendor_resource_inventory": vendor_resources,
             "tar_distribution": tar_report}
 
 def main():

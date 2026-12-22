@@ -22,11 +22,16 @@ class DistributionEvidenceTests(unittest.TestCase):
             if extra:
                 vendor.writestr(prefix + extra, "fixture")
             vendor.writestr(prefix + "vendor/patternfly-v5/assets/fonts/example.woff2", b"synthetic font fixture")
+            vendor.writestr(prefix + "vendor/patternfly-v5/assets/images/example.svg", b"<svg/>")
+            vendor.writestr("unrelated/other.png", b"not a theme asset")
         path = directory / "fixture.zip"
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr("server/lib/keycloak-themes-vendor-26.8.2.jar", jar.getvalue())
             for prefix, version in evidence.REVIEWED_JARS.items():
-                archive.writestr("server/lib/" + prefix + ("0.0.0" if stale_dependency else version) + ".jar", b"synthetic fixture")
+                dependency = io.BytesIO()
+                with zipfile.ZipFile(dependency, "w") as jar:
+                    jar.writestr("META-INF/LICENSE.txt", b"synthetic fixture")
+                archive.writestr("server/lib/" + prefix + ("0.0.0" if stale_dependency else version) + ".jar", dependency.getvalue())
             for i, name in enumerate(evidence.REVIEWED_NOTICES):
                 if missing_notice and i == 0:
                     continue
@@ -48,10 +53,78 @@ class DistributionEvidenceTests(unittest.TestCase):
             report = evidence.inspect(archive, "a"*40, p/"unpacked")
             self.assertEqual(report["distribution"]["sha256"], evidence.file_digest(archive))
             self.assertEqual(len(report["jars"]), 3)
+            self.assertEqual(report["schema"], 5)
+            self.assertEqual(len(report["vendor_resource_inventory"]), 6)
+            self.assertEqual(next(r for r in report["vendor_resource_inventory"] if r["path"].endswith("/rfc4648.js"))["sha256"], evidence.digest(b"fixture"))
+            self.assertTrue(any(r["path"].endswith(".css") for r in report["vendor_resource_inventory"]))
+            assets = [a for j in report["jars"] for a in j["theme_asset_candidates"]]
+            self.assertEqual(len(assets), 2)
+            self.assertEqual({Path(a["path"]).suffix for a in assets}, {".svg", ".woff2"})
+            self.assertEqual(next(a for a in assets if a["path"].endswith(".svg"))["sha256"],
+                             evidence.digest(b"<svg/>"))
+            self.assertEqual(len(report["loose_files"]), 9)
+            self.assertTrue(all(not f["path"].endswith(".jar") for f in report["loose_files"]))
+            self.assertEqual(next(f for f in report["loose_files"] if f["path"] == "server/NOTICE")["sha256"],
+                             evidence.file_digest(evidence.ROOT / "NOTICE"))
+            for jar in report["jars"]:
+                self.assertEqual(len(jar["content_sha256"]), 64)
+                self.assertGreater(jar["content_files"], 0)
+            self.assertEqual(sum(len(j["notice_candidates"]) for j in report["jars"]), 2)
             self.assertEqual(len(report["vendor_javascript"]), 1)
             self.assertEqual(len(report["reviewed_license_notices"]), 7)
             self.assertEqual(len(report["root_attribution"]), 2)
             self.assertEqual(len(report["vendor_font_inventory"]), 1)
+
+    def test_jar_content_fingerprint(self):
+        def make(entries, year, compression):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w", compression=compression) as jar:
+                for name, data in entries:
+                    entry = zipfile.ZipInfo(name, (year, 1, 1, 0, 0, 0))
+                    jar.writestr(entry, data, compress_type=compression)
+            return out.getvalue()
+        entries = [("META-INF/LICENSE.txt", b"license fixture"), ("Example.class", b"class fixture")]
+        a = make(entries, 2020, zipfile.ZIP_STORED)
+        b = make(entries[::-1], 2021, zipfile.ZIP_DEFLATED)
+        c = make([entries[0], ("Example.class", b"changed")], 2020, zipfile.ZIP_STORED)
+        self.assertNotEqual(evidence.digest(a), evidence.digest(b))
+        self.assertEqual(evidence.jar_content_evidence(a), evidence.jar_content_evidence(b))
+        self.assertNotEqual(evidence.jar_content_evidence(a)["content_sha256"],
+                            evidence.jar_content_evidence(c)["content_sha256"])
+        self.assertEqual(evidence.jar_content_evidence(a)["notice_candidates"],
+                         [{"path": "META-INF/LICENSE.txt", "sha256": evidence.digest(b"license fixture")}])
+        renamed = make([entries[0], ("Other.class", entries[1][1])], 2020, zipfile.ZIP_STORED)
+        self.assertNotEqual(evidence.jar_content_evidence(a)["content_sha256"],
+                            evidence.jar_content_evidence(renamed)["content_sha256"])
+        invalid = make([("../outside", b"x")], 2020, zipfile.ZIP_STORED)
+        with self.assertRaises(ValueError):
+            evidence.jar_content_evidence(invalid)
+        with self.assertRaises(zipfile.BadZipFile):
+            evidence.jar_content_evidence(b"not a JAR")
+
+    def test_obsolete_artwork_exclusion(self):
+        for path in sorted(evidence.EXCLUDED_THEME_ARTWORK):
+            with self.subTest(path=path):
+                out = io.BytesIO()
+                with zipfile.ZipFile(out, "w") as jar:
+                    jar.writestr(path, b"synthetic excluded artwork")
+                with self.assertRaisesRegex(ValueError, "Excluded default artwork"):
+                    evidence.jar_content_evidence(out.getvalue())
+        # Do not exclude unrelated logos or the retained shared favicon.
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as jar:
+            jar.writestr("theme/custom/login/resources/logo.svg", b"synthetic custom logo")
+            jar.writestr("theme/custom/login/resources/background.svg", b"synthetic custom background")
+            jar.writestr("theme/keycloak/common/resources/img/favicon.ico", b"synthetic favicon")
+        self.assertEqual(len(evidence.jar_content_evidence(out.getvalue())["theme_asset_candidates"]), 3)
+        for path in sorted(evidence.EXCLUDED_THEME_ARTWORK):
+            with self.subTest(loose=path), tempfile.TemporaryDirectory() as work:
+                p = Path(work)
+                archive = self.fixture(p)
+                with zipfile.ZipFile(archive, "a") as dist:
+                    dist.writestr("server/" + path, b"synthetic loose artwork")
+                with self.assertRaisesRegex(ValueError, "Excluded default artwork"):
+                    evidence.inspect(archive, "a"*40, p/"unpacked")
 
     def test_vendor_deny_and_missing(self):
         for options in ({"extra": "vendor/patternfly-v3/js/bootstrap.js"},
@@ -103,6 +176,8 @@ class DistributionEvidenceTests(unittest.TestCase):
                     with zipfile.ZipFile(archive) as source:
                         self.assertEqual(report["tar_distribution"]["matching_files"], len(source.namelist()))
                     self.assertEqual(report["tar_distribution"]["sha256"], evidence.file_digest(tar))
+                    self.assertEqual(len(report["loose_files"]) + len(report["jars"]),
+                                     report["tar_distribution"]["matching_files"])
 
     def test_missing_root_attribution(self):
         with tempfile.TemporaryDirectory() as work:
