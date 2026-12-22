@@ -1,0 +1,24 @@
+name: Upstream engine release check
+# A failed run means a newer engine release exists, or the check could not finish.
+on:
+  schedule:
+    - cron: '43 14 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    name: upstream-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools
+            UPSTREAM.md
+          sparse-checkout-cone-mode: false
+      - run: python3 tools/check-upstream-release.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
