@@ -68,11 +68,19 @@ Instead, Mesh exchanges it at Identity for a new token that names only the owner
 
 **What the owner cannot see.** The token does not name the app the caller started from. The engine can record that chain only with a preview feature, which stays off.
 
-**Revocation.** After a token is revoked, or its person signs out, it can no longer be exchanged. **A token already exchanged from it stays valid until it expires, even for introspection.** The engine keeps no session for exchanged tokens. This is true for people and service accounts. So:
+**Revocation.** What happens to a token that was already exchanged:
+
+| Event | New exchanges | Token already exchanged, checked online |
+| --- | --- | --- |
+| The person signs out, or an administrator signs them out | Refused at once | Refused at once |
+| The intermediary's registration is disabled | Refused at once | Refused at once |
+| Only the caller's own token is revoked (person or service account) | Refused at once | **Accepted until it expires** |
+
+The last row is how the engine works, not a choice. So:
 
 - Forwarding is for reads only. The generator refuses other scopes.
 - The intermediary checks the caller's original token online before the exchange, and again before it discloses the answer.
-- The owner still checks the exchanged token online. That catches two emergency actions, which do end it at once: an administrator signs the person out everywhere, or disables the intermediary.
+- The owner still checks the exchanged token online, to catch the first two rows.
 
 An exchange is one extra request to Identity per call, and fails if Identity is unavailable.
 

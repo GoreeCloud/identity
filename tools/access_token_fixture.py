@@ -230,9 +230,9 @@ def qualify_exchange(label, command, config, cert, person_tokens, service_token,
                 raise AssertionError(reason) from error
         print(label + "exchange for an owning service, its lifetime limit and every refused exchange passed.", flush=True)
 
-        # The engine keeps no session for an exchanged token. Ending the original
-        # stops new exchanges, but not a token that was already exchanged. These
-        # checks record that, so that an engine update that changes it is noticed.
+        # Revoking one token stops new exchanges, but not a token already
+        # exchanged from it. These checks record that, so that an engine update
+        # that changes it is noticed.
         changed = "Exchanged-token revocation changed: update the profile"
         swapped = exchange(token)
         revoke(token, "mesh-desktop")
@@ -244,26 +244,24 @@ def qualify_exchange(label, command, config, cert, person_tokens, service_token,
         assert at_owner(swapped, True)["ok"], changed
         exchange(worker, expected=refused_codes)
 
-        person = person_tokens()
-        swapped = exchange(person["access_token"])
-        sign_out(person["refresh_token"])
-        assert at_owner(swapped, True)["ok"], changed
-        exchange(person["access_token"], expected=refused_codes)
+        # An exchanged token stays linked to the person's sign-in, so ending the
+        # sign-in ends it at once.
+        for end in (lambda tokens: sign_out(tokens["refresh_token"]),
+                    lambda tokens: log_out(payload(tokens["access_token"])["sub"])):
+            person = person_tokens()
+            swapped = exchange(person["access_token"])
+            assert at_owner(swapped, True)["ok"]
+            end(person)
+            assert at_owner(swapped)["ok"] and not at_owner(swapped, True)["ok"]
+            exchange(person["access_token"], expected=refused_codes)
 
-        # Two actions do end an exchanged token at once.
-        token = person_tokens()["access_token"]
-        swapped = exchange(token)
-        time.sleep(2)  # The engine compares whole seconds.
-        log_out(payload(token)["sub"])
-        assert at_owner(swapped)["ok"] and not at_owner(swapped, True)["ok"]
-        exchange(token, expected=refused_codes)
-
+        # Disabling the intermediary ends the tokens it holds for anyone.
         swapped = exchange(service_token("relay-worker"))
         assert at_owner(swapped, True)["ok"]
         disable("mesh-api")
         assert not at_owner(swapped, True)["ok"]
-        print(label + "revocation and sign-out stop new exchanges, but an exchanged token lasts until expiry unless an "
-              "administrator signs the person out everywhere or disables the intermediary.", flush=True)
+        print(label + "revocation stops new exchanges but an exchanged token lasts until expiry; sign-out and "
+              "disabling the intermediary end it at once.", flush=True)
 
 
 def qualify_access_tokens(*args):
