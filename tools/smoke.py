@@ -24,6 +24,7 @@ from dynamic_consumer import qualify_dynamic
 from dynamic_website import qualify_website
 from mariadb_recovery import restore_database
 from identity_spaces_fixture import qualify_identity_spaces
+from access_token_fixture import qualify_access_tokens
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -285,6 +286,10 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             qualify_dynamic(request, new_opener, LoginForm, base, realm, token, "native-user", user_password, cert)
             qualify_website(request, new_opener, LoginForm, base, realm, token, "native-user", user_password, cert, key)
             qualify_identity_spaces(request, new_opener, LoginForm, challenge, base, token)
+            # Default admin tokens last one minute, so longer stages request their own.
+            fresh_token = lambda: json.loads(request(token_path, data=credentials))["access_token"]
+            qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
+            token = fresh_token()
 
             # Administrative logout must revoke all of the user's server-side sessions,
             # not merely clear a single browser cookie.
