@@ -89,16 +89,25 @@ def test_service(command, config, cert):
 
 
 @contextmanager
-def disposable_owner():
-    """Run the pinned Wardveil on loopback with random credentials and no data."""
+def disposable_owner(callers=None):
+    """Run the pinned Wardveil on loopback with random credentials and no data.
+
+    With callers, Wardveil decides about each caller and has no shared status credential.
+    """
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     url, credential = f"http://127.0.0.1:{port}", secrets.token_hex(32)
     with tempfile.TemporaryDirectory() as data:
+        mode = {"WARDVEIL_STATUS_TOKEN": credential}
+        if callers:
+            path = data + "/callers.json"
+            with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+                json.dump(callers, file)
+            mode = {"WARDVEIL_STATUS_CALLERS": path}
         process = subprocess.Popen([os.environ["IDENTITY_CI_WARDVEIL"]], cwd=data, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={
-            "WARDVEIL_LISTEN": f"127.0.0.1:{port}", "WARDVEIL_DATA_DIR": data + "/journal", "WARDVEIL_STATUS_TOKEN": credential,
+            "WARDVEIL_LISTEN": f"127.0.0.1:{port}", "WARDVEIL_DATA_DIR": data + "/journal", **mode,
             "WARDVEIL_INGEST_TOKEN": secrets.token_hex(32), "WARDVEIL_READ_TOKEN": secrets.token_hex(32)})
 
         def stop():
@@ -117,14 +126,14 @@ def disposable_owner():
         try:
             for _ in range(100):
                 try:
-                    assert status(credential) == 200
+                    assert status(credential) == (401 if callers else 200)
                     break
                 except (urllib.error.URLError, OSError):
                     assert process.poll() is None, "Wardveil stopped"
                     time.sleep(0.1)
             else:
                 raise AssertionError("Wardveil did not start")
-            yield {"url": url, "credential": credential}, status, stop
+            yield {"url": url, **({"forward": OWNER_SCOPE} if callers else {"credential": credential})}, status, stop
         finally:
             stop()
 
@@ -232,6 +241,30 @@ def qualify_forwarded_read(label, command, config, cert, person_tokens, service_
         expect(read(token, "alpha"), False, 0, "signed out before the read")
         assert len(seen) == 6
     print(label + "exchanged token for each read, the owner's own decision, and revocation and sign-out during a read passed.", flush=True)
+
+
+def qualify_wardveil_decision(label, command, config, cert, person_tokens, service_token, sign_out, owner_secret):
+    """The whole path: engine token, Mesh, exchanged token, and Wardveil's own decision."""
+    if not (os.environ.get("IDENTITY_CI_WARDVEIL") and os.environ.get("IDENTITY_CI_MESH_RECOVERY")):
+        assert os.environ.get("GITHUB_ACTIONS") != "true", "Hosted runs require Wardveil and the Mesh worker"
+        print(label + "Wardveil's own decision SKIPPED in this local run.", flush=True)
+        return
+    person, worker = person_tokens(), service_token("relay-worker")
+    token = person["access_token"]
+    # Mesh allows the person and the service account. Wardveil lists only the person.
+    callers = {"issuer": config["issuer"], "secret": owner_secret, "ca_file": str(cert),
+               "intermediaries": ["mesh-api"], "readers": [payload(token)["sub"]]}
+    with (disposable_owner(callers) as (owner, status, stop),
+          owner_reads(command, config, cert, owner) as (read, expect)):
+        expect(read(token, "alpha"), True, 1, "person listed by Wardveil")
+        expect(read(worker, "beta"), False, 1, "service account refused by Wardveil")
+        expect(read("", "alpha"), False, 0, "anonymous")
+        expect(read(token, "beta"), False, 0, "refused by Mesh")
+        assert status(token) == 401 and status(worker) == 401, "Wardveil must refuse a token made for Mesh"
+        expect(read(token, "alpha", during=lambda: sign_out(person["refresh_token"])), False, 1, "signed out during the read")
+        expect(read(token, "alpha"), False, 0, "signed out before the read")
+        expect(read(person_tokens()["access_token"], "alpha"), True, 1, "signed in again")
+    print(label + "Wardveil decided for the real caller: listed person served, service account that Mesh allows refused.", flush=True)
 
 
 def qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, foreign_realm):
@@ -573,6 +606,7 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
     if name == "mesh":
         qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, realms[1])
         qualify_forwarded_read(label, command, config, cert, person_tokens, service_token, revoke, sign_out, keys[realm]["wardveil-api"])
+        qualify_wardveil_decision(label, command, config, cert, person_tokens, service_token, sign_out, keys[realm]["wardveil-api"])
     else:
         # Mesh is an intermediary, not an owner, so its verifier does not accept them.
         qualify_exchange(label, command, config, cert, person_tokens, service_token, exchange, revoke, sign_out, log_out, disable,

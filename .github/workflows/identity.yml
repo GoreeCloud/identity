@@ -112,19 +112,21 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/wardveil
-          ref: 4440ec41edda5bbbc7ecd42a3c69dfc4cbe67559
+          ref: 0b9efd59a31420540a892c692e2d7cf87dbebaa1
           path: .wardveil-review
           persist-credentials: false
       - name: Build the pinned Wardveil status owner
         working-directory: .wardveil-review
         env:
           GOFLAGS: '-mod=readonly'
-          GOPROXY: 'off'
           GOTOOLCHAIN: 'local'
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 4440ec41edda5bbbc7ecd42a3c69dfc4cbe67559
+          test "$(git rev-parse HEAD)" = 0b9efd59a31420540a892c692e2d7cf87dbebaa1
+          go mod download
+          go mod verify
+          export GOPROXY=off
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/wardveil-owner" ./cmd/wardveil
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
