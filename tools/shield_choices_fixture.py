@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import subprocess
 import sys
 import tempfile
 import urllib.parse
@@ -26,6 +27,12 @@ METRICS, REMOTE = "demo-local-metrics", "demo-remote-assistance"
 LABEL = "GoreeShield choices: "
 
 
+def new_key(path):
+    """Make a key file with this repository's own command and return its public half."""
+    command = str(Path(os.environ["IDENTITY_CI_SIGNED_CLIENT"], "client-key").resolve(strict=True))
+    return json.loads(subprocess.run([command, "new", "--out", str(path)], check=True, capture_output=True, text=True, timeout=20).stdout)
+
+
 def qualify_shield_choices(request, new_opener, LoginForm, challenge, base, fresh_admin, cert):
     command = os.environ.get("IDENTITY_CI_SHIELD_CHECK")
     if not command:
@@ -36,7 +43,9 @@ def qualify_shield_choices(request, new_opener, LoginForm, challenge, base, fres
 
     # The same two usernames exist in both Spaces, as different people.
     people = {realm: {name: secrets.token_urlsafe(48) for name in ("alex", "blair")} for realm in (MAIN, OTHER)}
-    keys = {realm: {name: secrets.token_urlsafe(48) for name in ("shield-api", "mesh-api", "shield-worker")} for realm in (MAIN, OTHER)}
+    keys = {realm: {name: secrets.token_urlsafe(48) for name in ("mesh-api", "shield-worker")} for realm in (MAIN, OTHER)}
+    key_folder = tempfile.TemporaryDirectory()
+    key_files = {realm: key_folder.name + "/" + realm + ".key" for realm in (MAIN, OTHER)}
 
     def admin(realm, path="", **kwargs):
         return request("/admin/realms/" + realm + path, token=fresh_admin(), **kwargs)
@@ -52,8 +61,9 @@ def qualify_shield_choices(request, new_opener, LoginForm, challenge, base, fres
                        "credentials": [{"type": "password", "value": password, "temporary": False}]}
                       for name, password in people[realm].items()]})
         scopes = [READ, WRITE, OTHER_SERVICE]
-        for record in (build_api("shield"), build_api("mesh")):
-            admin(realm, "/clients", expected=201, payload={**record, "enabled": True, "secret": keys[realm][record["clientId"]]})
+        # GoreeShield signs in with its own key in each Space. It has no secret.
+        admin(realm, "/clients", expected=201, payload={**build_api("shield", public_keys=new_key(key_files[realm])), "enabled": True})
+        admin(realm, "/clients", expected=201, payload={**build_api("mesh"), "enabled": True, "secret": keys[realm]["mesh-api"]})
         for scope in scopes:
             admin(realm, "/client-scopes", expected=201, payload=build_scope(scope))
         admin(realm, "/clients", expected=201,
@@ -91,7 +101,7 @@ def qualify_shield_choices(request, new_opener, LoginForm, challenge, base, fres
 
     with tempfile.TemporaryDirectory() as folder:
         def config(realm, **changes):
-            return {"issuer": base + "/realms/" + realm, "secret": keys[realm]["shield-api"], "clients": ["shield-app"],
+            return {"issuer": base + "/realms/" + realm, "key": key_files[realm], "clients": ["shield-app"],
                     "instance": "fixture-home", "directory": folder + "/choices", **changes}
 
         def actions(service):
@@ -169,8 +179,8 @@ def qualify_shield_choices(request, new_opener, LoginForm, challenge, base, fres
             allow(namesake, METRICS)
             refused(second, "denied")
 
-        # GoreeShield restarts without a working credential: refuse, change nothing.
-        with test_service([command], config(MAIN, secret=secrets.token_urlsafe(48)), cert) as service:
+        # GoreeShield restarts with another Space's key: refuse, change nothing.
+        with test_service([command], config(MAIN, key=key_files[OTHER]), cert) as service:
             actions(service)[3](second, "unavailable")
         with test_service([command], config(MAIN), cert) as service:
             do, allowed, _, _ = actions(service)
