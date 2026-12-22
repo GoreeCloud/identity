@@ -491,6 +491,6 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
     if name == "mesh":
         qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, realms[1])
     else:
-        # Mesh's verifier does not accept intermediaries until this rule is approved.
+        # Mesh is an intermediary, not an owner, so its verifier does not accept them.
         qualify_exchange(label, command, config, cert, person_tokens, service_token, exchange, revoke, sign_out, log_out, disable,
                          keys[realm]["wardveil-api"], realms[1])

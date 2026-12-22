@@ -2,10 +2,10 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T09:30:00+00:00 |
-| Status | Approved by the founder on December 21, 2026, except [calling another service for a caller](#calling-another-service-for-a-caller), which is a proposal; tested only in disposable fixtures; no deployment |
+| Last edited | 2026-12-22T09:25:00+00:00 |
+| Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
 This profile says what a GoreeCloud service must require of an access token before it answers a call. [Sign In with Identity](SIGN-IN-WITH-IDENTITY.md) covers the other half: how an app signs a person in. GoreeCloud Mesh is the first intended user ([issue #5](https://github.com/GoreeCloud/identity/issues/5)).
@@ -46,8 +46,6 @@ Withdrawing a signing key has the same kind of delay. A running service can trus
 For a planned rotation, add the new key first. Keep the old one published for at least 10 minutes after Identity stops signing with it, so that every token it signed has expired.
 
 ## Calling another service for a caller
-
-> Proposal, December 22, 2026. The founder chose this approach. The rules below are not approved yet.
 
 Sometimes a service answers by reading from another one. Mesh reads a status that Wardveil owns. The owner must still learn who is asking, so that it can decide for itself. The caller's token cannot be passed on, because it names only Mesh.
 
@@ -96,7 +94,7 @@ The generator prints review records. It contacts no server, contains no secret a
 
 ```sh
 python3 integrations/oidc/service_access.py api --service mesh
-python3 integrations/oidc/service_access.py api --service mesh --forwards wardveil.status.read  # proposal
+python3 integrations/oidc/service_access.py api --service mesh --forwards wardveil.status.read
 python3 integrations/oidc/service_access.py scope --scope mesh.status.read
 python3 integrations/oidc/service_access.py person-client --client-id mesh-desktop --kind native --redirect-uri http://127.0.0.1:18772/callback --scope mesh.status.read
 python3 integrations/oidc/service_access.py service-client --client-id relay-worker --scope mesh.status.read
