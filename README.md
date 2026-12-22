@@ -2,7 +2,7 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 0.1 (development draft) |
 | Last edited | 2026-12-22T05:20:00+00:00 |
 | Status | Development candidate; not release-qualified |
@@ -10,7 +10,7 @@
 
 Independent identity and access management.
 
-GoreeCloud Identity is a **Rebranded Import** of Keycloak 26.8.2, independently maintained by GoreeCloud. The imported engine lives in `engines/keycloak/`; it is not a Git submodule or a dependency on GoreeCloud-hosted infrastructure. The account/admin web consoles are excluded; their REST APIs, authentication flows, browser login templates and required theme resources remain.
+GoreeCloud Identity is a **Rebranded Import** of Keycloak 26.8.4, independently maintained by GoreeCloud. The imported engine lives in `engines/keycloak/`; it is not a Git submodule or a dependency on GoreeCloud-hosted infrastructure. The account/admin web consoles are excluded; their REST APIs, authentication flows, browser login templates and required theme resources remain.
 
 ## Development status
 

@@ -68,7 +68,7 @@ When you create a client through the Client Registration Service the response wi
 The registration access token provides access to retrieve the client configuration later, but also to update or delete the client.
 The registration access token is included with the request in the same way as a bearer token or initial access token.
 
-By default, registration access token rotation is enabled. This means a registration access token is only valid once. When the token is used, the response will include a new token. Note that registration access token rotation can be disabled by using link:{adminguide_link}#_client_policies[Client Policies].
+By default, registration access token rotation is enabled. This means a registration access token is only valid once. When the token is used, the response will include a new token. Note that registration access token rotation can be disabled by using link:{adminguide_link}#client_policies[Client Policies].
 
 If a client was created outside of the Client Registration Service it won't have a registration access token associated with it.
 You can create one through the admin console. This can also be useful if you lose the token for a particular client.
@@ -209,7 +209,7 @@ String registrationAccessToken = client.getRegistrationAccessToken();
 
 WARNING: Client Registration Policies apply to requests made through the Client Registration Service. They are not executed for arbitrary Admin REST API requests.
 
-NOTE: The current plans are for the Client Registration Policies to be removed in favor of the Client Policies described in the link:{adminguide_link}#_client_policies[{adminguide_name}].
+NOTE: The current plans are for the Client Registration Policies to be removed in favor of the Client Policies described in the link:{adminguide_link}#client_policies[{adminguide_name}].
 Client Policies are more flexible and support more use case.
 For example the case of enforcing client URIs like the JWKS to link:{adminguide_link}#ssrf[prevent SSRF attacks] allowing only trusted patterns or domains.
 
@@ -233,9 +233,17 @@ when `Consent Required` policy is present etc.
 
 Currently we have these policy implementations:
 
-* Trusted Hosts Policy - You can configure list of trusted hosts and trusted domains. Request to Client Registration Service can be sent just from those hosts or domains.
-Request sent from some untrusted IP will be rejected. URLs of newly registered client must also use just those trusted hosts or domains. For example it won't be allowed
-to set `Redirect URI` of client pointing to some untrusted host. By default, there is not any whitelisted host, so anonymous client registration is de-facto disabled.
+* Trusted Hosts Policy - Configures trusted hosts and domains for registration requests and client URLs.
+When *Client URIs Must Match* is enabled, all supplied client URI fields must use a trusted host or domain on both registration and update.
+This includes root, home and admin URLs, redirect and post-logout redirect URIs, logout endpoints, web origins, JWKS and request URIs,
+the CIBA notification endpoint, logo, policy, terms of service and sector identifier attributes, and SAML endpoints and metadata URLs.
+The policy checks supplied fields regardless of the client's protocol. Add external hosts, such as a logo CDN, to the policy when needed.
+Web origin markers `+`, `*` and `null`, post-logout markers `+` and `-`, and embedded `data:` logos remain accepted.
+Redirect URIs referenced by `+` are checked separately; explicit URLs supplied alongside the marker are also checked.
+Web origins without a scheme and scheme-relative browser URLs, including front-channel logout and its home URL fallback, are checked against their own host.
+Relative logo URLs are checked against the {project_name} frontend host instead of the client's root URL, and their configured values are preserved.
+Redirect paths retain the runtime resolution against the client's root URL, including paths starting with `//`.
+By default, the trusted-host list is empty, so anonymous registration is disabled.
 
 NOTE: {project_name} normalizes loopback addresses to `localhost` to avoid platform-specific
 reverse-DNS differences (for example on Windows a reverse lookup of loopback may return the numeric IP rather than `localhost`). All other trusted domains must be based upon the primary reverse-DNS lookup returned by the platform.
