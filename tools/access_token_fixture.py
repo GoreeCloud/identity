@@ -2,6 +2,7 @@
 import base64
 from contextlib import contextmanager
 import http.cookiejar
+import http.server
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -127,25 +129,21 @@ def disposable_owner():
             stop()
 
 
-def qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, foreign_realm):
-    """One whole read: engine token, Mesh decision, confined worker, Wardveil."""
-    if not (os.environ.get("IDENTITY_CI_WARDVEIL") and os.environ.get("IDENTITY_CI_MESH_RECOVERY")):
-        assert os.environ.get("GITHUB_ACTIONS") != "true", "Hosted runs require Wardveil and the Mesh worker"
-        print(label + "protected Wardveil read SKIPPED in this local run.", flush=True)
-        return
+@contextmanager
+def owner_reads(command, config, cert, owner):
+    """Run Mesh's test service in front of one owner. Each caller may read one instance."""
     recovery = Path(os.environ["IDENTITY_CI_MESH_RECOVERY"]).resolve(strict=True)
-    with disposable_owner() as (owner, status, stop), tempfile.TemporaryDirectory() as state:
+    with tempfile.TemporaryDirectory() as state:
         for instance in ("alpha", "beta"):
             subprocess.run([sys.executable, "-I", "-B", str(recovery / "worker_coordinator.py"), "--initialize", f"{state}/{instance}"],
                            check=True, timeout=10)
-        # Each caller may read exactly one instance.
         owner = {**owner, "scope": SCOPE, "recoveryDir": str(recovery), "stateRoot": state,
                  "allow": {"mesh-desktop": "alpha", "relay-worker": "beta"}}
         with test_service(command, {**config, "owner": owner}, cert) as check:
             reached = 0
 
             def read(token, instance, during=None):
-                """Return the answer, and require that only a real read reaches Wardveil."""
+                """Return the answer, and how many requests reached the owner."""
                 nonlocal reached
                 answer = check.ask({"token": token, "read": instance, "hold": during is not None})
                 if during is not None:
@@ -160,6 +158,90 @@ def qualify_owner_read(label, command, config, cert, person_tokens, service_toke
                 want = {"outcome": "ok", "state": "ready"} if allowed else {"outcome": "unavailable"}
                 assert result == (want, contacted), (reason, result)
 
+            yield read, expect
+
+
+@contextmanager
+def deciding_owner(ask, allowed, seen):
+    """A stand-in owner: it checks each token itself and keeps its own list of subjects."""
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            token = self.headers.get("Authorization", "").removeprefix("Bearer ")
+            result = ask(token, OWNER_SCOPE, True)
+            seen.append((token, result))
+            permitted = self.path == "/v1/status" and result["ok"] and result["principal"]["subject"] in allowed
+            now = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+            body = json.dumps({"schema_version": "wardveil.status.v1", "state": "ok", "observed_at": now}, separators=(",", ":")).encode() + b"\n"
+            self.send_response(200 if permitted else 403)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body) if permitted else 0))
+            self.end_headers()
+            if permitted:
+                self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
+def qualify_forwarded_read(label, command, config, cert, person_tokens, service_token, revoke, sign_out, owner_secret):
+    """Mesh swaps its caller's engine token, and the owner decides for the real caller."""
+    if not os.environ.get("IDENTITY_CI_MESH_RECOVERY"):
+        assert os.environ.get("GITHUB_ACTIONS") != "true", "Hosted runs require the Mesh worker"
+        print(label + "read decided by the owner SKIPPED in this local run.", flush=True)
+        return
+    reference = ["node", str(ROOT / "integrations/oidc/consumer-fixture/access-token-service.mjs")]
+    checks = {**config, "audience": "wardveil-api", "secret": owner_secret, "callers": {"mesh-api": "intermediary"}}
+    person, worker = person_tokens(), service_token("relay-worker")
+    token = person["access_token"]
+    subjects = {"person": payload(token)["sub"], "service": payload(worker)["sub"]}
+    allowed, seen = set(subjects.values()), []
+    with (test_service(reference, checks, cert) as ask, deciding_owner(ask, allowed, seen) as url,
+          owner_reads(command, config, cert, {"url": url, "forward": OWNER_SCOPE}) as (read, expect)):
+        for original, instance, caller in ((token, "alpha", "person"), (worker, "beta", "service")):
+            expect(read(original, instance), True, 1, caller)
+            sent, result = seen[-1]
+            principal = result["principal"]
+            assert sent != original and payload(sent)["aud"] == "wardveil-api"
+            assert (principal["subject"], principal["callerType"], principal["clientId"], principal["intermediary"]) == (
+                subjects[caller], caller, "mesh-api", True)
+        expect(read("", "alpha"), False, 0, "anonymous")
+        expect(read(token, "beta"), False, 0, "refused by Mesh")
+
+        # Mesh allows both callers. Only the owner tells them apart.
+        allowed.discard(subjects["person"])
+        expect(read(token, "alpha"), False, 1, "refused by the owner")
+        expect(read(worker, "beta"), True, 1, "other caller unaffected")
+        allowed.add(subjects["person"])
+
+        # The owner has already accepted the exchanged token when the original
+        # ends. Mesh's second check must hide the answer.
+        expect(read(worker, "beta", during=lambda: revoke(worker)), False, 1, "revoked during the read")
+        assert seen[-1][1]["ok"]
+        expect(read(worker, "beta"), False, 0, "revoked before the read")
+        expect(read(token, "alpha", during=lambda: sign_out(person["refresh_token"])), False, 1, "signed out during the read")
+        expect(read(token, "alpha"), False, 0, "signed out before the read")
+        assert len(seen) == 6
+    print(label + "exchanged token for each read, the owner's own decision, and revocation and sign-out during a read passed.", flush=True)
+
+
+def qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, foreign_realm):
+    """One whole read: engine token, Mesh decision, confined worker, Wardveil."""
+    if not (os.environ.get("IDENTITY_CI_WARDVEIL") and os.environ.get("IDENTITY_CI_MESH_RECOVERY")):
+        assert os.environ.get("GITHUB_ACTIONS") != "true", "Hosted runs require Wardveil and the Mesh worker"
+        print(label + "protected Wardveil read SKIPPED in this local run.", flush=True)
+        return
+    with disposable_owner() as (owner, status, stop):
+        with owner_reads(command, config, cert, owner) as (read, expect):
             person, worker = person_tokens(), service_token("relay-worker")
             token = person["access_token"]
             expect(read(token, "alpha"), True, 1, "person")
@@ -490,6 +572,7 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
 
     if name == "mesh":
         qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, realms[1])
+        qualify_forwarded_read(label, command, config, cert, person_tokens, service_token, revoke, sign_out, keys[realm]["wardveil-api"])
     else:
         # Mesh is an intermediary, not an owner, so its verifier does not accept them.
         qualify_exchange(label, command, config, cert, person_tokens, service_token, exchange, revoke, sign_out, log_out, disable,
