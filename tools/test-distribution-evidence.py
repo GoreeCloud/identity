@@ -26,7 +26,7 @@ class DistributionEvidenceTests(unittest.TestCase):
             vendor.writestr("unrelated/other.png", b"not a theme asset")
         path = directory / "fixture.zip"
         with zipfile.ZipFile(path, "w") as archive:
-            archive.writestr("server/lib/keycloak-themes-vendor-26.8.2.jar", jar.getvalue())
+            archive.writestr("server/lib/keycloak-themes-vendor-26.8.4.jar", jar.getvalue())
             for prefix, version in evidence.REVIEWED_JARS.items():
                 dependency = io.BytesIO()
                 with zipfile.ZipFile(dependency, "w") as jar:

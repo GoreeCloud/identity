@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 root = pathlib.Path(__file__).resolve().parents[1]
 engine = root / "engines/keycloak"
 assert (root / "LICENSE").read_bytes() == (engine / "LICENSE.txt").read_bytes()
-assert "e514445f9dcdabc5bdcf67cab56c1e49655de067" in (root / "UPSTREAM.md").read_text()
+assert "25276dfef2cd63ca74882346ba44a4d90cf31488" in (root / "UPSTREAM.md").read_text()
 for path in ["js/apps", "js/libs/ui-shared", "js/libs/keycloak-admin-client", "operator", ".github"]:
     assert not (engine / path).exists(), path
 for path in ["services", "core", "crypto", "authz", "server-spi", "server-spi-private", "model", "quarkus", "themes", "js/themes-vendor"]:

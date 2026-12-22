@@ -2,8 +2,9 @@
 
 - Classification: Rebranded Import.
 - Source: https://github.com/keycloak/keycloak
-- Tag: 26.8.2
-- Commit: e514445f9dcdabc5bdcf67cab56c1e49655de067
+- Tag: 26.8.4
+- Commit: 25276dfef2cd63ca74882346ba44a4d90cf31488
+- First import: 26.8.2, commit e514445f9dcdabc5bdcf67cab56c1e49655de067
 - License: Apache-2.0; retained components keep their original terms.
 - Imported using a Git archive of the exact commit, not a submodule or fork dependency.
 
@@ -20,3 +21,14 @@ Account REST routing is independent of console theme initialization; removed con
 The console-free vendor build excludes React, React DOM, the associated Rollup replacement plugin, and unused console-era root JavaScript development dependencies. The refreshed pnpm 11.1.1 lockfile contains 101 package resolutions (previously 1,004); no new resolutions or changed retained resolution integrity were observed. PatternFly variants, rfc4648 and the existing upstream OIDC iframe crypto shim remain because retained authentication resources reference them. Independent security review of the iframe fallback is outstanding.
 
 GoreeCloud Identity no longer emulates Web Crypto for nonsecure contexts in the OIDC session-status iframe. Session monitoring requires browser-native secure-context digest support and returns an error on unavailable storage/network/cryptography or mismatched client/origin. The upstream iframe compatibility shim and its bundler were removed; secure login/passkey assets remain. No changes to server token signing or encryption algorithms.
+
+## Security update to 26.8.4
+
+Upstream 26.8.3 (December 15, 2026) and 26.8.4 (December 21, 2026) fix a large set of published vulnerabilities in the 26.8.2 code this repository imported. See the [26.8.3](https://github.com/keycloak/keycloak/releases/tag/26.8.3) and [26.8.4](https://github.com/keycloak/keycloak/releases/tag/26.8.4) release notes.
+
+The update copies every upstream change between the two exact commits, except in the parts excluded from the import. Six files that also carry local changes merged without conflict. Four needed a decision:
+
+- `pom.xml`: kept the reviewed Guava override. Upstream now uses the MariaDB driver version that was already applied here.
+- `js/package.json`, `js/themes-vendor/package.json` and `js/pnpm-lock.yaml`: kept the local console-free versions. Upstream changed only build tools that are not used here. All seven locked packages are identical in 26.8.4.
+
+An automated scan of the 26.8.2 distribution reported no findings while these fixes were already public. Check upstream releases directly as well; a clean scan is not evidence that the engine is current.

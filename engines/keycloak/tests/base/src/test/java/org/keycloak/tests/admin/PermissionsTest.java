@@ -17,6 +17,7 @@
 
 package org.keycloak.tests.admin;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,6 +27,7 @@ import java.util.stream.Stream;
 import jakarta.ws.rs.ForbiddenException;
 import jakarta.ws.rs.core.Response;
 
+import org.keycloak.admin.client.Keycloak;
 import org.keycloak.admin.client.resource.RealmResource;
 import org.keycloak.models.AdminRoles;
 import org.keycloak.models.Constants;
@@ -858,6 +860,49 @@ public class PermissionsTest extends AbstractPermissionsTest {
                 clients.get(AdminRoles.MANAGE_CLIENTS), false);
     }
 
+    /**
+     * The realm-level default and optional client scopes determine which client scopes every newly created
+     * client receives, so changing them requires manage-realm. Managing an individual client scope still only
+     * requires manage-clients, and reading the realm-level lists still only requires view access on clients.
+     */
+    @Test
+    public void realmDefaultClientScopes() {
+        ClientScopeRepresentation scope = new ClientScopeRepresentation();
+        scope.setName("realm-default-scope-permissions-test");
+        scope.setProtocol("openid-connect");
+        String scopeId = ApiUtil.getCreatedId(managedRealm1.admin().clientScopes().create(scope));
+        managedRealm1.cleanup().add(r -> r.clientScopes().get(scopeId).remove());
+
+        Invocation addDefault = realm -> realm.addDefaultDefaultClientScope(scopeId);
+        Invocation removeDefault = realm -> realm.removeDefaultDefaultClientScope(scopeId);
+        Invocation addOptional = realm -> realm.addDefaultOptionalClientScope(scopeId);
+        Invocation removeOptional = realm -> realm.removeDefaultOptionalClientScope(scopeId);
+
+        // manage-clients is enough to manage the client scope itself, but not to make it a realm default
+        invoke(addDefault, clients.get("none"), false);
+        invoke(addDefault, clients.get("master-none"), false);
+        invoke(addDefault, clients.get(AdminRoles.VIEW_REALM), false);
+        invoke(addDefault, clients.get(AdminRoles.MANAGE_CLIENTS), false);
+        invoke(removeDefault, clients.get(AdminRoles.MANAGE_CLIENTS), false);
+        invoke(addOptional, clients.get(AdminRoles.MANAGE_CLIENTS), false);
+        invoke(removeOptional, clients.get(AdminRoles.MANAGE_CLIENTS), false);
+
+        invoke(addDefault, clients.get(AdminRoles.MANAGE_REALM), true);
+        invoke(removeDefault, clients.get(AdminRoles.MANAGE_REALM), true);
+        invoke(addOptional, clients.get(AdminRoles.MANAGE_REALM), true);
+        invoke(removeOptional, clients.get(AdminRoles.MANAGE_REALM), true);
+
+        invoke(addDefault, clients.get(AdminRoles.REALM_ADMIN), true);
+        invoke(removeDefault, clients.get(AdminRoles.REALM_ADMIN), true);
+        invoke(addDefault, clients.get("master-admin"), true);
+        invoke(removeDefault, clients.get("master-admin"), true);
+
+        // reading the realm-level lists is unchanged
+        invoke(realm -> realm.getDefaultDefaultClientScopes(), clients.get(AdminRoles.VIEW_CLIENTS), true);
+        invoke(realm -> realm.getDefaultOptionalClientScopes(), clients.get(AdminRoles.VIEW_CLIENTS), true);
+        invoke(realm -> realm.getDefaultDefaultClientScopes(), clients.get(AdminRoles.MANAGE_CLIENTS), true);
+    }
+
     @Test
     public void clientInitialAccess() {
         invoke(realm -> realm.clientInitialAccess().list(), Resource.CLIENT, false);
@@ -1084,6 +1129,57 @@ public class PermissionsTest extends AbstractPermissionsTest {
     }
 
     @Test
+    public void federatedIdentityLinksPermissions() {
+        IdentityProviderRepresentation idp = new IdentityProviderRepresentation();
+        idp.setAlias("fed-links-permissions-idp");
+        idp.setProviderId("oidc");
+        idp.setEnabled(true);
+        managedRealm1.admin().identityProviders().create(idp).close();
+        managedRealm1.cleanup().add(r -> r.identityProviders().get(idp.getAlias()).remove());
+
+        String targetUserId = ApiUtil.getCreatedId(managedRealm1.admin().users()
+                .create(UserBuilder.create().username("fed-links-permissions-user").enabled(true).build()));
+        managedRealm1.cleanup().add(r -> r.users().get(targetUserId).remove());
+
+        // viewing the providers the user is linked to only requires view-users
+        invoke(realm -> realm.users().get(targetUserId).getFederatedIdentityLinks(true, null, null, null),
+                clients.get("none"), false);
+        invoke(realm -> realm.users().get(targetUserId).getFederatedIdentityLinks(true, null, null, null),
+                clients.get(AdminRoles.VIEW_USERS), true);
+
+        // listing providers available to link requires BOTH manage-users and view-identity-providers;
+        // neither permission alone is enough
+        invoke(realm -> realm.users().get(targetUserId).getFederatedIdentityLinks(false, null, null, null),
+                clients.get(AdminRoles.VIEW_USERS), false);
+        invoke(realm -> realm.users().get(targetUserId).getFederatedIdentityLinks(false, null, null, null),
+                clients.get(AdminRoles.MANAGE_USERS), false);
+        invoke(realm -> realm.users().get(targetUserId).getFederatedIdentityLinks(false, null, null, null),
+                clients.get(AdminRoles.VIEW_IDENTITY_PROVIDERS), false);
+
+        // name/email must be set, otherwise the User Profile "Update Profile" required action is dynamically
+        // triggered on login and the password grant below fails with "Account is not fully set up"
+        String comboUserUuid = ApiUtil.getCreatedId(managedRealm1.admin().users()
+                .create(UserBuilder.create().username("fed-links-combo").password("password").enabled(true)
+                        .name("fed-links-combo", "fed-links-combo").email("fed-links-combo@localhost.com").build()));
+        managedRealm1.cleanup().add(r -> r.users().get(comboUserUuid).remove());
+
+        ClientRepresentation realmMgmtClient = managedRealm1.admin().clients()
+                .findByClientId(Constants.REALM_MANAGEMENT_CLIENT_ID).get(0);
+        RoleRepresentation manageUsersRole = managedRealm1.admin().clients().get(realmMgmtClient.getId())
+                .roles().get(AdminRoles.MANAGE_USERS).toRepresentation();
+        RoleRepresentation viewIdentityProvidersRole = managedRealm1.admin().clients().get(realmMgmtClient.getId())
+                .roles().get(AdminRoles.VIEW_IDENTITY_PROVIDERS).toRepresentation();
+        managedRealm1.admin().users().get(comboUserUuid).roles().clientLevel(realmMgmtClient.getId())
+                .add(List.of(manageUsersRole, viewIdentityProvidersRole));
+
+        Keycloak comboClient = adminClientFactory.create().realm(REALM_NAME)
+                .username("fed-links-combo").password("password").clientId("test-client").build();
+
+        invoke(realm -> realm.users().get(targetUserId).getFederatedIdentityLinks(false, null, null, null),
+                comboClient, true);
+    }
+
+    @Test
     public void realmRoleMappingsVisibleWithManageUsers() {
         String roleName = "role-mapping-visibility";
         RoleRepresentation role = new RoleRepresentation();
@@ -1101,6 +1197,7 @@ public class PermissionsTest extends AbstractPermissionsTest {
                 .add(GroupBuilder.create().name("role-mapping-group").build()));
         managedRealm1.cleanup().add(r -> r.groups().group(groupUuid).remove());
         managedRealm1.admin().groups().group(groupUuid).roles().realmLevel().add(List.of(createdRole));
+        managedRealm1.admin().users().get(userUuid).joinGroup(groupUuid);
 
         String clientUuid = ApiUtil.getCreatedId(managedRealm1.admin().clients()
                 .create(ClientBuilder.create().clientId("role-mapping-client").build()));
@@ -1110,6 +1207,14 @@ public class PermissionsTest extends AbstractPermissionsTest {
         RoleRepresentation clientRole = managedRealm1.admin().clients().get(clientUuid).roles().get(clientRoleName).toRepresentation();
         managedRealm1.admin().users().get(userUuid).roles().clientLevel(clientUuid).add(List.of(clientRole));
         managedRealm1.admin().groups().group(groupUuid).roles().clientLevel(clientUuid).add(List.of(clientRole));
+
+        String childUuid;
+        try (Response response = managedRealm1.admin().groups().group(groupUuid)
+                .subGroup(GroupBuilder.create().name("role-mapping-group-child").build())) {
+            childUuid = ApiUtil.getCreatedId(response);
+        }
+        managedRealm1.admin().groups().group(childUuid).roles().realmLevel().add(List.of(createdRole));
+        managedRealm1.admin().groups().group(childUuid).roles().clientLevel(clientUuid).add(List.of(clientRole));
 
         RealmResource manageUsers = clients.get(AdminRoles.MANAGE_USERS).realm(REALM_NAME);
 
@@ -1130,10 +1235,20 @@ public class PermissionsTest extends AbstractPermissionsTest {
         assertThat(roleNames(manageUsers.groups().group(groupUuid).roles().clientLevel(clientUuid).listEffective()), Matchers.hasItem(clientRoleName));
 
         // the group representation follows the same rule
-        GroupRepresentation groupRep = manageUsers.groups().group(groupUuid).toRepresentation();
-        assertThat(groupRep.getRealmRoles(), Matchers.hasItem(roleName));
-        assertThat(groupRep.getClientRoles(), Matchers.hasKey("role-mapping-client"));
-        assertThat(groupRep.getClientRoles().get("role-mapping-client"), Matchers.hasItem(clientRoleName));
+        for (GroupRepresentation groupRep : List.of(
+                manageUsers.groups().group(groupUuid).toRepresentation(),
+                manageUsers.getGroupByPath("/role-mapping-group"))) {
+            assertThat(groupRep.getRealmRoles(), Matchers.hasItem(roleName));
+            assertThat(groupRep.getClientRoles(), Matchers.hasKey("role-mapping-client"));
+            assertThat(groupRep.getClientRoles().get("role-mapping-client"), Matchers.hasItem(clientRoleName));
+        }
+
+        // full group listings follow the same rule
+        for (GroupRepresentation rep : groupListings(AdminRoles.MANAGE_USERS, userUuid, groupUuid, childUuid, false)) {
+            assertThat(rep.getRealmRoles(), Matchers.hasItem(roleName));
+            assertThat(rep.getClientRoles(), Matchers.hasKey("role-mapping-client"));
+            assertThat(rep.getClientRoles().get("role-mapping-client"), Matchers.hasItem(clientRoleName));
+        }
 
         RealmResource viewUsers = clients.get(AdminRoles.VIEW_USERS).realm(REALM_NAME);
 
@@ -1145,11 +1260,28 @@ public class PermissionsTest extends AbstractPermissionsTest {
         assertThat(viewUsers.users().get(userUuid).roles().clientLevel(clientUuid).listEffective(), Matchers.empty());
         assertThat(viewUsers.groups().group(groupUuid).roles().clientLevel(clientUuid).listAll(), Matchers.empty());
         assertThat(viewUsers.groups().group(groupUuid).roles().clientLevel(clientUuid).listEffective(), Matchers.empty());
-        GroupRepresentation viewUsersGroupRep = viewUsers.groups().group(groupUuid).toRepresentation();
-        assertThat(viewUsersGroupRep.getRealmRoles() == null ? List.<String>of() : viewUsersGroupRep.getRealmRoles(),
-                Matchers.not(Matchers.hasItem(roleName)));
-        assertThat(viewUsersGroupRep.getClientRoles() == null ? Map.<String, List<String>>of() : viewUsersGroupRep.getClientRoles(),
-                Matchers.not(Matchers.hasKey("role-mapping-client")));
+        for (GroupRepresentation viewUsersGroupRep : List.of(
+                viewUsers.groups().group(groupUuid).toRepresentation(),
+                viewUsers.getGroupByPath("/role-mapping-group"))) {
+            assertThat(viewUsersGroupRep.getRealmRoles() == null ? List.<String>of() : viewUsersGroupRep.getRealmRoles(),
+                    Matchers.not(Matchers.hasItem(roleName)));
+            assertThat(viewUsersGroupRep.getClientRoles() == null ? Map.<String, List<String>>of() : viewUsersGroupRep.getClientRoles(),
+                    Matchers.not(Matchers.hasKey("role-mapping-client")));
+        }
+        for (GroupRepresentation rep : groupListings(AdminRoles.VIEW_USERS, userUuid, groupUuid, childUuid, false)) {
+            assertThat(rep.getRealmRoles() == null ? List.<String>of() : rep.getRealmRoles(),
+                    Matchers.not(Matchers.hasItem(roleName)));
+            assertThat(rep.getClientRoles() == null ? Map.<String, List<String>>of() : rep.getClientRoles(),
+                    Matchers.not(Matchers.hasKey("role-mapping-client")));
+        }
+
+        for (String adminRole : List.of(AdminRoles.MANAGE_USERS, AdminRoles.VIEW_USERS)) {
+            for (GroupRepresentation rep : groupListings(adminRole, userUuid, groupUuid, childUuid, true)) {
+                assertThat(rep.getRealmRoles(), Matchers.nullValue());
+                assertThat(rep.getClientRoles(), Matchers.nullValue());
+                assertThat(rep.getAttributes(), Matchers.nullValue());
+            }
+        }
 
         // being able to view (and map) the role does not grant management of the role itself
         String roleId = createdRole.getId();
@@ -1171,6 +1303,38 @@ public class PermissionsTest extends AbstractPermissionsTest {
 
     private static List<String> roleNames(List<RoleRepresentation> roles) {
         return roles.stream().map(RoleRepresentation::getName).toList();
+    }
+
+    /**
+     * Returns parent and child representations as produced by the listing endpoints:
+     * {@code GET /groups} (hierarchy and flat) and {@code GET /users/{id}/groups}.
+     */
+    private List<GroupRepresentation> groupListings(String adminRole, String userUuid, String groupUuid, String childUuid, boolean briefRepresentation) {
+        RealmResource realm = clients.get(adminRole).realm(REALM_NAME);
+        List<GroupRepresentation> reps = new ArrayList<>();
+        reps.add(singleGroup(realm.users().get(userUuid).groups("role-mapping-group", null, null, briefRepresentation), groupUuid));
+
+        for (String groupName : List.of("role-mapping-group", "role-mapping-group-child")) {
+            boolean searchChild = groupName.endsWith("-child");
+            GroupRepresentation root = singleGroup(
+                    realm.groups().groups(groupName, true, null, null, briefRepresentation), groupUuid);
+            reps.add(root);
+            if (searchChild) {
+                reps.add(singleGroup(root.getSubGroups(), childUuid));
+            }
+
+            List<GroupRepresentation> flat = realm.groups().groups(groupName, true, null, null, briefRepresentation, true, false);
+            reps.add(singleGroup(flat, searchChild ? childUuid : groupUuid));
+        }
+
+        return reps;
+    }
+
+    private static GroupRepresentation singleGroup(List<GroupRepresentation> groups, String groupUuid) {
+        assertThat(groups, Matchers.hasSize(1));
+        GroupRepresentation group = groups.get(0);
+        assertThat(group.getId(), Matchers.is(groupUuid));
+        return group;
     }
 
     @Test
