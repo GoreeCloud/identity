@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/mesh
-          ref: 134009de3567ab21f2e91bb6aa5fe9d4673d9155
+          ref: 07d5fc2c25d4d04bb63da1769d1d5439948cb87f
           path: .mesh-verifier-review
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
@@ -94,7 +94,7 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 134009de3567ab21f2e91bb6aa5fe9d4673d9155
+          test "$(git rev-parse HEAD)" = 07d5fc2c25d4d04bb63da1769d1d5439948cb87f
           go mod verify
           go build -trimpath -o "$RUNNER_TEMP/mesh-token-verifier" ./cmd/check-service
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -114,6 +114,23 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = 4440ec41edda5bbbc7ecd42a3c69dfc4cbe67559
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/wardveil-owner" ./cmd/wardveil
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/goreeshield
+          ref: 0317f651df9cc73c93854f0691cf0f59f56ae7b7
+          path: .goreeshield-review
+          persist-credentials: false
+      - name: Build the pinned GoreeShield choices test service
+        working-directory: .goreeshield-review
+        env:
+          GOFLAGS: '-mod=readonly'
+          GOTOOLCHAIN: 'local'
+          GOWORK: 'off'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 0317f651df9cc73c93854f0691cf0f59f56ae7b7
+          go mod verify
+          go build -trimpath -o "$RUNNER_TEMP/goreeshield-identity-check" ./cmd/goreeshield-identity-check
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -126,6 +143,7 @@ jobs:
           IDENTITY_CI_MESH_VERIFIER: ${{ runner.temp }}/mesh-token-verifier
           IDENTITY_CI_MESH_RECOVERY: .mesh-verifier-review/examples/worker-recovery
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
+          IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
         run: python3 tools/smoke.py
       - name: MariaDB authentication, persistence and isolated recovery
         env:
@@ -133,6 +151,7 @@ jobs:
           IDENTITY_CI_MESH_VERIFIER: ${{ runner.temp }}/mesh-token-verifier
           IDENTITY_CI_MESH_RECOVERY: .mesh-verifier-review/examples/worker-recovery
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
+          IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
         run: python3 tools/smoke-mariadb.py
       - name: Distribution inventory and vulnerability qualification
         run: bash tools/scan-distribution.sh

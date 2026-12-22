@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.6 |
+| Internal document revision | rev.7 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T10:00:00+00:00 |
+| Last edited | 2026-12-22T10:05:00+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -86,6 +86,8 @@ An exchange is one extra request to Identity per call, and fails if Identity is 
 
 `mesh.status.read` is suitable as the first scope. It is read-only, reveals no personal data and can be checked offline. It covers only the status answer, not capability search, other reads or any action.
 
+GoreeShield owns two more, approved by the founder on December 22, 2026 and received by `shield-api`: `shield.choices.read` and `shield.choices.write`. They cover a person's own privacy choices, so both always need introspection, and only a person's app may use them. A service account is refused.
+
 New scopes are proposed by the service that owns the resource and approved by the founder with the client registration. A scope is always optional on a client, so an ordinary sign-in reaches no service.
 
 ## Registering a service and its callers
@@ -117,6 +119,8 @@ The generated records use a client secret. Before production, prefer a signed cl
 With Mesh's verifier, it also makes whole protected reads. A token from the engine is checked online, Mesh decides whether that caller may read that instance, and a confined worker reads the status of a pinned Wardveil process. Every refused caller is stopped before Wardveil is contacted. A token revoked while a read is running hides the answer. Wardveil checks only Mesh's own credential and makes no decision about the caller.
 
 The fixture then repeats the read with exchanged tokens and a stand-in owner. The owner checks each token with the reference verifier and keeps its own list of callers, so it can refuse someone Mesh allows. If the original token is revoked, or the person signs out, while the owner is answering, Mesh hides the answer.
+
+`tools/shield_choices_fixture.py` does the same for GoreeShield at a pinned revision. Two synthetic people in each of two disposable Spaces sign in and change their privacy choices. It shows that nobody can reach another person's choices, that read and write stay separate, and that a revoked token, a sign-out, a disabled account or a failed introspection stops the next call.
 
 ## Not covered yet
 
