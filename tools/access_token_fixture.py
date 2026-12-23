@@ -276,6 +276,34 @@ def qualify_wardveil_decision(label, command, config, cert, person_tokens, servi
     print(label + "Wardveil decided for the real caller: listed person served, service account that Mesh allows refused.", flush=True)
 
 
+def qualify_request_limit(label, command, config, cert, person_tokens, service_token, revoke):
+    """One busy caller is held back at Mesh. Others are not, and the limit passes."""
+    token, other = person_tokens()["access_token"], service_token("relay-worker")
+    busy = {"ok": False, "code": "temporarily_unavailable", "status": 503, "reason": "busy"}
+    with test_service(command, config, cert) as check:
+        served = 0
+        started = time.monotonic()
+        while True:
+            answer = check(token, online=True)
+            if not answer["ok"]:
+                break
+            served += 1
+            assert served < 3000, "One caller was never limited"
+        spent = time.monotonic() - started
+        assert answer == busy, answer
+        # A burst of 60, then 20 each second. Allow one second for measuring.
+        assert 60 <= served <= 60 + 20 * (spent + 1), (served, spent)
+        assert check(other, online=True)["ok"], "Another caller was held back"
+        assert check(token)["ok"], "An offline check needs no request"
+        # A caller who is held back is never served from an old answer.
+        revoke(token, "mesh-desktop")
+        time.sleep(1.5)
+        ended = check(token, online=True)
+        assert (ended["code"], ended["reason"]) == ("invalid_token", "inactive"), ended
+        assert check(other, online=True)["ok"]
+    print(label + f"one busy caller was held back after {served} checks, others were served, and the limit passed.", flush=True)
+
+
 def qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, foreign_realm):
     """One whole read: engine token, Mesh decision, confined worker, Wardveil."""
     if not (os.environ.get("IDENTITY_CI_WARDVEIL") and os.environ.get("IDENTITY_CI_MESH_RECOVERY")):
@@ -656,6 +684,7 @@ def qualify_verifier(verifier, made, request, new_opener, LoginForm, challenge, 
         print(label + "failed introspection refuses the call.", flush=True)
 
     if name == "mesh":
+        qualify_request_limit(label, command, config, cert, person_tokens, service_token, revoke)
         qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, realms[1])
         qualify_forwarded_read(label, command, config, cert, person_tokens, service_token, revoke, sign_out, files[realm]["wardveil-api"])
         qualify_wardveil_decision(label, command, config, cert, person_tokens, service_token, sign_out, files[realm]["wardveil-api"])
