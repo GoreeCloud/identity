@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
@@ -378,6 +379,35 @@ class Person:
         raise AssertionError(f"no answer after {limit} seconds, last status {status}")
 
 
+def arrive(name, limit=180):
+    """Sign in as soon as Identity and its database allow it."""
+    for _ in range(limit // 2):
+        try:
+            return Person(name)
+        except (OSError, RuntimeError, http.client.HTTPException):
+            time.sleep(2)
+    raise AssertionError(f"nobody could sign in for {limit} seconds")
+
+
+def main_process(name):
+    """The process number of a service or container, or 0 if it is not running."""
+    if name.endswith(".service"):
+        return int(user_services("show", name, "-p", "MainPID", "--value"))
+    return int(run("docker", "inspect", "-f", "{{.State.Pid}}", f"{PREFIX}-{name}-1"))
+
+
+def crash(name):
+    """Kill one part without warning, then wait until it is started again by itself."""
+    old = main_process(name)
+    assert old > 1, name + " is not running"
+    os.kill(old, signal.SIGKILL)
+    for _ in range(120):
+        if main_process(name) not in (0, old):
+            return
+        time.sleep(0.5)
+    raise AssertionError(name + " did not start again")
+
+
 def halt(reason):
     private(STATE / "STOPPED", time.strftime("%Y-%m-%dT%H:%M:%SZ ", time.gmtime()) + reason + "\n")
     stop()
@@ -593,6 +623,15 @@ def check(args):
         person = Person(READER)
         person.eventually()
         person.leave()
+    for part in (WARDVEIL, "database", "identity"):
+        with step(f"{part.removeprefix(PREFIX + '-').removesuffix('.service')} comes back by itself after a sudden crash"):
+            crash(part)
+            person = arrive(READER)
+            assert person.eventually() == "ready"
+            outsider = arrive(OUTSIDER)
+            assert read(outsider.token)[0] in NOT_AN_ANSWER
+            outsider.leave()
+            person.leave()
     with step("a new key works and the old one stops at once"):
         key, old, new = STATE / "keys/mesh.key", STATE / "keys/mesh-old.key", STATE / "keys/mesh-new.key"
         fresh = json.loads(run(BIN / "client-key", "new", "--out", new))
