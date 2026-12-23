@@ -372,5 +372,11 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
                 assert recovered_account["username"] == "native-user"
                 request(prefix + "/account/", expected=401)
                 print("MariaDB logical backup and isolated restore: realm, user, client, signing keys and fresh native account access verified.", flush=True)
+        except BaseException:
+            # Show what the engine itself reported. It logs no password, token or key.
+            output.flush()
+            reported = [line[:400] for line in log.read_text(errors="replace").splitlines() if " ERROR " in line or line.startswith("Caused by")]
+            print("Engine errors before the failure:", *(reported[-20:] or ["none"]), sep="\n  ", flush=True)
+            raise
         finally:
             stop_server(process)

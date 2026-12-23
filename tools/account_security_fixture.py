@@ -2,6 +2,7 @@
 
 Synthetic people only. Never provisions a live realm, client or account.
 """
+from collections import Counter
 import json
 from pathlib import Path
 import re
@@ -233,8 +234,16 @@ def qualify_account_security(request, base, challenge, fresh_admin, cert):
         assert finish("new later", start("new later")) == subject
         print(LABEL + "after an administrator starts an account over, old sessions and the old passkey are refused and the same person enrolls again.", flush=True)
 
-        kinds = {event["type"] for event in json.loads(admin("/events?max=200"))}
-        assert {"LOGIN", "LOGIN_ERROR", "USER_DISABLED_BY_TEMPORARY_LOCKOUT"} <= kinds <= set(record["enabledEventTypes"]), kinds
+        # The engine records a pause from a background task. One hosted run never showed that record, for an
+        # unknown reason. Allow for a delay, but fail with the counts if a record stays missing.
+        wanted = {"LOGIN", "LOGIN_ERROR", "USER_DISABLED_BY_TEMPORARY_LOCKOUT"}
+        for _ in range(20):
+            kinds = Counter(event["type"] for event in json.loads(admin("/events?max=1000")))
+            if wanted <= set(kinds):
+                break
+            time.sleep(0.5)
+        assert wanted <= set(kinds), ("A sign-in record is missing", dict(kinds))
+        assert set(kinds) <= set(record["enabledEventTypes"]), dict(kinds)
         for secret_value in (chosen, renewed, final, *codes):
-            assert secret_value not in json.dumps(json.loads(admin("/events?max=200"))), "An event holds a secret"
+            assert secret_value not in json.dumps(json.loads(admin("/events?max=1000"))), "An event holds a secret"
         print(LABEL + "sign-in events are recorded without passwords or codes.", flush=True)
