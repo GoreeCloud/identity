@@ -5,6 +5,7 @@ Never reaches a live realm, ledger, database or person.
 import base64
 import contextlib
 import hashlib
+import http.client
 import json
 from pathlib import Path
 import secrets
@@ -17,6 +18,19 @@ import time
 INSTANCE = "fixture-home"
 SETTINGS = {"app": "browser", "profile": "default", "name": "settings"}
 FENCE, GATEWAY = "open-sync-fence", "open-sync-gateway"
+
+
+class LocalHttp(http.client.HTTPConnection):
+    """HTTP over the program's private socket."""
+
+    def __init__(self, path):
+        super().__init__("localhost", timeout=20)
+        self.path = str(path)
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
 
 
 @contextlib.contextmanager
@@ -94,14 +108,11 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, rev
 
             def ask(self, ask, **change):
                 request = {"token": self.token, "device": self.name, "secret": self.secret, "ask": ask, **change}
-                with socket.socket(socket.AF_UNIX) as link:
-                    link.settimeout(20)
-                    link.connect(str(endpoint))
-                    link.sendall(json.dumps(request).encode() + b"\n")
-                    answer = b""
-                    while part := link.recv(1 << 16):
-                        answer += part
-                return json.loads(answer)
+                with contextlib.closing(LocalHttp(endpoint)) as link:
+                    link.request("POST", "/v1", json.dumps(request), {"Content-Type": "application/json"})
+                    answer = link.getresponse()
+                    assert answer.status == 200, answer.status
+                    return json.loads(answer.read())
 
             def read(self):
                 """Everything from the beginning, confirmed as stored."""
