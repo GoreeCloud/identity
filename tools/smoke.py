@@ -26,6 +26,7 @@ from mariadb_recovery import restore_database
 from identity_spaces_fixture import qualify_identity_spaces
 from signed_client_fixture import qualify_signed_clients
 from access_token_fixture import qualify_access_tokens
+from account_security_fixture import qualify_account_security
 from shield_choices_fixture import qualify_shield_choices
 from shield_sign_in_fixture import qualify_shield_sign_in
 
@@ -98,7 +99,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
     cert, key = work / "tls.crt", work / "tls.key"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                     "-days", "1", "-subj", "/CN=127.0.0.1",
-                    "-addext", "subjectAltName=IP:127.0.0.1",
+                    "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost",
                     "-keyout", str(key), "-out", str(cert)],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     context = ssl.create_default_context(cafile=str(cert))
@@ -291,6 +292,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             qualify_identity_spaces(request, new_opener, LoginForm, challenge, base, token)
             # Default admin tokens last one minute, so longer stages request their own.
             fresh_token = lambda: json.loads(request(token_path, data=credentials))["access_token"]
+            qualify_account_security(request, base, challenge, fresh_token, cert)
             qualify_signed_clients(request, base, fresh_token, cert)
             qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
             qualify_shield_choices(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
