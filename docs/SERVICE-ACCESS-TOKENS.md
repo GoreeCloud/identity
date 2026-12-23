@@ -4,7 +4,7 @@
 | --- | --- |
 | Internal document revision | rev.15 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T00:20:00+00:00 |
+| Last edited | 2026-12-23T00:35:00+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
