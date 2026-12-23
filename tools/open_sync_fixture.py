@@ -107,6 +107,24 @@ def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_adm
                 "grant_type": "authorization_code", "client_id": client, "redirect_uri": CALLBACK,
                 "code": args["code"][0], "code_verifier": verifier}))
 
+        def browse(address, name):
+            """A new browser: Identity's own page, the password, and where it sends the person."""
+            agent = new_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+            def visit(address, **more):
+                target = urllib.parse.urlsplit(urllib.parse.urljoin(base, address))
+                assert target.scheme + "://" + target.netloc == base
+                return request(target.path + "?" + target.query, client=agent, accept="text/html", with_headers=True, **more)
+
+            form = LoginForm()
+            form.feed(visit(address)[0].decode())
+            assert form.action
+            return visit(form.action, data={"username": name, "password": people[MAIN][name]}, expected=302)[1]["Location"]
+
+        def sessions(name, client):
+            found = json.loads(admin(MAIN, user_path(name) + "/sessions"))
+            return sum(client in s.get("clients", {}).values() for s in found)
+
         def token(*args, **kwargs):
             return sign_in(*args, **kwargs)["access_token"]
 
@@ -265,7 +283,7 @@ def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_adm
             return
         path = user_path("blair")
         admin(MAIN, path, payload={**json.loads(admin(MAIN, path)), "enabled": True}, method="PUT", expected=204)
-        check_program(checkout, programs, base + "/realms/" + MAIN, cert, Path(folder), token, subjects, center,
+        check_program(checkout, programs, base + "/realms/" + MAIN, cert, Path(folder), token, subjects, center, browse, sessions,
                       lambda bearer, client="sync-app": request(endpoint(MAIN, "revoke"), data={
                           "client_id": client, "token": bearer, "token_type_hint": "access_token"}),
                       lambda text: print(LABEL + text, flush=True))

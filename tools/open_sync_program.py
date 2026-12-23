@@ -5,9 +5,11 @@ Never reaches a live realm, ledger, database or person.
 import base64
 import contextlib
 import hashlib
+import html
 import http.client
 import json
 from pathlib import Path
+import re
 import secrets
 import socket
 import subprocess
@@ -22,6 +24,7 @@ SETTINGS = {"app": "browser", "profile": "default", "name": "settings"}
 FENCE, GATEWAY, OPERATOR = "open-sync-fence", "open-sync-gateway", "open-sync-operator"
 MANAGE = "opensync.devices.manage"
 SIGNED_IN = ("approve-device", "remove-device", "release")
+SIGN_IN_PORT = 18773  # The app's registered return address in open_sync_fixture.py.
 
 
 class LocalHttp(http.client.HTTPConnection):
@@ -57,7 +60,7 @@ def disposable_database(checkout):
         child.wait(timeout=60)
 
 
-def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, center, revoke, say):
+def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, center, browse, sessions, revoke, say):
     checkout, storage = Path(checkout), Path(checkout) / "storage/sqlite"
     with tempfile.TemporaryDirectory(prefix="osp-") as folder, disposable_database(checkout) as database:
         root = Path(folder)
@@ -78,7 +81,7 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, cen
         operators = root / "operators.json"
         operators.write_text(json.dumps({
             "issuer": issuer, "audience": "opensync-api", "scope": MANAGE, "clients": ["sync-admin"],
-            "operators": [subjects["alex"]], "key_file": str(keys / "opensync.key"), "roots_file": str(cert)}))
+            "operators": [subjects["alex"]], "sign_in": {"client": "sync-admin", "port": SIGN_IN_PORT}, "key_file": str(keys / "opensync.key"), "roots_file": str(cert)}))
         operators.chmod(0o600)
 
         def operator_token(name):
@@ -100,13 +103,47 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, cen
             """Alex is the operator, and signs in for each change."""
             if command in SIGNED_IN:
                 token = token or operator_token("alex")
-                more = ("--operator-program", str(root / "bin" / OPERATOR), "--operator-config", str(operators), *more)
+                more = ("--operator-program", str(root / "bin" / OPERATOR), "--operator-config", str(operators),
+                        "--operator-token-stdin", *more)
             done = subprocess.run([sys.executable, "-B", str(storage / "recovery_supervisor.py"), command, *options, *more],
                                   input=token or "", capture_output=True, text=True, timeout=40)
             assert not token or token not in done.stdout + done.stderr
             answer = json.loads(done.stdout)
             assert (done.returncode, answer.get("state")) == (code, expected), (command, answer, done.stderr)
             return answer
+
+        def operator_with_browser(name, words, command, *more):
+            """The way a person does it: open the link, press the button, sign in at Identity."""
+            before = sessions(name, "sync-admin")
+            child = subprocess.Popen(
+                [sys.executable, "-B", str(storage / "recovery_supervisor.py"), command, *options, "--operator-program",
+                 str(root / "bin" / OPERATOR), "--operator-config", str(operators), *more],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            here = f"http://127.0.0.1:{SIGN_IN_PORT}"
+
+            def page(address):
+                assert address.startswith(here + "/")
+                with contextlib.closing(http.client.HTTPConnection("127.0.0.1", SIGN_IN_PORT, timeout=20)) as link:
+                    link.request("GET", address.removeprefix(here))
+                    answer = link.getresponse()
+                    return answer.status, answer.read().decode()
+
+            try:
+                link = next((line.strip() for line in child.stderr if here in line), None)
+                assert link, "Open Sync showed no link"
+                status, shown = page(link)
+                button = re.findall(r'<a class="main" href="([^"]+)"', shown)
+                assert status == 200 and words in shown and len(button) == 1
+                back = browse(html.unescape(button[0]), name)
+                status, shown = page(back)
+                out, err = child.communicate(timeout=30)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.communicate()
+            assert "eyJ" not in out + err + shown, "A token was shown"
+            assert sessions(name, "sync-admin") == before, "The operator's session is still open at Identity"
+            return status, child.returncode, json.loads(out)
 
         def serve():
             child = subprocess.Popen([sys.executable, "-B", str(storage / "gateway_launcher.py"), *options, "--gateway-program",
@@ -121,10 +158,13 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, cen
             def __init__(self, person, name, token):
                 self.person, self.name, self.token, self.secret = person, name, token, secrets.token_hex(32)
 
+            def details(self):
+                return ("--subject", subjects[self.person], "--account", self.person, "--device", self.name,
+                        "--digest", hashlib.sha256(bytes.fromhex(self.secret)).hexdigest(),
+                        "--collection", "/".join(SETTINGS.values()))
+
             def approve(self):
-                operator("approve-device", "approved", "--subject", subjects[self.person], "--account", self.person,
-                         "--device", self.name, "--digest", hashlib.sha256(bytes.fromhex(self.secret)).hexdigest(),
-                         "--collection", "/".join(SETTINGS.values()))
+                operator("approve-device", "approved", *self.details())
 
             def ask(self, ask, **change):
                 request = {"token": self.token, "device": self.name, "secret": self.secret, "ask": ask, **change}
@@ -164,7 +204,13 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, cen
             assert phone.read() == [] and "ok" in phone.write("from-phone", epoch)
             assert blair.read() == [] and "ok" in blair.write("from-blair", epoch)
             assert laptop.read() == {"error": "unauthenticated"}
-            laptop.approve()
+            status, code, answer = operator_with_browser("blair", "Let laptop sync?", "approve-device", *laptop.details())
+            assert (status, code, answer) == (403, 3, {"state": "not-signed-in"})
+            assert laptop.read() == {"error": "unauthenticated"}
+            status, code, answer = operator_with_browser("alex", "Let laptop sync?", "approve-device", *laptop.details())
+            assert (status, code, answer["state"]) == (200, 0, "approved"), answer
+            say("the operator approves a device by signing in with a browser; no token is shown, "
+                "the session at Identity ends, and another person is refused.")
             until = time.monotonic() + 20
             while laptop.read() != ["from-phone"]:
                 assert time.monotonic() < until, laptop.read()
