@@ -26,6 +26,8 @@ PROJECT, IMAGE, ENTRANCE_IMAGE = "goreecloud-identity", "goreecloud-identity:loc
 NETWORK, INSIDE = "goreecloud-identity-ingress", "goreecloud-identity-inside"
 PARTS = ("database", "identity", "entrance")
 SPACE, TITLE, PAGE, OPERATOR = "personal", "GoreeCloud Identity", "identity-page", "identity-operator"
+# How the engine's sign-in pages look. The files are in theme/.
+THEME = "goreecloud"
 # Enough to look after people. Not enough to change the account rules or add an app.
 OPERATOR_ROLES = ("manage-users", "view-users", "query-users", "view-events", "view-realm", "view-clients")
 UNUSED_CLIENTS = ("account-console", "admin-cli", "security-admin-console")
@@ -34,9 +36,18 @@ KEEP_BACKUPS = 14
 DOCUMENTS = ("identity.py", "compose.yaml", "identity.caddy", "icon.svg")
 LIBRARY = ("accounts/space_security.py", "oidc/service_access.py", "oidc/client_registration.py")
 
-STYLE = ("body{font:1.125rem/1.6 system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1.25rem;color:#1b1b1b;background:#fff}"
-         "a{color:#0b57d0}li{margin:.75rem 0}"
-         "@media(prefers-color-scheme:dark){body{color:#eee;background:#161616}a{color:#a8c7fa}}")
+STYLE = (":root{--ground:#fff;--ink:#0c1222;--soft:#4b5466}*{box-sizing:border-box}"
+         "body{margin:0;background:var(--ground);color:var(--ink);font:1.0625rem/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}"
+         "main{max-width:28rem;margin:0 auto;padding:1.5rem 1.5rem 2rem}"
+         "div{max-width:28rem;margin:0 auto;padding:2.5rem 1.5rem 0}img{display:block;width:5.75rem}"
+         "h1{margin:0 0 .65rem;font-size:2.25rem;line-height:1.14;font-weight:650;letter-spacing:-.02em;text-wrap:balance}"
+         "p{margin:0 0 1.625rem;color:var(--soft)}"
+         "p a{display:block;margin:0 0 1rem;padding:.875rem 1rem;border:1.5px solid var(--ink);border-radius:1.125rem;color:var(--ink);font-weight:600;text-align:center;text-decoration:none}h1+p>a:only-child{margin-top:1.625rem}"
+         "a:focus-visible{outline:3px solid #0b7a5c;outline-offset:3px}"
+         "@media(prefers-color-scheme:dark){:root{--ground:#0c1222;--ink:#f4f7fa;--soft:#aeb8c8}a:focus-visible{outline-color:#fff}}"
+         "@media(min-width:60rem){body{display:grid;grid-template-columns:minmax(0,47fr) minmax(0,53fr);min-height:100vh}"
+         "div{display:grid;place-items:center;width:100%;max-width:none;padding:0;background:#0c1222}img{width:min(100%,88vh)}"
+         "main{width:100%;align-self:center}h1{font-size:2.75rem}}")
 
 
 def fail(message):
@@ -92,7 +103,7 @@ def library():
 def rules():
     library()
     from space_security import build_space
-    return build_space(SPACE, settings()["host"], TITLE)
+    return {**build_space(SPACE, settings()["host"], TITLE), "loginTheme": THEME}
 
 
 # --- Talking to Identity ------------------------------------------------------
@@ -187,7 +198,7 @@ def full_access():
 def page(title, *body):
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
             f'<title>{title} - {TITLE}</title><link rel="icon" href="/icon.svg"><style>{STYLE}</style>'
-            f'<main><img src="/icon.svg" alt="" width="72" height="72"><h1>{title}</h1>{"".join(body)}</main></html>')
+            f'<div><img src="/icon.svg" alt=""></div><main><h1>{title}</h1>{"".join(body)}</main></html>')
 
 
 def web_server_part(host):
@@ -196,8 +207,8 @@ def web_server_part(host):
     values = {
         # The official icon, on one line.
         "ICON": " ".join((SOURCE / "icon.svg").read_text(encoding="utf-8").split()),
-        "READY": page("You are signed in", "<p>You can close this page and open your app.</p><ul>"
-                      '<li><a href="/add-device">Add a passkey on this device</a></li><li><a href="/sign-out">Sign out</a></li></ul>'
+        "READY": page("You are signed in", "<p>You can close this page and open your app.</p>"
+                      '<p><a href="/add-device">Add a passkey on this device</a><a href="/sign-out">Sign out</a></p>'
                       "<p>Keep passkeys on at least two devices, and your recovery codes somewhere safe.</p>"),
         "NOT_READY": page("Sign-in did not finish", '<p><a href="/">Try again</a></p>'),
         "BUSY": page("Too many tries", "<p>Someone at your internet address has tried too many passwords. Wait ten minutes, or sign in with a passkey.</p>"
@@ -255,6 +266,7 @@ def install(args):
     (build / roots.pop()).rename(build / "identity")
     for path in (build / "identity/bin").glob("*.sh"):
         path.chmod(0o755)
+    shutil.copytree(SOURCE / "theme", build / "theme")
     run("docker", "build", "--quiet", "--tag", IMAGE, "--file", SOURCE / "Containerfile", build, timeout=900)
     shutil.rmtree(build / "identity")
     shutil.copyfile(args.entrance, build / "entrance")

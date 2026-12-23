@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T09:00:00+00:00 |
+| Last edited | 2026-12-23T17:40:00+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -29,6 +29,12 @@ This package installs Identity for a family on one Linux machine and looks after
 - **The entrance keeps no names, passwords or addresses in its log.** It remembers addresses only in memory, to count tries.
 - **There is no administrator account or password.** `identity.py` signs in with a key in a private file. That key can look after people. It cannot change the account rules, add an app or give itself more rights.
 - **Whoever controls the server's account controls Identity.** Protect that login accordingly.
+
+## How the pages look
+
+The sign-in and set-up pages have Identity's own look, based on its official icon. They put the passkey first, use plain words, follow the device's light or dark setting, and work with a keyboard and on small screens. They load nothing from another site.
+
+The files are in `theme/`. **They change how pages look, never how signing in works.** Thirteen kinds of changed settings, the look included, show up in `check`. The pages are adapted from the engine's own (Apache-2.0). `tools/check-source.py` fails when an engine update changes one of those, so that somebody compares them first.
 
 ## Install
 
@@ -79,7 +85,7 @@ To upgrade, run `backup`, `remove --confirm HOST`, `install` with the new ZIP, a
 
 ## Not covered yet
 
-- **Real devices** and a public certificate. The rehearsal uses its own certificate authority.
+- **Real devices, screen readers** and a public certificate. The rehearsal uses its own certificate authority.
 - **An upgrade to a different version.** Only the steps were rehearsed, with one version.
 - **Apps and other services.** Adding an app needs a separate, reviewed step. A service on the same server cannot reach Identity through the web server yet.
 - **Database crashes.** Identity recovers by itself, but visitors may see an error page for up to about 20 seconds.
