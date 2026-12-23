@@ -194,7 +194,9 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             def check_tab_icon(page):
                 """A page must show the official icon in the browser tab, not the upstream one."""
                 link, = re.findall(r'<link rel="(?:shortcut )?icon" href="([^"]+)"', page)
-                assert request(urllib.parse.urlsplit(link).path, accept="*/*") == favicon, "Unexpected browser tab icon"
+                # The welcome page gives a relative address, the login page an absolute one.
+                icon = urllib.parse.urlsplit(urllib.parse.urljoin(base + "/", link)).path
+                assert request(icon, accept="*/*") == favicon, ("Unexpected browser tab icon", link)
 
             check_tab_icon(welcome)
             print("Discovery, admin authentication/denial, console exclusion and text-first welcome branding passed.", flush=True)
