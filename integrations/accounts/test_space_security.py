@@ -27,6 +27,9 @@ class SpaceSecurityTests(unittest.TestCase):
             self.assertIs(self.space[name], False, name)
         self.assertEqual(self.space["sslRequired"], "all")
 
+    def test_there_is_time_to_write_down_the_codes(self):
+        self.assertEqual(self.space["accessCodeLifespanUserAction"], 1800)
+
     def test_passkey_counts_as_a_second_step(self):
         self.assertEqual(self.space["browserFlow"], SIGN_IN)
         self.assertEqual(self.steps(SIGN_IN), [("auth-cookie", "ALTERNATIVE"), (FORMS, "ALTERNATIVE")])

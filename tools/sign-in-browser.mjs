@@ -153,6 +153,18 @@ const actions = {
         })()`);
         return {};
     },
+    // As on a phone that closes the browser in the background: cookies without a lifetime are gone, and the page loads again.
+    async closed({ name }) {
+        const page = pages.get(name);
+        const { cookies } = await page.send("Network.getAllCookies");
+        const gone = cookies.filter(c => c.session);
+        for (const { name, domain, path } of gone) await page.send("Network.deleteCookies", { name, domain, path });
+        const url = await read(page, "location.href");
+        await page.send("Page.navigate", { url: "about:blank" });
+        await until(async () => await read(page, "location.href").catch(() => "") === "about:blank", "The page did not close");
+        await page.send("Page.navigate", { url });
+        return { gone: gone.map(c => c.name) };
+    },
     async fresh({ name }) {
         const page = pages.get(name);
         await until(async () => page.landed || await read(page, `document.readyState === "complete" && !document.documentElement.dataset.old`).catch(() => false), "The page did not change");

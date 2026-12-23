@@ -67,6 +67,7 @@ Then, in this order:
 | Command | What it does |
 | --- | --- |
 | `check` | Compares the running settings with the approved rules and lists apps and the last backup |
+| `update-rules` | After an upgrade, brings the running settings up to the approved rules. Restarts Identity for about a minute |
 | `add NAME EMAIL FIRST LAST` | Creates an account and leaves a temporary password in a private file |
 | `people` | Lists accounts, their passkeys and the number of unused recovery codes |
 | `remove-device NAME DEVICE` | Removes a lost device's passkey and signs the person out everywhere |
@@ -96,11 +97,15 @@ Connect its container to `goreecloud-identity-services`. It then reaches Identit
 
 To restore, install again with the same host name, then run `restore FOLDER` instead of `start`. It refuses to touch an installation that already has accounts. Afterwards everyone signs in again. **Repeat every `remove-device` and `start-over` made since that backup**, because the old passkeys are back.
 
-To upgrade, run `backup`, `remove --confirm HOST`, `install` with the new ZIP, and `restore`. To go back, do the same with the old ZIP and the same backup. Keep the old ZIP until you are sure. The web server can stay connected. People cannot sign in for a few minutes.
+To upgrade, run `backup`, `remove --confirm HOST`, `install` with the new ZIP, `restore`, and `update-rules`. To go back, do the same with the old ZIP and the same backup. Keep the old ZIP until you are sure. The web server can stay connected. People cannot sign in for a few minutes.
 
 ## Rehearse
 
 `rehearse.py` runs only on a hosted GitHub runner. It uses the real host name, the web server version that GoreeCloud runs, and Chromium with a simulated passkey device. The name leads to the test machine only for that test. It covers every command above, attempts to reach administration, a stranger who guesses passwords, changed rules, crashes, a restart of Docker, a service that checks 100 tokens a second, and a total loss followed by a restore.
+
+## When the phone closes the browser
+
+Android may close a browser in the background, for example while its owner opens a password app. Cookies without a lifetime are then gone. The entrance therefore lets the two cookies of a sign-in that is under way live for 30 minutes, the time after which Identity forgets it anyway. The cookie that keeps a person signed in is unchanged, so after such a restart one tap on the passkey may be needed. **On a shared computer, finish or cancel a first sign-in before leaving:** within those 30 minutes, someone else could go on with it.
 
 ## Not covered yet
 

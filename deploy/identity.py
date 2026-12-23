@@ -555,6 +555,20 @@ def differences(admin):
     return found + [a["alias"] for a in record["requiredActions"] if any(actions.get(a["alias"], {}).get(n) != a[n] for n in ("enabled", "defaultAction"))]
 
 
+def update_rules(_=None):
+    """Bring the simple settings of a running installation up to the approved rules."""
+    record = rules()
+    with full_access() as admin:
+        wrong = differences(admin)
+        if odd := [name for name in wrong if name not in record or name in ("browserFlow", "directGrantFlow")]:
+            fail("look into this by hand: " + ", ".join(odd))
+        if wrong:
+            admin("/" + SPACE, method="PUT", payload={**admin.get(""), **{name: record[name] for name in wrong}}, expected=(204,))
+        if left := differences(admin):
+            fail("still different: " + ", ".join(left))
+    print("Updated: " + (", ".join(wrong) or "nothing was different"))
+
+
 def check(_=None):
     healthy(5)
     admin = operator()
@@ -593,6 +607,7 @@ def main():
     installing.add_argument("--entrance", required=True, help="the built entrance program")
     commands.add_parser("start", help="start; the first time, also create the Space")
     commands.add_parser("check", help="compare the running settings with the approved rules")
+    commands.add_parser("update-rules", help="after an upgrade: take over changed rules. Restarts Identity")
     commands.add_parser("stop", help="stop and keep everything")
     adding = commands.add_parser("add", help="create a person's account")
     for name in ("name", "email", "first", "last"):
@@ -608,7 +623,7 @@ def main():
     commands.add_parser("new-key", help="replace this machine's key")
     commands.add_parser("remove", help="delete everything except backups").add_argument("--confirm", required=True, metavar="HOST")
     args = parser.parse_args()
-    {"install": install, "start": start, "check": check, "stop": stop, "add": add, "people": people, "remove-device": remove_device,
+    {"install": install, "start": start, "check": check, "update-rules": update_rules, "stop": stop, "add": add, "people": people, "remove-device": remove_device,
      "unpause": unpause, "start-over": start_over, "backup": backup, "restore": restore, "new-key": new_key, "remove": remove}[args.command](args)
 
 
