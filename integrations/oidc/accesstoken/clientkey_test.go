@@ -250,3 +250,48 @@ func TestPublicKeysHoldNothingPrivate(t *testing.T) {
 		t.Error("an encoded key is not empty")
 	}
 }
+
+func TestSignInAddsAFreshProofToAForm(t *testing.T) {
+	key, err := NewClientKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const issuer = "https://identity.example.invalid/realms/personal"
+	form := url.Values{"grant_type": {"refresh_token"}, "client_secret": {"left over"}, "client_assertion": {"old", "older"}}
+	seen := map[string]bool{}
+	for range 2 {
+		if err := key.SignIn(form, "shield-web", issuer); err != nil {
+			t.Fatal(err)
+		}
+		if form.Has("client_secret") || form.Get("grant_type") != "refresh_token" || form.Get("client_id") != "shield-web" ||
+			form.Get("client_assertion_type") != assertionType || len(form["client_assertion"]) != 1 {
+			t.Fatal("wrong form", form)
+		}
+		token, err := jwt.ParseSigned(form.Get("client_assertion"), []jose.SignatureAlgorithm{jose.ES256})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var c jwt.Claims
+		if err := token.Claims(&key.private.PublicKey, &c); err != nil {
+			t.Fatal(err)
+		}
+		life := c.Expiry.Time().Sub(c.IssuedAt.Time())
+		if c.Issuer != "shield-web" || c.Subject != "shield-web" || len(c.Audience) != 1 || c.Audience[0] != issuer ||
+			c.ID == "" || seen[c.ID] || life <= 0 || life > MaxAssertionLifetime {
+			t.Fatalf("wrong proof: %+v", c)
+		}
+		seen[c.ID] = true
+	}
+	for name, err := range map[string]error{
+		"no key":    (*ClientKey)(nil).SignIn(url.Values{}, "shield-web", issuer),
+		"empty key": new(ClientKey).SignIn(url.Values{}, "shield-web", issuer),
+		"no form":   key.SignIn(nil, "shield-web", issuer),
+		"no client": key.SignIn(url.Values{}, "", issuer),
+		"no issuer": key.SignIn(url.Values{}, "shield-web", ""),
+		"no TLS":    key.SignIn(url.Values{}, "shield-web", "http://identity.example.invalid/realms/personal"),
+	} {
+		if !errors.Is(err, ErrClientKey) {
+			t.Error(name, err)
+		}
+	}
+}

@@ -6,6 +6,7 @@ Checks GoreeCloud Identity access tokens in a receiving service, under the [serv
 - `Verify` checks a token offline. A revoked token can still pass until it expires.
 - `VerifyOnline` also asks Identity whether the token is still live. Use it for writes, administration, and personal or family data.
 - `LoadClientKey` reads the key this service signs in with. Set it as `Config.Key`. `Config.Secret` still accepts a shared secret, but never both.
+- `ClientKey.SignIn` adds the same proof to a request that this module does not make, such as an app's sign-in, renewal or sign-out.
 - `Exchange` swaps a caller's token for one that names an owning service, for reads only.
 
 Requests to Identity are limited, so that one caller cannot use it up for everyone. Each caller gets a burst of 60 requests, then 20 each second. A service has at most 32 open at once. Beyond that, the call is refused as `temporarily_unavailable` with the reason `busy`. Only callers with a properly signed token are counted. The limits apply to each running service separately.

@@ -23,6 +23,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "integrations/oidc"))
 from service_access import build_api, build_person_client, build_scope
+from shield_choices_fixture import new_key
 
 READ, WRITE = "shield.choices.read", "shield.choices.write"
 REALM, CLIENT = "identity-shield-web-ci", "shield-web"
@@ -57,7 +58,9 @@ def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, ce
     assert os.access(command, os.X_OK), "GoreeShield web service was not built"
 
     people = {name: secrets.token_urlsafe(48) for name in ("alex", "blair")}
-    web_secret, api_secret = secrets.token_urlsafe(48), secrets.token_urlsafe(48)
+    key_folder = tempfile.TemporaryDirectory()
+    key_file = {name: key_folder.name + "/" + name + ".key" for name in ("web", "api", "next-web", "next-api", "stranger")}
+    public = {name: new_key(path) for name, path in key_file.items()}
 
     # The search below must find the engine's real tokens, or it proves nothing.
     assert A_TOKEN.search("x=" + fresh_admin() + ";")
@@ -77,12 +80,20 @@ def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, ce
                    "firstName": "Sign-in", "lastName": "Fixture",
                    "credentials": [{"type": "password", "value": password, "temporary": False}]}
                   for name, password in people.items()]})
-    admin("/clients", expected=201, payload={**build_api("shield"), "enabled": True, "secret": api_secret})
+    admin("/clients", expected=201, payload={**build_api("shield", public_keys=public["api"]), "enabled": True})
     for scope in (READ, WRITE):
         admin("/client-scopes", expected=201, payload=build_scope(scope))
-    admin("/clients", expected=201, payload={**build_person_client(CLIENT, "web", ORIGIN + "/callback", [READ, WRITE],
-                                                                   account_name=True),
-                                             "enabled": True, "secret": web_secret})
+
+    def web_client(keys):
+        return build_person_client(CLIENT, "web", ORIGIN + "/callback", [READ, WRITE], account_name=True, public_keys=keys)
+
+    admin("/clients", expected=201, payload={**web_client(public["web"]), "enabled": True})
+
+    def register(record):
+        """Change a client's public keys, as an administrator would."""
+        now = one("/clients?clientId=" + record["clientId"], "clientId", record["clientId"])
+        admin("/clients/" + now["id"], method="PUT", expected=204, payload={
+            **now, "attributes": {**now["attributes"], "jwks.string": record["attributes"]["jwks.string"]}})
 
     class Browser:
         def __init__(self):
@@ -194,12 +205,12 @@ def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, ce
             return str(path)
 
         @contextmanager
-        def service(web=web_secret, api=api_secret):
+        def service(web="web", api="api"):
             settings = {"public_url": ORIGIN, "listen": ORIGIN.removeprefix("https://"),
                         "tls_certificate": str(cert), "tls_key": str(key),
                         "issuer": base + "/realms/" + REALM, "issuer_ca": str(cert),
-                        "client_id": CLIENT, "client_secret_file": private("web.secret", web),
-                        "api_secret_file": private("api.secret", api), "instance": "fixture-home",
+                        "client_id": CLIENT, "client_key_file": key_file[web],
+                        "api_key_file": key_file[api], "instance": "fixture-home",
                         "data_directory": str(folder / "choices"), "assets": str(folder / "page")}
             process = subprocess.Popen([command, "--config", private("settings.json", json.dumps(settings))],
                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env={})
@@ -264,11 +275,32 @@ def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, ce
                 assert browser.mode() == "signed-out"
             print(LABEL + "a disabled account is signed out at the next call.", flush=True)
 
-        for wrong in ({"web": secrets.token_urlsafe(48)}, {"api": secrets.token_urlsafe(48)}):
+        def nobody_gets_in(**wrong):
             with service(**wrong):
                 visitor = Browser()
                 _, page = visitor.identity(visitor.begin())
                 visitor.finish(visitor.password(page, "alex"), FAILED)
+
+        nobody_gets_in(web="stranger")
+        nobody_gets_in(api="stranger")
         with service():
             Browser().sign_in("alex").allowed(METRICS)
-        print(LABEL + "a wrong secret signs nobody in; choices survive restarts.", flush=True)
+        print(LABEL + "a key that is not registered signs nobody in; choices survive restarts.", flush=True)
+
+        # Replace both keys: register old and new, move the service over, remove the old ones.
+        both = lambda old, new: {"keys": public[old]["keys"] + public[new]["keys"]}
+        register(web_client(both("web", "next-web")))
+        register(build_api("shield", public_keys=both("api", "next-api")))
+        with service():
+            Browser().sign_in("alex").allowed(METRICS)
+        with service(web="next-web", api="next-api"):
+            moved = Browser().sign_in("alex")
+            register(web_client(public["next-web"]))
+            register(build_api("shield", public_keys=public["next-api"]))
+            moved.allowed(METRICS)  # renewed with the new key, because these tokens are short
+            before = app_sessions("alex")
+            moved.sign_out()
+            assert app_sessions("alex") == before - 1
+        nobody_gets_in(web="web", api="next-api")
+        nobody_gets_in(web="next-web", api="api")
+        print(LABEL + "both keys are replaced without an interruption, and the old ones stop working.", flush=True)

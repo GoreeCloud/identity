@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.19 |
+| Internal document revision | rev.20 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T10:35:41+00:00 |
+| Last edited | 2026-12-23T17:12:00+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -139,6 +139,8 @@ go run ./cmd/client-key new --out /path/to/mesh-api.key > mesh-api.public.json
 python3 ../service_access.py api --service mesh --public-keys mesh-api.public.json
 ```
 
+An app that signs people in from its own server uses a key in the same way: `person-client --kind web --public-keys FILE`. It sends a new proof when it finishes a sign-in, renews access or revokes it. An app on a person's device cannot keep a key, so it stays a public client that relies on PKCE.
+
 **To replace a key** without an interruption:
 
 1. Make the new key. Register both with the output of `client-key public --key OLD --next NEW`.
@@ -173,7 +175,7 @@ One Mesh run asks for online checks as fast as it can. The busy caller is held b
 
 `tools/shield_choices_fixture.py` does the same for GoreeShield at a pinned revision. Two synthetic people in each of two disposable Spaces sign in and change their privacy choices. It shows that nobody can reach another person's choices, that read and write stay separate, and that a revoked token, a sign-out, a disabled account or a failed introspection stops the next call.
 
-`tools/shield_sign_in_fixture.py` runs GoreeShield's own web server from the same revision. Synthetic people sign in through Identity's pages with a confidential web client. It covers renewal with single-use refresh tokens, sign-out, a different person taking over the same browser, a disabled account and wrong secrets.
+`tools/shield_sign_in_fixture.py` runs GoreeShield's own web server from the same revision. Synthetic people sign in through Identity's pages with a confidential web client. GoreeShield uses keys for both of its clients and no shared secret. The fixture covers renewal with single-use refresh tokens, sign-out, a different person taking over the same browser, a disabled account, keys that are not registered and replacing both keys.
 
 `tools/open_sync_fixture.py` runs Open Sync's own gateway at a pinned revision. Synthetic people use several devices in one Space. It shows that one person's devices share changes and nobody else sees them, that a valid sign-in is refused on a wrong, unknown or removed device, and that read and write stay separate. A revoked token, a sign-out, a disabled account or app, or a withdrawn signing key stops the next call. Open Sync has no shared secret, and a key that Identity does not know refuses every call.
 
