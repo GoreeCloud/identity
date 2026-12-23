@@ -15,6 +15,8 @@ import sys
 import tempfile
 import time
 
+from open_sync_consent import CONSENT, ORIGIN, PURPOSE
+
 INSTANCE = "fixture-home"
 SETTINGS = {"app": "browser", "profile": "default", "name": "settings"}
 FENCE, GATEWAY, OPERATOR = "open-sync-fence", "open-sync-gateway", "open-sync-operator"
@@ -55,7 +57,7 @@ def disposable_database(checkout):
         child.wait(timeout=60)
 
 
-def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, revoke, say):
+def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, center, revoke, say):
     checkout, storage = Path(checkout), Path(checkout) / "storage/sqlite"
     with tempfile.TemporaryDirectory(prefix="osp-") as folder, disposable_database(checkout) as database:
         root = Path(folder)
@@ -89,7 +91,9 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, rev
                              "login": "open_sync_native", "deadline_seconds": 5},
                 "identity": {"issuer": issuer, "audience": "opensync-api", "read_scope": "opensync.state.read",
                              "write_scope": "opensync.state.write", "clients": ["sync-app"],
-                             "key_file": str(key), "roots_file": str(cert)}}))
+                             "key_file": str(key), "roots_file": str(cert)},
+                "consent": {"address": ORIGIN, "audience": "shield-api", "scope": CONSENT, "roots_file": str(cert),
+                            "purposes": {SETTINGS["app"]: PURPOSE}}}))
             config.chmod(0o600)
 
         def operator(command, expected, *more, token=None, code=0):
@@ -154,6 +158,9 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, rev
             phone.approve()
             blair.approve()
             child, epoch = serve()
+            # GoreeShield is not running yet, so nobody can say what Alex agreed to.
+            assert phone.read() == {"error": "consent_unavailable"} and phone.ask("epoch") == {"ok": {"epoch": epoch}}
+            center.__enter__()
             assert phone.read() == [] and "ok" in phone.write("from-phone", epoch)
             assert blair.read() == [] and "ok" in blair.write("from-blair", epoch)
             assert laptop.read() == {"error": "unauthenticated"}
@@ -166,6 +173,19 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, rev
             assert phone.read() == ["from-phone", "from-laptop"] and blair.read() == ["from-blair"]
             assert child.poll() is None
             say("the whole program syncs one person's devices, and one command adds a device while it runs.")
+
+            center.decide("alex", False)
+            for device in (phone, laptop):
+                assert device.read() == {"error": "consent_required"}
+                assert device.write("must-not-appear", epoch) == {"error": "consent_required"}
+            assert blair.read() == ["from-blair"]
+            center.__exit__()
+            assert blair.read() == {"error": "consent_unavailable"}
+            center.__enter__()
+            center.decide("alex", True)
+            assert phone.read() == ["from-phone", "from-laptop"] and laptop.read() == ["from-phone", "from-laptop"]
+            assert child.poll() is None
+            say("the whole program stops for one person who withdraws, and for everyone while GoreeShield is down.")
 
             for stolen in ({"token": blair.token}, {"secret": blair.secret}, {"token": sign_in("alex", "openid")}):
                 assert phone.ask("epoch", **stolen) == {"error": "unauthenticated"}, sorted(stolen)
@@ -213,6 +233,8 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, rev
             assert phone.ask("epoch") == {"error": "identity_unavailable"}
             say("the whole program drops a removed device, and admits nobody when it cannot prove who it is.")
         finally:
+            if center.process and center.process.poll() is None:
+                center.__exit__()
             for child in launchers:
                 if child.poll() is None:
                     child.terminate()
