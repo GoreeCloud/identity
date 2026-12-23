@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.21 |
+| Internal document revision | rev.22 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T17:49:13+00:00 |
+| Last edited | 2026-12-23T20:23:15+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -87,6 +87,8 @@ An exchange is one extra request to Identity per call, and fails if Identity is 
 `mesh.status.read` is suitable as the first scope. It is read-only, reveals no personal data and can be checked offline. It covers only the status answer, not capability search, other reads or any action.
 
 GoreeShield owns two more, approved by the founder on December 22, 2026 and received by `shield-api`: `shield.choices.read` and `shield.choices.write`. They cover a person's own privacy choices, so both always need introspection, and only a person's app may use them. A service account is refused.
+
+GoreeShield owns a third, approved by the founder on December 23, 2026 and also received by `shield-api`: `shield.consent.read`. It lets a service that the owner listed ask whether the person it is serving allowed one purpose, and nothing else. It always needs introspection. Only an intermediary with an [exchanged token](#calling-another-service-for-a-caller) may use it, never an app or a service account. Open Sync (`opensync-api`) is the first one registered to forward it, and asks before every read and write. See [how a service asks](https://github.com/GoreeCloud/goreeshield/blob/main/docs/identity-connection.md#how-a-service-asks).
 
 Open Sync owns two more, approved by the founder on December 22, 2026 and received by `opensync-api`: `opensync.state.read` and `opensync.state.write`. They cover a person's synchronized app data, so both always need introspection, and only a person's app may use them. Open Sync also requires the calling device's own secret. Its [Rust verifier](https://github.com/GoreeCloud/open-sync/blob/main/adapters/identity/README.md) signs in with a key and is [tested against the engine](#reference-check-and-tests).
 
@@ -181,7 +183,7 @@ One Mesh run asks for online checks as fast as it can. The busy caller is held b
 
 `tools/open_sync_fixture.py` runs Open Sync's own gateway at a pinned revision. Synthetic people use several devices in one Space. It shows that one person's devices share changes and nobody else sees them, that a valid sign-in is refused on a wrong, unknown or removed device, and that read and write stay separate. A revoked token, a sign-out, a disabled account or app, or a withdrawn signing key stops the next call. Open Sync has no shared secret, and a key that Identity does not know refuses every call.
 
-It then runs the program a family would use: Open Sync's launcher, gateway program and operator commands with a disposable PostgreSQL, over the HTTP interface that devices use. One command approves a device while the program runs, and removing one ends the program and keeps that device out after the restart. If Identity does not know the program's key, nobody gets in. Each change of the approved devices needs a sign-in of the operator, and a lock-out lasts until the operator ends it.
+It then runs the program a family would use: Open Sync's launcher, gateway program and operator commands with a disposable PostgreSQL, over the HTTP interface that devices use. One command approves a device while the program runs, and removing one ends the program and keeps that device out after the restart. If Identity does not know the program's key, nobody gets in. Each change of the approved devices needs a sign-in of the operator, and a lock-out lasts until the operator ends it. GoreeShield's own Privacy Center runs beside it: nothing syncs until a person signs in there and agrees, a withdrawal stops the next request, and everyone is refused while GoreeShield is down.
 
 ## Not covered yet
 

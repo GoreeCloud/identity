@@ -312,7 +312,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
             qualify_shield_choices(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
             qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_token, cert, key)
-            qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
+            qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_token, cert, key)
             token = fresh_token()
 
             # Administrative logout must revoke all of the user's server-side sessions,
