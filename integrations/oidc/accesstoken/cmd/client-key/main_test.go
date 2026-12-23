@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -51,7 +52,29 @@ func TestKeysAreMadeOnceAndOnlyThePublicHalfIsPrinted(t *testing.T) {
 			t.Fatal("a private key was printed")
 		}
 	}
-	for _, args := range [][]string{nil, {"help"}, {"new"}, {"public"}, {"public", "--next", two}, {"new", "--out", two, "extra"},
+	const issuer = "https://identity.example.org/realms/personal"
+	proof, err := call("proof", "--key", one, "--client", "a-service", "--issuer", issuer)
+	if err != nil || strings.Count(proof, ".") != 2 {
+		t.Fatalf("no proof: %v", err)
+	}
+	body, err := base64.RawURLEncoding.DecodeString(strings.Split(proof, ".")[1])
+	var claims struct {
+		Iss, Sub, Aud, Jti string
+		Iat, Exp           int64
+	}
+	if err != nil || json.Unmarshal(body, &claims) != nil || claims.Iss != "a-service" || claims.Sub != "a-service" ||
+		claims.Aud != issuer || claims.Jti == "" || claims.Exp-claims.Iat != 60 {
+		t.Fatalf("unexpected proof: %s", body)
+	}
+	if again, _ := call("proof", "--key", one, "--client", "a-service", "--issuer", issuer); again == proof {
+		t.Fatal("a proof repeats")
+	}
+	for _, wrong := range []string{"", "http://identity.example.org/realms/personal", issuer + "?x=1", "https://", "https://me@identity.example.org/"} {
+		if out, err := call("proof", "--key", one, "--client", "a-service", "--issuer", wrong); err == nil || out != "" {
+			t.Errorf("a proof for issuer %q", wrong)
+		}
+	}
+	for _, args := range [][]string{nil, {"help"}, {"proof"}, {"proof", "--key", one, "--issuer", issuer}, {"proof", "--client", "a-service", "--issuer", issuer}, {"new"}, {"public"}, {"public", "--next", two}, {"new", "--out", two, "extra"},
 		{"public", "--key", one, "--next", one}, {"public", "--key", filepath.Join(folder, "absent")}, {"new", "--key", one}} {
 		if out, err := call(args...); err == nil || out != "" {
 			t.Errorf("accepted: %s", strings.Join(args, " "))

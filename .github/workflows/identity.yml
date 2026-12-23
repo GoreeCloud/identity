@@ -101,6 +101,18 @@ jobs:
           go test -race -count=1 ./...
           mkdir "$RUNNER_TEMP/signed-client"
           go build -trimpath -o "$RUNNER_TEMP/signed-client/" ./cmd/...
+      - name: Test and build the entrance in front of Identity
+        working-directory: deploy/entrance
+        env:
+          GOTOOLCHAIN: 'local'
+          GOWORK: 'off'
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          CGO_ENABLED=1 go test -race -count=1 ./...
+          go build -trimpath -o "$RUNNER_TEMP/identity-entrance" .
       - name: Build the pinned Mesh token verifier
         working-directory: .mesh-verifier-review/examples/mesh-identity-go
         env:
@@ -252,6 +264,11 @@ jobs:
           tail -n 40 ~/.local/share/goreecloud/mesh-trial/state/logs/* || true
           docker logs --tail 40 goreecloud-mesh-trial-identity-1 || true
           docker logs --tail 20 goreecloud-mesh-trial-database-1 || true
+      - name: Rehearse the installation on one server
+        env:
+          IDENTITY_CLIENT_KEY: ${{ runner.temp }}/signed-client/client-key
+          IDENTITY_ENTRANCE: ${{ runner.temp }}/identity-entrance
+        run: python3 deploy/rehearse.py
       - name: Distribution inventory and vulnerability qualification
         run: bash tools/scan-distribution.sh
       - name: Retain non-sensitive qualification evidence

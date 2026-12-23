@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Command entrance stands between the public web server and Identity.
+//
+// It lets through only what signing in needs, and limits how often one visitor
+// can try a password. It keeps no names, passwords or addresses, and logs none.
+package main
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"net/http/httputil"
+	"net/netip"
+	"net/url"
+	"os"
+	"path"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	maxBody = 100 << 10
+	maxOpen = 128 // Requests at the same time, for everyone together.
+
+	// Pages and their files, for one visitor.
+	requestBurst, requestRefill = 300, 100 * time.Millisecond
+	// Passwords and recovery codes. Identity pauses an account after 10 wrong
+	// ones, so one visitor alone cannot do that quickly.
+	secretBurst, secretRefill = 8, 10 * time.Minute
+	// Identity also pauses an account after two wrong tries within a second.
+	secretGap = 1200 * time.Millisecond
+)
+
+type entrance struct {
+	host, space  string
+	proxy        *httputil.ReverseProxy
+	open         chan struct{}
+	requests     *allowance
+	secrets      *allowance
+	mu           sync.Mutex
+	next         map[netip.Prefix]time.Time
+	now          func() time.Time
+	pause        func(time.Duration)
+	announcement func(string)
+}
+
+func newEntrance(host, space string, identity *url.URL) *entrance {
+	e := &entrance{host: host, space: space, open: make(chan struct{}, maxOpen), requests: newAllowance(requestBurst, requestRefill),
+		secrets: newAllowance(secretBurst, secretRefill), next: map[netip.Prefix]time.Time{}, now: time.Now, pause: time.Sleep,
+		announcement: func(text string) { log.Print(text) }}
+	e.proxy = &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			// Rewrite has already removed every forwarding header that a visitor sent.
+			r.SetURL(identity)
+			r.Out.Host = host
+			for _, name := range []string{"X-Real-Ip", "X-Forwarded-Port", "X-Forwarded-Prefix"} {
+				r.Out.Header.Del(name)
+			}
+			r.Out.Header.Set("X-Forwarded-For", visitor(r.In).String())
+			r.Out.Header.Set("X-Forwarded-Proto", "https")
+			r.Out.Header.Set("X-Forwarded-Host", host)
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
+		ErrorLog:     log.New(io.Discard, "", 0),
+	}
+	return e
+}
+
+// visitor is the address that the web server saw. Only its own entry counts,
+// which is the last one.
+func visitor(r *http.Request) netip.Addr {
+	lines := r.Header.Values("X-Forwarded-For")
+	if len(lines) == 0 {
+		return netip.Addr{}
+	}
+	entries := strings.Split(lines[len(lines)-1], ",")
+	address, err := netip.ParseAddr(strings.TrimSpace(entries[len(entries)-1]))
+	if err != nil {
+		return netip.Addr{}
+	}
+	return address
+}
+
+// allowed lists every address that signing in needs. Administration, the
+// engine's own realm, registration and the account interface are not here.
+func (e *entrance) allowed(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodOptions:
+	default:
+		return false
+	}
+	at := r.URL.Path
+	// Refuse every spelling that Identity might read differently.
+	if r.URL.EscapedPath() != at || path.Clean(at) != strings.TrimSuffix(at, "/") || strings.ContainsAny(at, ";\\%") {
+		return false
+	}
+	realm := "/realms/" + e.space
+	return at == realm+"/.well-known/openid-configuration" || strings.HasPrefix(at, realm+"/protocol/openid-connect/") ||
+		strings.HasPrefix(at, realm+"/login-actions/") || strings.HasPrefix(at, "/resources/")
+}
+
+var errRefused = errors.New("refused")
+
+// holdsSecret reports whether this request tries a password or recovery code.
+// It returns errRefused for a password sent by an app, which the rules forbid.
+func (e *entrance) holdsSecret(r *http.Request) (bool, error) {
+	if r.Method != http.MethodPost {
+		return false, nil
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return false, err
+	}
+	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	r.TransferEncoding = nil
+	if len(body) == 0 {
+		return false, nil
+	}
+	if kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || kind != "application/x-www-form-urlencoded" {
+		return false, errRefused
+	}
+	form, err := url.ParseQuery(string(body))
+	if err != nil {
+		return false, errRefused
+	}
+	for _, grant := range form["grant_type"] {
+		if grant == "password" {
+			return false, errRefused
+		}
+	}
+	return form.Has("password") || form.Has("recoveryCodeInput"), nil
+}
+
+// wait keeps two tries of one visitor apart, such as a double click.
+func (e *entrance) wait(from netip.Prefix) {
+	e.mu.Lock()
+	now := e.now()
+	at := now
+	if next := e.next[from]; next.After(now) {
+		at = next
+	}
+	for name, next := range e.next {
+		if !next.After(now) {
+			delete(e.next, name)
+		}
+	}
+	e.next[from] = at.Add(secretGap)
+	e.mu.Unlock()
+	if at.After(now) {
+		e.pause(at.Sub(now))
+	}
+}
+
+func (e *entrance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	address := visitor(r)
+	if !address.IsValid() {
+		w.WriteHeader(http.StatusBadRequest) // Not from the web server.
+		return
+	}
+	if !e.allowed(r) {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	from := home(address)
+	if !e.requests.spend(from, e.now()) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	select {
+	case e.open <- struct{}{}:
+		defer func() { <-e.open }()
+	default:
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	secret, err := e.holdsSecret(r)
+	var large *http.MaxBytesError
+	switch {
+	case errors.As(err, &large):
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		return
+	case err != nil:
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if secret {
+		if !e.secrets.spend(from, e.now()) {
+			e.announcement("one visitor has used up all password tries")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		e.wait(from)
+	}
+	e.proxy.ServeHTTP(w, r)
+}
+
+func main() {
+	if len(os.Args) == 2 && os.Args[1] == "check" {
+		// Any answer shows that it runs. Without a visitor's address it is 400.
+		response, err := (&http.Client{Timeout: 3 * time.Second}).Get("http://127.0.0.1:8080/")
+		if err != nil || response.StatusCode != http.StatusBadRequest {
+			os.Exit(1)
+		}
+		return
+	}
+	log.SetFlags(log.LstdFlags | log.LUTC)
+	host, space := os.Getenv("ENTRANCE_HOST"), os.Getenv("ENTRANCE_SPACE")
+	identity, err := url.Parse(os.Getenv("ENTRANCE_IDENTITY"))
+	if host == "" || space == "" || err != nil || identity.Host == "" {
+		log.Fatal("set ENTRANCE_HOST, ENTRANCE_SPACE and ENTRANCE_IDENTITY")
+	}
+	server := &http.Server{Addr: ":8080", Handler: newEntrance(host, space, identity), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
+		WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(io.Discard, "", 0)}
+	log.Fatal(server.ListenAndServe())
+}

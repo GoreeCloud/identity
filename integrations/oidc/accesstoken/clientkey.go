@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"net/url"
 	"os"
 	"runtime"
 	"time"
@@ -137,6 +138,17 @@ func (k *ClientKey) String() string { return "ClientKey(" + k.public.KeyID + ")"
 
 // GoString does the same for %#v.
 func (k *ClientKey) GoString() string { return k.String() }
+
+// Proof returns one signed statement for a program that cannot sign by itself. It
+// works once, only at this issuer, for at most MaxAssertionLifetime. Send it at
+// once and never store it.
+func (k *ClientKey) Proof(clientID, issuer string) (string, error) {
+	at, err := url.Parse(issuer)
+	if clientID == "" || err != nil || at.Scheme != "https" || at.Host == "" || at.User != nil || at.RawQuery != "" || at.Fragment != "" {
+		return "", ErrClientKey
+	}
+	return k.assertion(clientID, issuer, time.Now())
+}
 
 // assertion proves once, to one issuer, that this service holds the key.
 func (k *ClientKey) assertion(clientID, issuer string, now time.Time) (string, error) {

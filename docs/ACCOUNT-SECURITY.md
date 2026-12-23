@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.5 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T03:10:00+00:00 |
+| Last edited | 2026-12-23T09:00:00+00:00 |
 | Status | Approved by the founder on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/ACCOUNT-SECURITY.md |
 
@@ -42,13 +42,13 @@ The generator prints a review record. It contacts no server, contains no secret 
 python3 integrations/accounts/space_security.py --space personal --host identity.example.org --title "GoreeCloud Identity"
 ```
 
-**Choose the host name for good.** A passkey works only for that exact name. Changing it later makes every passkey useless.
+**Choose the host name for good.** A passkey works only for that exact name. Changing it later makes every passkey useless. GoreeCloud's is `identity.goreecloud.com`, approved by the founder on December 23, 2026.
 
-An administrator then creates each account with a temporary password and gives it to the person directly, not by email. New accounts get the set-up steps automatically.
+The [installation package](../deploy/README.md) applies this record and has commands for everything below. An administrator then creates each account with a temporary password and gives it to the person directly, not by email. New accounts get the set-up steps automatically.
 
 ## Adding another device
 
-There is no account page yet. An app can start this by adding `kc_action=webauthn-register-passwordless` to its normal sign-in address. On the new device, the person signs in with the password and a recovery code, or with a passkey from a phone, and then creates a passkey there. Each passkey needs its own name, such as "Alex's phone".
+With the installation package, open `/add-device` on Identity's address. An app can also start this by adding `kc_action=webauthn-register-passwordless` to its normal sign-in address. On the new device, the person signs in with the password and a recovery code, or with a passkey from a phone, and then creates a passkey there. Each passkey needs its own name, such as "Alex's phone".
 
 Everyone should have passkeys on two devices.
 
@@ -61,7 +61,7 @@ Everyone should have passkeys on two devices.
 | All devices, but not the password and codes | Sign in with the password and a recovery code, then add a passkey. |
 | Everything | An administrator starts the account over. |
 
-To start an account over, first make sure that you are talking to the right person: in person, or on a call you started. Then:
+To start an account over, first make sure that you are talking to the right person: in person, or on a call you started. Then run `start-over` from the installation package. Without that package:
 
 1. Delete all of the account's sign-in methods.
 2. Set a temporary password.
@@ -95,8 +95,8 @@ The browser trusts only the key of that run's own server. All other certificate 
 - **A missing record.** In one of about 50 test runs, the sign-in history did not show that an account had been paused, although the pause worked. The cause is unknown. Do not rely on that record as the only warning.
 - **Real devices.** Phones, security keys, screen readers and languages other than English are untested.
 - **Common passwords.** The engine can refuse passwords from a list, but no list has been chosen.
-- **Targeted lockout.** Someone who knows a username can keep that account paused, passkey included. Limiting requests by network address belongs in front of Identity.
-- **Stronger rules for administrators**, such as passkeys only. Administrators of the engine itself sign in to its `master` realm, which these rules do not cover.
+- **Targeted lockout.** Someone who knows a username can keep that account paused, passkey included. The [installation package](../deploy/README.md) allows one internet address only 8 password tries and then one every 10 minutes, so this takes patience or many addresses.
+- **Administrators who are people.** The installation package has none: a key on the server looks after accounts, and nobody can sign in to the engine's own `master` realm.
 - **An account page** where people see their devices and sessions.
 - **Asking again** before a sensitive action, and warnings by message when a sign-in method changes.
 
