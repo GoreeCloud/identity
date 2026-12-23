@@ -30,7 +30,7 @@ Never push the image or share the built server. Identity's [rights review](../do
 
 ## Rehearse
 
-`rehearse.py` does a complete round twice on a disposable machine and checks that nothing is left behind. It refuses to run anywhere except a hosted GitHub runner.
+`rehearse.py` does a complete round twice on a disposable machine and checks that nothing is left behind. It refuses to run anywhere except a hosted GitHub runner. It restarts Docker and all user services, but it cannot restart the whole machine.
 
 ## Limits
 

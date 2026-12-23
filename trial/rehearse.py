@@ -45,6 +45,17 @@ def main():
         assert (trial.STATE / "people.json").read_text() == people, "a restart made new accounts"
         for _ in range(3):
             tool("probe")
+
+        # Restart Docker and every user service, as a machine restart does. Nobody helps.
+        parts_before = {name: trial.main_process(name) for name in ("identity", "database", trial.MESH, trial.WARDVEIL)}
+        began = time.monotonic()
+        subprocess.run(["sudo", "systemctl", "restart", "docker.service", f"user@{os.getuid()}.service"], check=True, timeout=300)
+        reader = trial.arrive(trial.READER)
+        assert reader.eventually() == "ready"
+        reader.leave()
+        assert all(trial.main_process(name) not in (0, old) for name, old in parts_before.items()), "a part did not restart"
+        assert trial.user_services("is-active", trial.PROBE).strip() == "active", "the regular reads did not come back"
+        print(f"PASS everything came back by itself after the system services restarted ({time.monotonic() - began:.0f}s)", flush=True)
         tool("report")
 
         # A changed program must not start.
