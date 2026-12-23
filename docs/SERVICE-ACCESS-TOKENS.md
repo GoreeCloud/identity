@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.16 |
+| Internal document revision | rev.17 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T04:06:22+00:00 |
+| Last edited | 2026-12-23T06:45:30+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -91,6 +91,8 @@ GoreeShield owns two more, approved by the founder on December 22, 2026 and rece
 Open Sync owns two more, approved by the founder on December 22, 2026 and received by `opensync-api`: `opensync.state.read` and `opensync.state.write`. They cover a person's synchronized app data, so both always need introspection, and only a person's app may use them. Open Sync also requires the calling device's own secret. Its [Rust verifier](https://github.com/GoreeCloud/open-sync/blob/main/adapters/identity/README.md) signs in with a key and is [tested against the engine](#reference-check-and-tests).
 
 GoreeCloud Database owns two more, approved by the founder on December 22, 2026 and received by `database-api`: `database.rows.read` and `database.rows.write`. They cover rows that an app stores, which can be personal, so both always need introspection. A person's app or a registered service may use them, and only for the projects that list it. A service gets no person's rows unless a table's own rules allow it. [Database's own test](https://github.com/GoreeCloud/database/blob/main/scripts/identity-test.sh) runs its API with records from this generator against upstream Keycloak 26.8.4, not against the engine built here.
+
+GoreeCloud Database's administration has a service name of its own, so that a token for one never works at the other. `databaseadmin-api` receives `databaseadmin.projects.read` and `databaseadmin.projects.write`, approved by the founder on December 23, 2026. Both always need introspection. Only people whom the founder named may use them, through one named app, and a change also needs a sign-in within the last five minutes. A service account is refused. The [design](https://github.com/GoreeCloud/database/blob/main/docs/ADMIN-API.md) keeps every action that could reach stored data off this service.
 
 New scopes are proposed by the service that owns the resource and approved by the founder with the client registration. A scope is always optional on a client, so an ordinary sign-in reaches no service.
 

@@ -84,6 +84,9 @@ type Principal struct {
 	Scopes       []string
 	TokenID      string
 	ExpiresAt    time.Time
+	// SignedInAt is when the person last signed in. Renewing a token does not
+	// change it. It is zero for a service, so check CallerType first.
+	SignedInAt time.Time
 }
 
 type keySource interface {
@@ -208,9 +211,9 @@ func (v *Verifier) check(claims tokenClaims, present map[string]any, scope strin
 		return Principal{}, refuse("unregistered_client")
 	}
 	// Only a person's sign-in has an authentication time.
-	caller := Service
+	caller, signedIn := Service, time.Time{}
 	if claims.AuthTime != nil {
-		caller = Person
+		caller, signedIn = Person, time.Unix(*claims.AuthTime, 0)
 	}
 	if registered != Intermediary && registered != caller {
 		return Principal{}, refuse("caller_type")
@@ -219,7 +222,7 @@ func (v *Verifier) check(claims tokenClaims, present map[string]any, scope strin
 	if !slices.Contains(scopes, scope) {
 		return Principal{}, &Denied{InsufficientScope, "scope"}
 	}
-	return Principal{v.issuer, claims.Subject, claims.ClientID, caller, registered == Intermediary, scopes, claims.ID, expires}, nil
+	return Principal{v.issuer, claims.Subject, claims.ClientID, caller, registered == Intermediary, scopes, claims.ID, expires, signedIn}, nil
 }
 
 // VerifyOnline also asks Identity whether the token is still live. Any failure
