@@ -6,6 +6,7 @@ user service files, two containers, their networks and one local image. See READ
 """
 import argparse
 import base64
+import calendar
 from contextlib import contextmanager
 import hashlib
 from html.parser import HTMLParser
@@ -437,17 +438,27 @@ def names_and_secrets():
     return found
 
 
+def score(lines, now):
+    """Success rate. A read that should have happened but did not counts as failed."""
+    if not lines:
+        return {"days": 0, "reads": 0, "missing": 0, "allowed_percent": None}
+    first = calendar.timegm(time.strptime(lines[0]["time"], "%Y-%m-%dT%H:%M:%SZ"))
+    missing = max(0, int((now - first) // 900) - len(lines))
+    good = sum(line["allowed"] == 200 for line in lines)
+    return {"days": round((now - first) / 86400, 2), "reads": len(lines), "missing": missing,
+            "allowed_percent": round(100 * good / (len(lines) + missing), 2)}
+
+
 def report(_=None):
     lines = [json.loads(line) for line in (STATE / "results.jsonl").read_text().splitlines()] if (STATE / "results.jsonl").exists() else []
-    good = sum(line["allowed"] == 200 for line in lines)
     leaked = sum(line["refused"] not in NOT_AN_ANSWER for line in lines)
     summary = {
-        "reads": len(lines), "allowed_answered": good, "allowed_percent": round(100 * good / len(lines), 2) if lines else None,
+        **score(lines, time.time()),
         "refused_answered": leaked, "first": lines[0]["time"] if lines else None, "last": lines[-1]["time"] if lines else None,
         "slowest_ms": max((line["allowed_ms"] for line in lines), default=None),
         "found_in_logs": names_and_secrets(), "stopped_itself": (STATE / "STOPPED").exists(),
         "restarts": {name: int(user_services("show", name, "-p", "NRestarts", "--value").strip() or 0) for name in (WARDVEIL, MESH)}}
-    summary["pass"] = bool(lines) and summary["allowed_percent"] >= 99 and not leaked and not summary["found_in_logs"] and not summary["stopped_itself"]
+    summary["pass_so_far"] = bool(lines) and summary["allowed_percent"] >= 99 and not leaked and not summary["found_in_logs"] and not summary["stopped_itself"]
     print(json.dumps(summary, indent=2))
     return summary
 
@@ -549,15 +560,20 @@ def check(args):
         person.leave()
     with step("Mesh recovers after being killed in the middle of reads"):
         person = Person(READER)
-        for delay in (0.05, 0.12, 0.2, 0.3, 0.45):
-            reading = threading.Thread(target=read, args=(person.token,))
+        interrupted = 0
+        for delay in (0.01, 0.03, 0.05, 0.08, 0.12):
+            got = []
+            reading = threading.Thread(target=lambda got=got: got.append(read(person.token)))
             reading.start()
             time.sleep(delay)
             user_services("kill", "--signal=KILL", MESH)
             reading.join(20)
+            interrupted += got[0][0] == 0  # Mesh was running, so no response means that the kill cut the read off.
             fresh = Person(READER)
             fresh.eventually()
             fresh.leave()
+        print(f"     {interrupted} of 5 reads were cut off")
+        assert interrupted >= 2, "the kills came too late to test anything"
         person.leave()
     with step("stopping Identity causes refusals, then everything recovers"):
         person = Person(READER)

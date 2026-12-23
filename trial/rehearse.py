@@ -16,6 +16,10 @@ def main():
         sys.exit("The rehearsal runs only on a disposable hosted machine")
     sys.path.insert(0, str(HERE))
     import trial
+    # Four reads were due after an hour. Two came, and one of those failed.
+    lines = [{"time": "2026-01-01T00:00:00Z", "allowed": 200}, {"time": "2026-01-01T00:15:00Z", "allowed": 503}]
+    assert trial.score(lines, 1767225600 + 3600) == {"days": 0.04, "reads": 2, "missing": 2, "allowed_percent": 25.0}
+    assert trial.score([], 0)["allowed_percent"] is None
     archives = list((ROOT / "engines/keycloak/quarkus/dist/target").glob("*.zip"))
     assert len(archives) == 1
     parts = {"identity-zip": archives[0], "owner-read": os.environ["TRIAL_OWNER_READ"], "worker-recovery": os.environ["TRIAL_WORKER_RECOVERY"],

@@ -20,7 +20,7 @@ Never push the image or share the built server. Identity's [rights review](../do
 | `install` | Copies checked files to `~/.local/share/goreecloud/mesh-trial`, builds the image and makes the keys. Starts nothing |
 | `start` | Starts everything. The first time, it also creates the made-up accounts. `--watch` adds a read every 15 minutes |
 | `check` | Runs every pass-or-fail test in the plan, including outages, crashes and a key change. `--expiry` adds a five-minute wait for a token to expire |
-| `report` | Shows success rates and searches the logs for names and secrets |
+| `report` | Shows success rates, counting missed reads as failures, and searches the logs for names and secrets |
 | `stop` | Stops everything and keeps the files |
 | `remove` | Deletes the containers, image, services, keys, logs and files |
 
@@ -36,4 +36,4 @@ Never push the image or share the built server. Identity's [rights review](../do
 
 - Both services run under one Linux account, so that account can read both keys.
 - The administrator password for the trial's Identity stays in a private file, because the tests need it.
-- Trial data is not backed up. It can be made again.
+- Trial data is not backed up. To restore it, remove the trial and install it again.
