@@ -1,5 +1,5 @@
-# identity.py supplies every variable. No port is published: only the web server
-# and this machine can reach Identity, over the ingress network.
+# identity.py supplies every variable. No port is published. The web server reaches
+# only the entrance, and only the entrance and this machine reach Identity.
 x-locked: &locked
   user: "${IDENTITY_UID:?}:${IDENTITY_GID:?}"
   read_only: true
@@ -38,14 +38,14 @@ services:
     pull_policy: never
     environment:
       JAVA_OPTS_KC_HEAP: "-Xms256m -Xmx768m"
-      # Believe the web server about a visitor's address, and nobody else.
+      # Believe the entrance about a visitor's address, and nobody else.
       KC_PROXY_TRUSTED_ADDRESSES: "${IDENTITY_PROXIES:?}"
     volumes:
       - "${IDENTITY_STATE:?}/identity:/run/identity:ro"
     tmpfs: ["/tmp:mode=1777", "/opt/identity/data:mode=1777"]
     networks:
       database: {}
-      ingress: {aliases: [goreecloud-identity]}
+      inside: {}
     mem_limit: 1536m
     pids_limit: 512
     stop_grace_period: 30s
@@ -58,10 +58,37 @@ services:
       retries: 6
       start_period: 120s
 
+  # Lets through only what signing in needs, and limits password tries.
+  entrance:
+    <<: *locked
+    image: "${ENTRANCE_IMAGE:?}"
+    pull_policy: never
+    environment:
+      ENTRANCE_HOST: "${IDENTITY_HOST:?}"
+      ENTRANCE_SPACE: "${IDENTITY_SPACE:?}"
+      ENTRANCE_IDENTITY: http://identity:8080
+      GOMEMLIMIT: 48MiB
+    networks:
+      inside: {}
+      ingress: {aliases: [goreecloud-identity]}
+    mem_limit: 64m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "/entrance", "check"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+      start_interval: 1s
+
+# All are internal, so nothing here can reach the internet.
 networks:
   database:
     internal: true
-  # Internal, so Identity cannot reach the internet. The web server joins it.
+  inside:
+    name: "${IDENTITY_INSIDE:?}"
+    external: true
+  # The web server joins this one.
   ingress:
     name: "${IDENTITY_NETWORK:?}"
     external: true

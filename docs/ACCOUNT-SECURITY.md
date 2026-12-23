@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T07:00:00+00:00 |
+| Last edited | 2026-12-23T09:00:00+00:00 |
 | Status | Approved by the founder on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/ACCOUNT-SECURITY.md |
 
@@ -95,7 +95,7 @@ The browser trusts only the key of that run's own server. All other certificate 
 - **A missing record.** In one of about 50 test runs, the sign-in history did not show that an account had been paused, although the pause worked. The cause is unknown. Do not rely on that record as the only warning.
 - **Real devices.** Phones, security keys, screen readers and languages other than English are untested.
 - **Common passwords.** The engine can refuse passwords from a list, but no list has been chosen.
-- **Targeted lockout.** Someone who knows a username can keep that account paused, passkey included. The installation package lets only the family network reach Identity, so strangers cannot do this. There is no limit within that network.
+- **Targeted lockout.** Someone who knows a username can keep that account paused, passkey included. The [installation package](../deploy/README.md) allows one internet address only 8 password tries and then one every 10 minutes, so this takes patience or many addresses.
 - **Administrators who are people.** The installation package has none: a key on the server looks after accounts, and nobody can sign in to the engine's own `master` realm.
 - **An account page** where people see their devices and sessions.
 - **Asking again** before a sensitive action, and warnings by message when a sign-in method changes.

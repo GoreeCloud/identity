@@ -6,7 +6,6 @@ from contextlib import contextmanager
 import gzip
 import hashlib
 import http.client
-import ipaddress
 import json
 import os
 from pathlib import Path
@@ -22,14 +21,17 @@ SOURCE = Path(__file__).resolve().parent
 HOME = Path.home() / ".local/share/goreecloud/identity"
 # Outside HOME, so that remove never deletes them.
 BACKUPS = Path.home() / ".local/share/goreecloud/identity-backups"
-PROJECT, IMAGE, NETWORK = "goreecloud-identity", "goreecloud-identity:local", "goreecloud-identity-ingress"
+PROJECT, IMAGE, ENTRANCE_IMAGE = "goreecloud-identity", "goreecloud-identity:local", "goreecloud-identity-entrance:local"
+# The web server joins the first network. Identity itself is only on the second.
+NETWORK, INSIDE = "goreecloud-identity-ingress", "goreecloud-identity-inside"
+PARTS = ("database", "identity", "entrance")
 SPACE, TITLE, PAGE, OPERATOR = "personal", "GoreeCloud Identity", "identity-page", "identity-operator"
 # Enough to look after people. Not enough to change the account rules or add an app.
 OPERATOR_ROLES = ("manage-users", "view-users", "query-users", "view-events", "view-realm", "view-clients")
 UNUSED_CLIENTS = ("account-console", "admin-cli", "security-admin-console")
 PASSKEY, CODES = "webauthn-passwordless", "recovery-authn-codes"
 KEEP_BACKUPS = 14
-DOCUMENTS = ("identity.py", "compose.yaml", "identity.caddy", "Containerfile")
+DOCUMENTS = ("identity.py", "compose.yaml", "identity.caddy")
 LIBRARY = ("accounts/space_security.py", "oidc/service_access.py", "oidc/client_registration.py")
 
 STYLE = ("body{font:1.125rem/1.6 system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1.25rem;color:#1b1b1b;background:#fff}"
@@ -55,13 +57,14 @@ def run(*args, check=True, **kwargs):
 
 
 def proxies():
-    """The addresses from which a web server on the ingress network can call."""
-    return run("docker", "network", "inspect", NETWORK, "--format", "{{range .IPAM.Config}}{{.Subnet}},{{end}}").strip().strip(",")
+    """The addresses that the entrance and this machine can have when they call Identity."""
+    return run("docker", "network", "inspect", INSIDE, "--format", "{{range .IPAM.Config}}{{.Subnet}},{{end}}").strip().strip(",")
 
 
 def compose(*args, extra=None, **kwargs):
     env = {**os.environ, "IDENTITY_UID": str(os.getuid()), "IDENTITY_GID": str(os.getgid()), "IDENTITY_STATE": str(state()),
-           "IDENTITY_IMAGE": IMAGE, "IDENTITY_NETWORK": NETWORK, "IDENTITY_PROXIES": proxies(), **(extra or {})}
+           "IDENTITY_IMAGE": IMAGE, "ENTRANCE_IMAGE": ENTRANCE_IMAGE, "IDENTITY_NETWORK": NETWORK, "IDENTITY_INSIDE": INSIDE,
+           "IDENTITY_HOST": settings()["host"], "IDENTITY_SPACE": SPACE, "IDENTITY_PROXIES": proxies(), **(extra or {})}
     return run("docker", "compose", "-p", PROJECT, "-f", HOME / "compose.yaml", *args, env=env, timeout=900, **kwargs)
 
 
@@ -95,9 +98,9 @@ def rules():
 # --- Talking to Identity ------------------------------------------------------
 
 def request(path, *, form=None, payload=None, token=None, method=None, expected=(200,)):
-    """Call Identity directly from this machine, the way the web server does."""
+    """Call Identity directly from this machine, the way the entrance does."""
     address = run("docker", "inspect", f"{PROJECT}-identity-1", "--format",
-                  '{{(index .NetworkSettings.Networks "' + NETWORK + '").IPAddress}}').strip()
+                  '{{(index .NetworkSettings.Networks "' + INSIDE + '").IPAddress}}').strip()
     headers, data = {"Accept": "application/json", "X-Forwarded-Proto": "https", "Host": settings()["host"]}, None
     if token:
         headers["Authorization"] = "Bearer " + token
@@ -143,11 +146,12 @@ def operator(key=None):
 
 
 def healthy(limit=300):
-    for _ in range(limit):
-        if run("docker", "inspect", "-f", "{{.State.Health.Status}}", f"{PROJECT}-identity-1", check=False).strip() == "healthy":
-            return
-        time.sleep(1)
-    fail(f"Identity is not ready. See: docker logs {PROJECT}-identity-1")
+    for part in PARTS:
+        while run("docker", "inspect", "-f", "{{.State.Health.Status}}", f"{PROJECT}-{part}-1", check=False).strip() != "healthy":
+            if limit <= 0:
+                fail(f"the {part} is not ready. See: docker logs {PROJECT}-{part}-1")
+            limit -= 1
+            time.sleep(1)
 
 
 @contextmanager
@@ -185,7 +189,7 @@ def page(title, *body):
             f"<title>{title} - {TITLE}</title><style>{STYLE}</style><main><h1>{title}</h1>{''.join(body)}</main></html>")
 
 
-def web_server_part(host, family):
+def web_server_part(host):
     """Fill in the web server's part. Every value was checked first."""
     text = (SOURCE / "identity.caddy").read_text(encoding="utf-8")
     values = {
@@ -193,12 +197,14 @@ def web_server_part(host, family):
                       '<li><a href="/add-device">Add a passkey on this device</a></li><li><a href="/sign-out">Sign out</a></li></ul>'
                       "<p>Keep passkeys on at least two devices, and your recovery codes somewhere safe.</p>"),
         "NOT_READY": page("Sign-in did not finish", '<p><a href="/">Try again</a></p>'),
+        "BUSY": page("Too many tries", "<p>Someone at your internet address has tried too many passwords. Wait ten minutes, or sign in with a passkey.</p>"
+                     '<p><a href="/">Try again</a></p>'),
         "DOWN": page("Identity is not available", '<p>Please try again in a few minutes.</p><p><a href="/">Try again</a></p>'),
         "SIGNED_OUT": page("You are signed out", '<p><a href="/">Sign in</a></p>'),
         "AUTH": f"/realms/{SPACE}/protocol/openid-connect/auth?client_id={PAGE}&response_type=code&scope=openid"
                 f"&redirect_uri=https%3A%2F%2F{host}%2Fready&code_challenge={'A' * 43}&code_challenge_method=S256",
         "STYLE_HASH": base64.b64encode(hashlib.sha256(STYLE.encode()).digest()).decode(),
-        "FAMILY": " ".join(family), "SPACE": SPACE, "PAGE": PAGE, "HOST": host}
+        "SPACE": SPACE, "PAGE": PAGE, "HOST": host}
     for name, value in values.items():
         text = text.replace(f"@{name}@", value)
     return text
@@ -211,20 +217,19 @@ def install(args):
         fail(f"{HOME} already exists")
     try:
         build_space(SPACE, args.host, TITLE)
-        family = [str(ipaddress.ip_network(n)) for n in args.family_network]
     except ValueError as exc:
         fail(str(exc))
-    if any(not ipaddress.ip_network(n).prefixlen for n in family):
-        fail("name your own network, not the whole internet")
-    for path in (args.identity_zip, args.client_key):
+    for path in (args.identity_zip, args.client_key, args.entrance):
         if not Path(path).is_file():
             fail(f"{path} does not exist")
     if run("docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={PROJECT}").strip():
         fail("containers of an earlier installation still exist")
-    # remove keeps the network while the web server still uses it.
-    network = run("docker", "network", "inspect", NETWORK, "--format", '{{.Internal}} {{index .Labels "com.goreecloud.owner"}}', check=False).strip()
-    if network not in ("", f"true {PROJECT}"):
-        fail(f"a different network named {NETWORK} exists")
+    # remove keeps the first network while the web server still uses it.
+    networks = {name: run("docker", "network", "inspect", name, "--format", '{{.Internal}} {{index .Labels "com.goreecloud.owner"}}', check=False).strip()
+                for name in (NETWORK, INSIDE)}
+    for name, found in networks.items():
+        if found not in ("", f"true {PROJECT}"):
+            fail(f"a different network named {name} exists")
     os.umask(0o077)
     for folder in (HOME, HOME / "bin", HOME / "lib", state(), state("database"), state("database-secrets"), state("identity"), state("handover")):
         folder.mkdir(parents=True, mode=0o700)
@@ -247,10 +252,15 @@ def install(args):
     (build / roots.pop()).rename(build / "identity")
     for path in (build / "identity/bin").glob("*.sh"):
         path.chmod(0o755)
-    run("docker", "build", "--quiet", "--tag", IMAGE, "--file", HOME / "Containerfile", build, timeout=900)
-    shutil.rmtree(build)  # Now in the image.
-    if not network:
-        run("docker", "network", "create", "--internal", "--label", f"com.goreecloud.owner={PROJECT}", NETWORK)
+    run("docker", "build", "--quiet", "--tag", IMAGE, "--file", SOURCE / "Containerfile", build, timeout=900)
+    shutil.rmtree(build / "identity")
+    shutil.copyfile(args.entrance, build / "entrance")
+    (build / "entrance").chmod(0o755)
+    run("docker", "build", "--quiet", "--tag", ENTRANCE_IMAGE, "--file", SOURCE / "entrance/Containerfile", build)
+    shutil.rmtree(build)  # Both are now in images.
+    for name, found in networks.items():
+        if not found:
+            run("docker", "network", "create", "--internal", "--label", f"com.goreecloud.owner={PROJECT}", name)
 
     words = {name: secrets.token_urlsafe(36) for name in ("password", "root-password")}
     for name, word in words.items():
@@ -262,8 +272,8 @@ def install(args):
         "cache=local",
         # The event log names people. Identity keeps those records in its database for 30 days instead.
         "log-level=warn,org.keycloak.events:off")) + "\n")
-    private(HOME / "identity.caddy", web_server_part(args.host, family))
-    private(state("settings.json"), json.dumps({"host": args.host, "family": family, "identity_zip": digest}, indent=2))
+    private(HOME / "identity.caddy", web_server_part(args.host))
+    private(state("settings.json"), json.dumps({"host": args.host, "identity_zip": digest}, indent=2))
     print(f"Installed. Nothing is running yet. The web server's part is in {HOME / 'identity.caddy'}")
 
 
@@ -327,7 +337,8 @@ def remove(args):
     if args.confirm != settings()["host"]:
         fail("this deletes every account. Repeat the host name with --confirm")
     compose("down", "--volumes", "--remove-orphans", "--timeout", "30")
-    run("docker", "image", "rm", IMAGE, check=False)
+    run("docker", "image", "rm", IMAGE, ENTRANCE_IMAGE, check=False)
+    run("docker", "network", "rm", INSIDE)
     in_use = run("docker", "network", "inspect", NETWORK, "--format", "{{range .Containers}}{{.Name}} {{end}}").strip()
     if not in_use:
         run("docker", "network", "rm", NETWORK)
@@ -532,11 +543,15 @@ def check(_=None):
         problems.append("the Space is closed")
     clients = {c["clientId"]: c["enabled"] for c in admin.get("/clients")}
     problems += [f"{name} is open" for name in UNUSED_CLIENTS if clients.get(name)]
-    for part in ("identity", "database"):
+    joined = {part: set(run("docker", "inspect", f"{PROJECT}-{part}-1", "--format", "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}").split()) for part in PARTS}
+    for part in PARTS:
         if run("docker", "port", f"{PROJECT}-{part}-1").strip():
-            problems.append(f"{part} has a published port")
-    if run("docker", "network", "inspect", NETWORK, "--format", "{{.Internal}}").strip() != "true":
-        problems.append("the ingress network reaches the internet")
+            problems.append(f"the {part} has a published port")
+        if part != "entrance" and NETWORK in joined[part]:
+            problems.append(f"the web server can reach the {part} without the entrance")
+    for name in sorted(set.union(*joined.values())):
+        if run("docker", "network", "inspect", name, "--format", "{{.Internal}}").strip() != "true":
+            problems.append(f"the network {name} reaches the internet")
     if left := sorted(p.stem for p in state("handover").iterdir()):
         print("Temporary passwords still to hand over and delete:", ", ".join(left))
     print("Apps:", ", ".join(sorted(set(clients) - {PAGE, OPERATOR, "account", "broker", "realm-management", *UNUSED_CLIENTS})) or "none")
@@ -551,9 +566,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     installing = commands.add_parser("install", help="prepare everything, start nothing")
     installing.add_argument("--host", required=True, help="permanent host name; changing it ends every passkey")
-    installing.add_argument("--family-network", required=True, action="append", metavar="CIDR", help="who may reach it; repeat for more")
     installing.add_argument("--identity-zip", required=True, help="the built server")
     installing.add_argument("--client-key", required=True, help="the built client-key program")
+    installing.add_argument("--entrance", required=True, help="the built entrance program")
     commands.add_parser("start", help="start; the first time, also create the Space")
     commands.add_parser("check", help="compare the running settings with the approved rules")
     commands.add_parser("stop", help="stop and keep everything")

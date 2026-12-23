@@ -1,10 +1,7 @@
 # Written by identity.py for one host name. Add it to the web server's Caddyfile.
 @HOST@ {
 	route {
-		# Only the family network. Nobody else learns that Identity is here.
-		@outside not remote_ip @FAMILY@
-		respond @outside 404
-
+		header X-Robots-Tag "noindex, nofollow"
 		request_body {
 			max_size 100KB
 		}
@@ -38,10 +35,15 @@
 			@SIGNED_OUT@
 			HTML 200
 
-		# What signing in needs, and nothing else. Administration, the engine's own
-		# realm, self-registration and the account interface are not reachable here.
+		# What signing in needs, and nothing else. The entrance behind this address
+		# checks the same list again, and limits password tries.
 		@identity path /realms/@SPACE@/protocol/openid-connect/* /realms/@SPACE@/login-actions/* /realms/@SPACE@/.well-known/openid-configuration /resources/*
-		reverse_proxy @identity goreecloud-identity:8080
+		reverse_proxy @identity goreecloud-identity:8080 {
+			@refused status 429 502 503
+			handle_response @refused {
+				error "refused" {rp.status_code}
+			}
+		}
 
 		respond 404
 	}
@@ -57,6 +59,10 @@
 			Cache-Control no-store
 			Strict-Transport-Security max-age=31536000
 		}
+		@busy expression {err.status_code} == 429
+		respond @busy <<HTML
+			@BUSY@
+			HTML 429
 		@down expression {err.status_code} >= 500
 		respond @down <<HTML
 			@DOWN@

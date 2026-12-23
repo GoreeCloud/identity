@@ -4,6 +4,7 @@
 Made-up people only. The name leads to this machine for the test's own browser,
 so no visitor, public address or public certificate is involved.
 """
+import html
 import http.client
 import json
 import os
@@ -16,7 +17,9 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.parse
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -69,6 +72,7 @@ class WebServer:
         docker("run", "--detach", "--name", WEB, "--network", FAMILY, "--volume", f"{folder}/Caddyfile:/etc/caddy/Caddyfile:ro", CADDY)
         for name in (OTHERS, identity.NETWORK):
             docker("network", "connect", name, WEB)
+        # Two ways in, so that this machine appears as two visitors: the family and a stranger.
         self.family, self.others = (docker("inspect", WEB, "--format", '{{(index .NetworkSettings.Networks "' + n + '").IPAddress}}') for n in (FAMILY, OTHERS))
         for _ in range(60):
             root = subprocess.run(["docker", "exec", WEB, "cat", "/data/caddy/pki/authorities/local/root.crt"], capture_output=True, text=True).stdout
@@ -182,10 +186,69 @@ class Browsers:
             assert time.monotonic() - began < limit, seen
 
 
+def ask_entrance(path, method="GET", address="198.51.100.7"):
+    """Ask the entrance directly, as if the web server had passed on everything."""
+    at = docker("inspect", f"{identity.PROJECT}-entrance-1", "--format", '{{(index .NetworkSettings.Networks "' + identity.NETWORK + '").IPAddress}}')
+    line = http.client.HTTPConnection(at, 8080, timeout=10)
+    try:
+        line.request(method, path, headers={"X-Forwarded-For": address} if address else {})
+        return line.getresponse().status
+    finally:
+        line.close()
+
+
+def fresh_allowance():
+    """This whole rehearsal comes from two addresses. Forget their password tries."""
+    docker("restart", f"{identity.PROJECT}-entrance-1")
+    identity.healthy()
+
+
+def guess(web, address, who, word):
+    """One sign-in attempt by a program."""
+    _, headers, _ = web.ask("/", address=address)
+    _, headers, body = web.ask(headers["Location"], address=address)
+    cookies = "; ".join(c.split(";")[0] for c in headers.get_all("Set-Cookie"))
+    action = html.unescape(re.search(r'<form(?=[^>]*id="kc-form-login")[^>]*action="([^"]+)"', body)[1])
+    return web.ask(action.removeprefix("https://" + HOST), "POST", urllib.parse.urlencode({"username": who, "password": word, "credentialId": ""}),
+                   {"Content-Type": "application/x-www-form-urlencoded", "Cookie": cookies}, address)
+
+
+def check_guessing(web, on):
+    """A stranger who knows a username must not lock out the family."""
+    fresh_allowance()
+    answers = []
+    # The first four arrive at the same moment. Two within a second would pause the account.
+    together = [threading.Thread(target=lambda: answers.append(guess(web, web.others, "alex", "wrong wrong wrong"))) for _ in range(4)]
+    for one in together:
+        one.start()
+    for one in together:
+        one.join()
+    answers += [guess(web, web.others, "alex", "wrong wrong wrong") for _ in range(4)]
+    assert [a[0] for a in answers] == [200] * 8 and all("Invalid username or password" in a[2] for a in answers), [(a[0], a[2][:80]) for a in answers]
+    for _ in range(3):
+        status, _, body = guess(web, web.others, "alex", "wrong wrong wrong")
+        assert status == 429 and "Too many tries" in body, (status, body[:300])
+    assert "paused" not in tool("people")
+    on.passkey_works("during the guessing", "home")
+    status, _, body = web.ask(AT + "/protocol/openid-connect/token", "POST", "grant_type=password&client_id=admin-cli&username=alex&password=x",
+                              {"Content-Type": "application/x-www-form-urlencoded"})
+    assert status == 400 and not body, "a password sent by an app reached Identity"
+    # Guesses from more addresses do pause the account, as the rules say.
+    for count in (8, 2):
+        fresh_allowance()
+        assert [guess(web, web.others, "alex", "wrong wrong wrong")[0] for _ in range(count)] == [200] * count
+    assert "alex: paused; " in tool("people")
+    tool("unpause", "alex")
+    assert "paused" not in tool("people")
+    fresh_allowance()
+    passed("one stranger gets 8 password tries, which do not pause the account or stop the family")
+
+
 def check_entrance(web):
-    for path in ("/", "/ready?code=x", "/resources/", AT + "/.well-known/openid-configuration", "/admin/realms"):
-        assert web.ask(path, address=web.others)[::2] == (404, ""), path
-    passed("someone outside the family network learns nothing")
+    for address in (web.family, web.others):
+        status, headers, _ = web.ask("/", address=address)
+        assert status == 302 and web.ask(headers["Location"], address=address)[0] == 200
+    passed("anyone can open the sign-in page, without a private network")
 
     # Only the web port and the health port. In particular, no port for a cluster.
     table = docker("exec", f"{identity.PROJECT}-identity-1", "cat", "/proc/net/tcp", "/proc/net/tcp6")
@@ -204,9 +267,15 @@ def check_entrance(web):
                  "/resources/../admin/realms", "/resources/%2e%2e/admin/realms", "/resources/..%2fadmin/realms", "/resources/..;/admin/realms", "/resources;/../admin/realms", "//admin/realms",
                  "/resources//../admin/realms", asset + "..%2f..%2f..%2f..%2fadmin/realms", asset + "%2e%2e/%2e%2e/%2e%2e/%2e%2e/admin/realms", asset + "../../account", AT + "/protocol/openid-connect/..;/..;/account"):
         for method in ("GET", "POST"):
-            status, _, body = web.ask(path, method)
+            status, _, body = web.ask(path, method, address=web.others)
             # The administration interface answers 401 when it is reached at all.
             assert status in (400, 404, 405) and "realm" not in body.lower(), (method, path, status, body[:200])
+            assert ask_entrance(path, method) in (400, 404), (method, path)
+    assert ask_entrance("/resources/", address=None) == 400
+    # The web server cannot go around the entrance.
+    probe = subprocess.run(["docker", "exec", WEB, "nc", "-z", "-w", "2", docker("inspect", f"{identity.PROJECT}-identity-1", "--format",
+                            '{{(index .NetworkSettings.Networks "' + identity.INSIDE + '").IPAddress}}'), "8080"], capture_output=True)
+    assert probe.returncode != 0, "the web server reaches Identity directly"
     passed("administration, the engine's own realm, registration and the account interface are out of reach")
 
     status, headers, _ = web.ask("/")
@@ -272,16 +341,15 @@ def check_rules():
     passed("the check notices 12 kinds of changed rules")
 
 
-def rehearse(archive, client_key, restart_docker=False):
+def rehearse(archive, client_key, entrance, restart_docker=False):
     before = surroundings()
     assert not identity.HOME.exists() and not identity.BACKUPS.exists()
-    options = ["--identity-zip", archive, "--client-key", client_key]
-    tool("install", "--host", HOST, "--family-network", "0.0.0.0/0", *options, source=True, refused="not the whole internet")
-    tool("install", "--host", "https://" + HOST, "--family-network", SUBNETS[FAMILY], *options, source=True, refused="host only")
+    options = ["--identity-zip", archive, "--client-key", client_key, "--entrance", entrance]
+    tool("install", "--host", "https://" + HOST, *options, source=True, refused="host only")
     assert not identity.HOME.exists() and surroundings() == before
-    install = ["install", "--host", HOST, "--family-network", SUBNETS[FAMILY], *options]
+    install = ["install", "--host", HOST, *options]
     tool(*install, source=True)
-    assert surroundings() == {**before, "networks": sorted([*before["networks"], identity.NETWORK])}, "install started something"
+    assert surroundings() == {**before, "networks": sorted([*before["networks"], identity.NETWORK, identity.INSIDE])}, "install started something"
     try:
         with tempfile.TemporaryDirectory() as folder:
             began = time.monotonic()
@@ -298,14 +366,16 @@ def rehearse(archive, client_key, restart_docker=False):
         WebServer.remove()
     tool("remove", "--confirm", "identity.example.org", refused="deletes every account")
     tool("remove", "--confirm", HOST)
-    assert identity.saved() and not identity.HOME.exists() and surroundings() == before, "something was left behind"
+    after = surroundings()
+    changed = {kind: sorted(set(before[kind]) ^ set(after[kind])) for kind in before if before[kind] != after[kind]}
+    assert identity.saved() and not identity.HOME.exists() and not changed, ("something was left behind", changed)
     passed("removed with nothing left behind except the backups")
 
 
 def check_logs(word, codes):
     secret = {"a name": "alex", "an email address": "example.invalid", "a password": word, "the database password": identity.state("database-secrets/password").read_text(),
               "a token": "eyJ", "part of a sign-in": "session_code", "a code": "code=", **{f"recovery code {n}": code for n, code in enumerate(codes)}}
-    for name in (WEB, *(f"{identity.PROJECT}-{part}-1" for part in ("identity", "database"))):
+    for name in (WEB, *(f"{identity.PROJECT}-{part}-1" for part in identity.PARTS)):
         done = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
         found = [kind for kind, value in secret.items() if value in done.stdout + done.stderr]
         assert not found, f"the log of {name} holds {found}"
@@ -357,22 +427,14 @@ def people(web, on, install, restart_docker):
     held = {c["type"]: c["id"] for c in identity.methods(admin, alex)[0]}
     admin(f"{alex}/credentials/{held[identity.CODES]}", method="DELETE", expected=(204,))
     tool("remove-device", "alex", "home", refused="its password alone")
-    # Two wrong passwords within a second pause the account.
-    on.ask("open", "guesser")
-    on.visit("guesser")
-    for _ in range(3):
-        on.password("guesser", "alex", secrets.token_urlsafe(24))
-        on.ask("fresh", "guesser")
-    assert "alex: paused; " in tool("people")
-    tool("unpause", "alex")
-    assert "paused" not in tool("people")
+    check_guessing(web, on)
     tool("start-over", "alex")
     assert "alex: still setting up; passkeys: none; recovery codes left: 0" in tool("people")
     on.visit("home")
     on.on("home", FORM)
     assert on.ask("wait", "home", selector=SIGNED_IN, seconds=3).get("timeout"), "the old passkey or session still works"
     word, codes = on.enroll("new phone", "alex")
-    passed("signing out, a pause, and starting an account over work, and an account is never left with only a password")
+    passed("signing out and starting an account over work, and an account is never left with only a password")
 
     check_rules()
     old = identity.state("operator.key").read_text()
@@ -387,7 +449,7 @@ def people(web, on, install, restart_docker):
     identity.state("old.key").unlink()
     passed("the machine's key can be replaced, and the old one stops working")
 
-    for part in ("database", "identity"):
+    for part in identity.PARTS:
         pid = int(docker("inspect", "-f", "{{.State.Pid}}", f"{identity.PROJECT}-{part}-1"))
         os.kill(pid, signal.SIGKILL)
         for _ in range(60):
@@ -406,6 +468,7 @@ def people(web, on, install, restart_docker):
     passed("everything comes back by itself after a crash" + (" and after Docker restarts" if restart_docker else ""))
 
     # Lose the machine. A signed-in browser must not stay signed in afterwards.
+    fresh_allowance()
     on.ask("open", "kept")
     on.visit("kept")
     on.use_code("kept", "alex", word, codes)
@@ -421,7 +484,6 @@ def people(web, on, install, restart_docker):
     assert WEB in tool("remove", "--confirm", HOST)
     status, headers, body = web.ask(AT + "/login-actions/authenticate?session_code=" + word)
     assert status == 502 and "try again in a few minutes" in body and "default-src 'none'" in headers["Content-Security-Policy"], (status, body[:300])
-    assert web.ask("/", address=web.others)[::2] == (404, "")
     tool(*install, source=True)
     damaged = saved.with_name("damaged")
     damaged.mkdir()
@@ -450,7 +512,7 @@ def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         sys.exit("The rehearsal runs only on a disposable hosted machine")
     archive, = (ROOT / "engines/keycloak/quarkus/dist/target").glob("*.zip")
-    rehearse(archive, os.environ["IDENTITY_CLIENT_KEY"], restart_docker=True)
+    rehearse(archive, os.environ["IDENTITY_CLIENT_KEY"], os.environ["IDENTITY_ENTRANCE"], restart_docker=True)
 
 
 if __name__ == "__main__":
