@@ -2,12 +2,15 @@
 // Secrets and tokens arrive on stdin. Replies never contain a token.
 import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { AccessDenied, connectAccessTokenVerifier } from "./access-token.mjs";
+import { loadKey } from "./signed-client-key.mjs";
 
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]();
 const reply = value => process.stdout.write(JSON.stringify(value) + "\n");
 const config = JSON.parse((await lines.next()).value);
 assert.match(config.issuer, /^https:\/\/127\.0\.0\.1:18765\/realms\/identity-access-[a-z]+-ci$/);
+if (config.key) config.key = await loadKey(await readFile(config.key, "utf8"));
 const verifier = await connectAccessTokenVerifier(config);
 reply({ ready: true });
 for await (const line of lines) {

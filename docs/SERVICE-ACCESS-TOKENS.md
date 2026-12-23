@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.13 |
+| Internal document revision | rev.14 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T19:54:49+00:00 |
+| Last edited | 2026-12-23T00:05:00+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -164,6 +164,8 @@ With Mesh's verifier, it also makes whole protected reads. A token from the engi
 The fixture then repeats the read with exchanged tokens and a stand-in owner. The owner checks each token with the reference verifier and keeps its own list of callers, so it can refuse someone Mesh allows. If the original token is revoked, or the person signs out, while the owner is answering, Mesh hides the answer.
 
 Last, a pinned Wardveil process takes the owner's place and decides from its own list. It serves a listed person and refuses a service account that Mesh allows.
+
+In the Mesh runs, Mesh and Wardveil sign in with keys, one for each service in each Space, and have no shared secret. A key that Identity does not know counts as an outage, and Mesh cannot use its key to get a token of its own. The reference and Notify runs still use shared secrets.
 
 `tools/shield_choices_fixture.py` does the same for GoreeShield at a pinned revision. Two synthetic people in each of two disposable Spaces sign in and change their privacy choices. It shows that nobody can reach another person's choices, that read and write stay separate, and that a revoked token, a sign-out, a disabled account or a failed introspection stops the next call.
 
