@@ -2,7 +2,7 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 0.1 (development draft) |
 | Last edited | 2026-12-23T03:10:00+00:00 |
 | Status | Approved by the founder on December 22, 2026; tested only in disposable fixtures; no deployment |
@@ -92,6 +92,7 @@ The browser trusts only the key of that run's own server. All other certificate 
 
 ## Not covered yet
 
+- **A missing record.** In one of about 80 test runs, the sign-in history did not show that an account had been paused, although the pause worked. The cause is unknown. Do not rely on that record as the only warning.
 - **Real devices.** Phones, security keys, screen readers and languages other than English are untested.
 - **Common passwords.** The engine can refuse passwords from a list, but no list has been chosen.
 - **Targeted lockout.** Someone who knows a username can keep that account paused, passkey included. Limiting requests by network address belongs in front of Identity.
