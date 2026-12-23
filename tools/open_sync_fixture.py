@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "integrations/oidc"))
 from service_access import build_api, build_person_client, build_scope, build_service_client
 from access_token_fixture import payload, test_service
+from open_sync_consent import CONSENT, ORIGIN, PURPOSE, PrivacyCenter
 from open_sync_program import check_program
 
 READ, WRITE, OTHER_SERVICE = "opensync.state.read", "opensync.state.write", "mesh.status.read"
@@ -33,7 +34,7 @@ KEY_COOLDOWN_SECONDS = 30  # Fixed in Open Sync, like the profile's own limit.
 LABEL = "Open Sync sign-in: "
 
 
-def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_admin, cert):
+def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_admin, cert, key):
     command, tools = os.environ.get("IDENTITY_CI_OPEN_SYNC"), os.environ.get("IDENTITY_CI_SIGNED_CLIENT")
     if not command or not tools:
         assert os.environ.get("GITHUB_ACTIONS") != "true", "Hosted runs require the Open Sync test service"
@@ -71,11 +72,13 @@ def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_adm
                            "firstName": "Sync", "lastName": "Fixture",
                            "credentials": [{"type": "password", "value": password, "temporary": False}]}
                           for name, password in people[realm].items()]})
-            scopes = [READ, WRITE, OTHER_SERVICE, MANAGE]
-            admin(realm, "/clients", expected=201, payload={**build_api("opensync", public_keys=public), "enabled": True})
+            scopes = [READ, WRITE, OTHER_SERVICE, MANAGE, CONSENT]
             admin(realm, "/clients", expected=201, payload={**build_api("mesh"), "enabled": True, "secret": secrets.token_urlsafe(48)})
             for scope in scopes:
                 admin(realm, "/client-scopes", expected=201, payload=build_scope(scope))
+            # Open Sync may ask GoreeShield one question for the person it serves.
+            admin(realm, "/clients", expected=201,
+                  payload={**build_api("opensync", [CONSENT], public_keys=public), "enabled": True})
             admin(realm, "/clients", expected=201,
                   payload={**build_person_client("sync-app", "native", CALLBACK, [READ, WRITE, OTHER_SERVICE]), "enabled": True})
             # Operators use an app of their own, so an everyday sign-in never carries this permission.
@@ -126,9 +129,11 @@ def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_adm
         config = {"issuer": base + "/realms/" + MAIN, "audience": "opensync-api", "readScope": READ, "writeScope": WRITE,
                   "client": "sync-app", "key": folder + "/opensync.key", "instance": INSTANCE, "enrollments": enrollments(),
                   # The spare laptop is approved but has been granted nothing.
-                  "granted": [{"account": person, "device": device} for person, device in devices if device != "spare"]}
+                  "granted": [{"account": person, "device": device} for person, device in devices if device != "spare"],
+                  "consent": {"address": ORIGIN, "audience": "shield-api", "scope": CONSENT, "purpose": PURPOSE, "caFile": str(cert)}}
+        center = PrivacyCenter(request, new_opener, LoginForm, base, MAIN, admin, people[MAIN], cert, key, folder, make_key)
 
-        with test_service([command], config, cert) as service:
+        with center, test_service([command], config, cert) as service:
             def ask(what, bearer, person="alex", device="phone", secret=None, **more):
                 return service.ask({"do": what, "token": bearer, "device": device,
                                     "secret": secret or devices[person, device], **more})
@@ -148,6 +153,11 @@ def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_adm
             for bearer in (alex, blair):
                 claims = payload(bearer)
                 assert claims["aud"] == "opensync-api" and {READ, WRITE} <= set(claims["scope"].split())
+            refused(alex, "consent_required", "no_consent")
+            center.decide("alex", True)
+            sees(alex)
+            refused(blair, "consent_required", "no_consent", person="blair")
+            center.decide("blair", True)
             sees(alex)
             assert ask("write", alex, id="from-phone")["ok"]
             sees(alex, "from-phone", device="laptop")
@@ -186,6 +196,14 @@ def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_adm
             last_download = time.monotonic()  # The other Space's key ID caused one.
             print(LABEL + "read and write stay separate; service, ID, refresh, sign-in-only, other-service, "
                   "two-service, altered and other-Space tokens are refused.", flush=True)
+
+            center.decide("alex", False)
+            refused(alex, "consent_required", "no_consent")
+            sees(blair, "from-blair", person="blair")
+            center.decide("alex", True)
+            sees(alex, "from-phone", "from-laptop")
+            print(LABEL + "nothing syncs until its owner agrees in the Privacy Center, and a withdrawal counts "
+                  "at the next call, with the same sign-in.", flush=True)
 
             second = token("alex")
             request(endpoint(MAIN, "revoke"), data={"client_id": "sync-app", "token": alex, "token_type_hint": "access_token"})
@@ -247,7 +265,7 @@ def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_adm
             return
         path = user_path("blair")
         admin(MAIN, path, payload={**json.loads(admin(MAIN, path)), "enabled": True}, method="PUT", expected=204)
-        check_program(checkout, programs, base + "/realms/" + MAIN, cert, Path(folder), token, subjects,
+        check_program(checkout, programs, base + "/realms/" + MAIN, cert, Path(folder), token, subjects, center,
                       lambda bearer, client="sync-app": request(endpoint(MAIN, "revoke"), data={
                           "client_id": client, "token": bearer, "token_type_hint": "access_token"}),
                       lambda text: print(LABEL + text, flush=True))
