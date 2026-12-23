@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/mesh
-          ref: 7cd52d043f758e235d12e205f5f6edc6e1700284
+          ref: 4fdcc2d90374759ad45f81f91305296efa833268
           path: .mesh-verifier-review
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
@@ -108,13 +108,13 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 7cd52d043f758e235d12e205f5f6edc6e1700284
+          test "$(git rev-parse HEAD)" = 4fdcc2d90374759ad45f81f91305296efa833268
           go mod verify
           go build -trimpath -o "$RUNNER_TEMP/mesh-token-verifier" ./cmd/check-service
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/wardveil
-          ref: 02b39e5401e87be277653da76eabaa52f0fbd4e3
+          ref: d8a8054c5c0b1a260c12688d6da97ac71de86527
           path: .wardveil-review
           persist-credentials: false
       - name: Build the pinned Wardveil status owner
@@ -125,7 +125,7 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 02b39e5401e87be277653da76eabaa52f0fbd4e3
+          test "$(git rev-parse HEAD)" = d8a8054c5c0b1a260c12688d6da97ac71de86527
           go mod download
           go mod verify
           export GOPROXY=off
