@@ -1,0 +1,102 @@
+# Account security
+
+| Document control | Value |
+| --- | --- |
+| Internal document revision | rev.1 |
+| External document version | 0.1 (development draft) |
+| Last edited | 2026-12-23T03:10:00+00:00 |
+| Status | Proposed, not yet approved by the founder; tested only in disposable fixtures; no deployment |
+| Owning source | GoreeCloud/identity/docs/ACCOUNT-SECURITY.md |
+
+These rules say how people sign in to an Identity Space, what happens when someone guesses a password, and how a person gets back in. [Sign In with Identity](SIGN-IN-WITH-IDENTITY.md) covers the app's side.
+
+They only configure features the engine already has. They add no engine code, protocol or cryptography.
+
+## The rules
+
+| Topic | Rule |
+| --- | --- |
+| Accounts | Only an administrator creates them. There is no public registration. |
+| First sign-in | The person replaces a temporary password, creates a passkey and saves 12 recovery codes. The app gets nothing until all three are done. |
+| Passkey | The normal way to sign in. The device must check a fingerprint, face or PIN each time. A passkey needs no second step. |
+| Password | At least 15 characters, and not the username or email address. It always needs a second step: a passkey or a recovery code. |
+| Recovery code | Works once, and only together with the password. |
+| Authenticator apps and SMS | Not offered. A fake website can ask for such a code and use it at once. |
+| Password given to an app | Refused for every client. |
+| Forgotten password | No reset by email. Reading someone's mail is not enough to take over the account. |
+| Wrong passwords | After 10, sign-in to that account pauses for one minute. Each further 10 adds a minute, up to 15. Two within a second, as a program would do, also pause it for a minute. The page gives the same answer for a wrong password, a paused account and a name that does not exist. |
+| Permanent lock | Never automatic. Otherwise a stranger could shut someone out for good. |
+| Device privacy | Identity does not ask which make or model holds a passkey. |
+| Sign-in records | Kept for 30 days, because they include network addresses. They never include a password or code. |
+
+## Why the engine's defaults are not enough
+
+- **The sign-in steps.** In the engine's own flow, a passkey does not count as a second step. If a person uses a passkey but still has a password, that password alone opens the account. These rules count the passkey, so the password alone is not enough.
+- **Password grants.** Every realm has a built-in `admin-cli` client that accepts a username and password directly. That skips the passkey. These rules refuse all such requests.
+
+## Creating a Space
+
+The generator prints a review record. It contacts no server, contains no secret or person, and leaves the Space disabled:
+
+```sh
+python3 integrations/accounts/space_security.py --space personal --host identity.example.org --title "GoreeCloud Identity"
+```
+
+**Choose the host name for good.** A passkey works only for that exact name. Changing it later makes every passkey useless.
+
+An administrator then creates each account with a temporary password and gives it to the person directly, not by email. New accounts get the set-up steps automatically.
+
+## Adding another device
+
+There is no account page yet. An app can start this by adding `kc_action=webauthn-register-passwordless` to its normal sign-in address. On the new device, the person signs in with the password and a recovery code, or with a passkey from a phone, and then creates a passkey there. Each passkey needs its own name, such as "Alex's phone".
+
+Everyone should have passkeys on two devices.
+
+## Getting back in
+
+| Lost | What to do |
+| --- | --- |
+| One device | Sign in with another passkey, or with the password and a recovery code. An administrator removes the lost device's passkey. |
+| The password | Sign in with a passkey. An administrator sets a temporary password. |
+| All devices, but not the password and codes | Sign in with the password and a recovery code, then add a passkey. |
+| Everything | An administrator starts the account over. |
+
+To start an account over, first make sure that you are talking to the right person: in person, or on a call you started. Then:
+
+1. Delete all of the account's sign-in methods.
+2. Set a temporary password.
+3. Require these actions: `UPDATE_PASSWORD`, `webauthn-register-passwordless` and `CONFIGURE_RECOVERY_AUTHN_CODES`.
+4. End all of the account's sessions.
+
+**Do not skip step 3.** The engine adds these actions only to new accounts. Without them, a password alone would be enough. For the same reason, people cannot remove their own sign-in methods.
+
+Two people should be able to do this, so that a family is not locked out when the only administrator loses everything.
+
+## Tests
+
+`integrations/accounts/test_space_security.py` checks the generated record.
+
+`tools/account_security_fixture.py` applies the record to the built engine, with the embedded database and MariaDB, and signs synthetic people in with a real Chromium browser and a simulated passkey device. It covers:
+
+- first sign-in, weak passwords, and nothing reaching the app before set-up is complete
+- signing in with only a passkey, and the server refusing it without a fingerprint, face or PIN, even from an altered browser
+- refusing a copied passkey whose use counter is behind; passkeys that sync between devices have no such counter
+- a stolen password in a browser, in a password grant and as a reset
+- a recovery code used once, then again
+- adding a second device
+- a paused account, an unaffected account, and identical answers for unknown, wrong and paused
+- starting an account over, including refusal of the old passkey and old sessions
+- sign-in records without passwords or codes
+
+The browser trusts only the key of that run's own server. All other certificate checks stay on.
+
+## Not covered yet
+
+- **Real devices.** Phones, security keys, screen readers and languages other than English are untested.
+- **Common passwords.** The engine can refuse passwords from a list, but no list has been chosen.
+- **Targeted lockout.** Someone who knows a username can keep that account paused, passkey included. Limiting requests by network address belongs in front of Identity.
+- **Stronger rules for administrators**, such as passkeys only. Administrators of the engine itself sign in to its `master` realm, which these rules do not cover.
+- **An account page** where people see their devices and sessions.
+- **Asking again** before a sensitive action, and warnings by message when a sign-in method changes.
+
+Roll back by reverting the change. Nothing uses these rules yet.
