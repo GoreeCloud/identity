@@ -21,6 +21,7 @@ jobs:
       - run: python3 tools/test-check-upstream-release.py
       - run: python3 integrations/oidc/test_client_registration.py
       - run: python3 integrations/oidc/test_service_access.py
+      - run: python3 integrations/accounts/test_space_security.py
       - run: python3 integrations/web/test_sign_in.py
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

@@ -1,0 +1,190 @@
+// Drives a disposable Chromium for tools/account_security_fixture.py. Test use only.
+// Each named browser has its own storage and, if asked for, a simulated passkey device.
+import assert from "node:assert/strict";
+import { createHash, X509Certificate } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { once } from "node:events";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
+
+const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+const reply = value => process.stdout.write(JSON.stringify(value) + "\n");
+const { caFile, callback } = JSON.parse((await lines.next()).value);
+const binary = process.env.GC_CHROME_BIN || ["google-chrome", "chromium", "chromium-browser"]
+    .find(x => spawnSync("which", [x], { stdio: "ignore" }).status === 0);
+assert(binary, "Set GC_CHROME_BIN to an installed, reviewed Chromium executable");
+// Trust only this run's own server key. Every other certificate check stays on.
+const key = new X509Certificate(await readFile(caFile)).publicKey.export({ type: "spki", format: "der" });
+const pin = createHash("sha256").update(key).digest("base64");
+const profile = await mkdtemp(join(tmpdir(), "identity-sign-in-"));
+const chromium = spawn(binary, ["--headless=new", "--disable-dev-shm-usage", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+    "--disable-extensions", "--disable-background-networking", "--ignore-certificate-errors-spki-list=" + pin,
+    "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
+
+async function until(check, message, ms = 15000) {
+    for (const end = Date.now() + ms; Date.now() < end; await delay(50)) {
+        const result = await check();
+        if (result) return result;
+    }
+    throw Error(message);
+}
+
+const pending = new Map(), pages = new Map();
+let socket, sequence = 0, uses = 0;
+const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    const id = ++sequence;
+    const timer = setTimeout(() => { pending.delete(id); reject(Error("No answer: " + method)); }, 15000);
+    pending.set(id, { resolve, reject, timer });
+    socket.send(JSON.stringify({ id, method, params, sessionId }));
+});
+
+function received({ data }) {
+    const message = JSON.parse(data), waiting = pending.get(message.id);
+    if (waiting) {
+        clearTimeout(waiting.timer);
+        pending.delete(message.id);
+        return message.error ? waiting.reject(Error(message.error.message)) : waiting.resolve(message.result);
+    }
+    const page = [...pages.values()].find(p => p.session === message.sessionId);
+    if (!page) return;
+    // The engine asks for a name for the new passkey. Each name can be used once per person.
+    if (message.method === "Page.javascriptDialogOpening") page.send("Page.handleJavaScriptDialog", { accept: true, promptText: page.name });
+    if (message.method === "Fetch.requestPaused") {
+        page.landed = message.params.request.url;
+        page.send("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200, body: "" });
+    }
+}
+
+const read = async (page, expression) => {
+    const { result, exceptionDetails } = await page.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    if (exceptionDetails) throw Error("The page could not be read");
+    return result.value;
+};
+const see = async page => page.landed ? { landed: page.landed }
+    : { url: await read(page, "location.href"), text: (await read(page, "document.body?.innerText ?? ''")).slice(0, 4000) };
+
+// Runs in the page. Signs a standard WebAuthn answer with the browser's own cryptography.
+const answerDirectly = own => async options => {
+    if (options.mediation === "conditional") return new Promise(() => {});
+    const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+    const url = data => btoa(String.fromCharCode(...new Uint8Array(data))).replace(/[+]/g, "-").replace(/[/]/g, "_").replace(/=/g, "");
+    const digest = async data => new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+    const text = new TextEncoder(), count = new Uint8Array(4);
+    new DataView(count.buffer).setUint32(0, own.signCount + 1);
+    const clientDataJSON = text.encode(JSON.stringify({ type: "webauthn.get", challenge: url(options.publicKey.challenge), origin: location.origin, crossOrigin: false }));
+    const authenticatorData = new Uint8Array([...await digest(text.encode(options.publicKey.rpId)), own.flags, ...count]);
+    const key = await crypto.subtle.importKey("pkcs8", bytes(own.privateKey), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+    const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new Uint8Array([...authenticatorData, ...await digest(clientDataJSON)])));
+    // WebAuthn sends the two halves as DER integers.
+    const integer = half => { const n = [...half]; while (n.length > 1 && !n[0]) n.shift(); if (n[0] > 127) n.unshift(0); return [2, n.length, ...n]; };
+    const body = [...integer(raw.slice(0, 32)), ...integer(raw.slice(32))];
+    const id = bytes(own.credentialId);
+    return { id: url(id), rawId: id.buffer, type: "public-key", response: { clientDataJSON: clientDataJSON.buffer, authenticatorData: authenticatorData.buffer,
+        signature: new Uint8Array([48, body.length, ...body]).buffer, userHandle: bytes(own.userHandle).buffer } };
+};
+
+const actions = {
+    // device: a phone or computer that holds passkeys. like: the same device as another browser.
+    // altered: a browser that uses that device's key directly and reports "present", which means
+    // no fingerprint, face or PIN, "verified", or "copied", which is verified but with an old
+    // use counter. Only the server is left to refuse.
+    async open({ name, device = false, like, altered }) {
+        const { browserContextId } = await send("Target.createBrowserContext");
+        const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
+        const { sessionId: session } = await send("Target.attachToTarget", { targetId, flatten: true });
+        const page = { name, session, send: (method, params) => send(method, params, session) };
+        pages.set(name, page);
+        for (const domain of ["Page", "Runtime"]) await page.send(domain + ".enable");
+        await page.send("Fetch.enable", { patterns: [{ urlPattern: callback + "*" }] });
+        if (device || like) {
+            await page.send("WebAuthn.enable");
+            page.device = (await page.send("WebAuthn.addVirtualAuthenticator", { options: {
+                protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true,
+                isUserVerified: true, automaticPresenceSimulation: true } })).authenticatorId;
+        }
+        if (like) {
+            uses += 10; // One device counts all of its uses, whichever browser asks.
+            const held = await pages.get(like).send("WebAuthn.getCredentials", { authenticatorId: pages.get(like).device });
+            if (altered) {
+                assert.equal(held.credentials.length, 1);
+                const own = JSON.stringify({ ...held.credentials[0], signCount: altered === "copied" ? 0 : uses, flags: altered === "present" ? 1 : 5 });
+                await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `navigator.credentials.get = (${answerDirectly})(${own})` });
+            }
+            for (const credential of held.credentials) await page.send("WebAuthn.addCredential", { authenticatorId: page.device, credential: { ...credential, signCount: uses } });
+        }
+        return {};
+    },
+    async passkeys({ name }) {
+        const page = pages.get(name);
+        return { count: (await page.send("WebAuthn.getCredentials", { authenticatorId: page.device })).credentials.length };
+    },
+    async go({ name, url }) {
+        const page = pages.get(name);
+        page.landed = undefined;
+        await page.send("Page.navigate", { url });
+        return {};
+    },
+    // Waits for an element, or for the return to the app when there is no selector.
+    async wait({ name, selector, seconds = 15 }) {
+        const page = pages.get(name);
+        const ready = `document.readyState === "complete" && document.querySelector(${JSON.stringify(selector)}) !== null`;
+        try {
+            await until(async () => page.landed || selector && await read(page, ready).catch(() => false), "", seconds * 1000);
+        } catch {
+            return { timeout: true, ...await see(page) };
+        }
+        return see(page);
+    },
+    // Fills fields, then presses. Marks the page first, so that "the same page again" is noticed.
+    async press({ name, fields = {}, selector, text }) {
+        const page = pages.get(name);
+        await read(page, `(() => {
+            for (const [field, value] of Object.entries(${JSON.stringify(fields)})) document.querySelector(field).value = value;
+            const wanted = [...document.querySelectorAll(${JSON.stringify(selector)})].find(e => !${JSON.stringify(text ?? "")} || e.textContent.includes(${JSON.stringify(text ?? "")}));
+            if (!wanted) throw Error("missing");
+            document.documentElement.dataset.old = "true";
+            wanted.click();
+        })()`);
+        return {};
+    },
+    async fresh({ name }) {
+        const page = pages.get(name);
+        await until(async () => page.landed || await read(page, `document.readyState === "complete" && !document.documentElement.dataset.old`).catch(() => false), "The page did not change");
+        // Scripts may still be filling the page in. Read it once it stops changing.
+        let before, now = await see(page);
+        await until(async () => {
+            await delay(100);
+            [before, now] = [now, await see(page)];
+            return JSON.stringify(before) === JSON.stringify(now);
+        }, "The page keeps changing");
+        return now;
+    },
+    async has({ name, selector }) {
+        return { found: await read(pages.get(name), `document.querySelector(${JSON.stringify(selector)}) !== null`) };
+    },
+};
+
+try {
+    const port = await until(async () => {
+        assert(chromium.exitCode === null, "Chromium stopped");
+        return Number((await readFile(join(profile, "DevToolsActivePort"), "utf8").catch(() => "")).split("\n")[0]);
+    }, "Chromium did not start");
+    const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+    assert.equal(new URL(webSocketDebuggerUrl).hostname, "127.0.0.1");
+    socket = new WebSocket(webSocketDebuggerUrl);
+    socket.addEventListener("message", received);
+    await once(socket, "open");
+    reply({ ready: true });
+    for await (const line of lines) {
+        const { do: action, ...input } = JSON.parse(line);
+        reply(await actions[action](input).catch(error => ({ error: error.message })));
+    }
+} finally {
+    socket?.close();
+    chromium.kill();
+    if (chromium.exitCode === null && chromium.signalCode === null) await once(chromium, "exit");
+    await rm(profile, { recursive: true, force: true, maxRetries: 5 });
+}
