@@ -1,0 +1,28 @@
+{
+  "goreeshield": {
+    "title": "GoreeShield",
+    "may": [
+      "show the person's account name",
+      "see and change that person's own privacy choices in GoreeShield, and nothing else"
+    ],
+    "scopes": [
+      "shield.choices.read",
+      "shield.choices.write"
+    ],
+    "clients": {
+      "shield-api": {
+        "kind": "api",
+        "service": "shield"
+      },
+      "shield-web": {
+        "kind": "web",
+        "callback": "/callback",
+        "account_name": true,
+        "scopes": [
+          "shield.choices.read",
+          "shield.choices.write"
+        ]
+      }
+    }
+  }
+}

@@ -30,6 +30,8 @@ from access_token_fixture import test_service  # noqa: E402
 from account_security_fixture import CODE, FORM, NEW_CODES, NEW_PASSKEY, NEW_PASSWORD, ONE_CODE, PASSKEY_BUTTON  # noqa: E402
 
 HOST = "identity.goreecloud.com"
+# A real app, installed with its own package.
+APP_HOST = "shield.goreecloud.com"
 # The web server of this rehearsal, in the version that GoreeCloud runs.
 CADDY = "docker.io/library/caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b"
 WEB, FAMILY, OTHERS = "identity-rehearsal-web", "identity-rehearsal-family", "identity-rehearsal-others"
@@ -65,8 +67,11 @@ def surroundings():
 class WebServer:
     """The real web server with the generated part and its own private certificate authority."""
 
+    GLOBAL = "{\n\tlocal_certs\n\tskip_install_trust\n}\n"
+
     def __init__(self, folder):
-        (folder / "Caddyfile").write_text("{\n\tlocal_certs\n\tskip_install_trust\n\tadmin off\n}\n" + (identity.HOME / "identity.caddy").read_text())
+        self.folder = folder
+        (folder / "Caddyfile").write_text(self.GLOBAL + (identity.HOME / "identity.caddy").read_text())
         for name, subnet in SUBNETS.items():
             docker("network", "create", "--subnet", subnet, name)
         (folder / "Caddyfile").chmod(0o644)
@@ -91,8 +96,20 @@ class WebServer:
         self.certificate = folder / "leaf.crt"
         self.certificate.write_text(ssl.DER_cert_to_PEM_cert(leaf))
 
-    def connect(self, address):
-        return self.trust.wrap_socket(socket.create_connection((address, 443), 10), server_hostname=HOST)
+    def connect(self, address, host=HOST):
+        return self.trust.wrap_socket(socket.create_connection((address, 443), 10), server_hostname=host)
+
+    def also_serves(self, part, host):
+        """Add another site and reload, as the owner would. Its certificate joins the ones that the browser trusts."""
+        (self.folder / "Caddyfile").write_text(self.GLOBAL + (identity.HOME / "identity.caddy").read_text() + part)
+        docker("exec", WEB, "caddy", "reload", "--config", "/etc/caddy/Caddyfile")
+        for _ in range(60):
+            try:
+                with self.connect(self.family, host) as open_line:
+                    return self.certificate.write_text(self.certificate.read_text() + ssl.DER_cert_to_PEM_cert(open_line.getpeercert(True)))
+            except OSError:
+                time.sleep(0.5)
+        raise AssertionError(docker("logs", "--tail", "20", WEB))
 
     def ask(self, path, method="GET", body=None, headers=None, address=None):
         line = http.client.HTTPConnection(HOST)
@@ -401,6 +418,93 @@ def check_services(web, admin):
     passed(f"a service on this machine checks {rate:.0f} tokens a second at the normal address, and reaches no sign-in page")
 
 
+class Shield:
+    """GoreeShield, installed with its own package from its own pinned source."""
+    LOCAL = 'li:has(#purpose-demo-local-metrics) .gc-button'
+
+    def __init__(self, web, folder):
+        self.source = Path(os.environ["IDENTITY_SHIELD"])
+        self.home = Path.home() / ".local/share/goreecloud/goreeshield"
+        root = folder / "root.crt"
+        root.write_text(docker("exec", WEB, "cat", "/data/caddy/pki/authorities/local/root.crt") + "\n")
+        self.do("install", "--host", APP_HOST, "--issuer", f"https://{HOST}{AT}", "--identity-ca", root,
+                "--program", os.environ["IDENTITY_SHIELD_WEB"], "--page", self.source / "web/dist", script=self.source / "deploy/goreeshield.py")
+        self.keys = self.home / "for-identity"
+        self.connects(folder)
+        docker("network", "connect", "goreecloud-goreeshield-ingress", WEB)
+        self.do("start")
+        assert WEB in self.do("check")
+        web.also_serves((self.home / "for-web-server.caddy").read_text(), APP_HOST)
+
+    def do(self, *args, script=None):
+        done = subprocess.run([sys.executable, "-I", "-B", str(script or self.home / "goreeshield.py"), *map(str, args)], capture_output=True, text=True, timeout=600)
+        assert done.returncode == 0, (args[0], done.stdout[-600:], done.stderr[-1500:])
+        return done.stdout
+
+    def connects(self, folder):
+        connect = ["connect", "goreeshield", "--host", APP_HOST, "--keys", self.keys]
+        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: goreeshield")
+        tool("connect", "goreeshield", "--host", "https://" + APP_HOST, "--keys", self.keys, refused="--host is a full host name")
+        tool("connect", "goreeshield", "--host", APP_HOST, "--keys", folder, refused="public keys: shield-api.json, shield-web.json")
+        wrong = folder / "wrong-keys"
+        wrong.mkdir()
+        for name in ("shield-api.json", "shield-web.json"):
+            (wrong / name).write_text("null")
+        tool("connect", "goreeshield", "--host", APP_HOST, "--keys", wrong, "--yes", refused="Name one or two public keys")
+        tool("disconnect", "goreeshield", "--yes", refused="is not connected")
+        began = identity.run("docker", "inspect", "-f", "{{.State.StartedAt}}", f"{identity.PROJECT}-identity-1")
+        said = tool(*connect)
+        assert "Nothing has changed" in said and "own privacy choices" in said and "Key of shield-web: " in said
+        assert "Apps: none" in tool("check") and identity.run("docker", "inspect", "-f", "{{.State.StartedAt}}", f"{identity.PROJECT}-identity-1") == began
+        assert "Connected" in tool(*connect, "--yes")
+        assert f"Apps: GoreeShield at https://{APP_HOST}\n" in tool("check")
+        passed("an approved app is connected with its public keys, after showing what it may do; nothing else can be")
+
+    def new_keys(self):
+        """The door stays open while both keys are replaced."""
+        yes = ["connect", "goreeshield", "--host", APP_HOST, "--keys", self.keys, "--yes"]
+        self.do("new-keys")
+        tool(*yes)
+        self.do("use-new-keys")
+        tool(*yes)
+        tool("check")
+
+    def remove(self):
+        self.do("remove", "--confirm", APP_HOST)
+        for path in sorted(self.home.with_name("goreeshield-backups").rglob("*"), reverse=True):
+            path.unlink() if path.is_file() else path.rmdir()
+        self.home.with_name("goreeshield-backups").rmdir()
+
+
+def check_app(on):
+    """Alex uses GoreeShield with nothing but the passkey that she already has."""
+    def visit(name):
+        on.ask("go", name, url=f"https://{APP_HOST}/")
+
+    def sign_in(name):
+        visit(name)
+        on.on(name, ".welcome .gc-button:enabled")
+        on.press(name, ".welcome .gc-button", text="Sign in with Identity")
+        assert "alex" in on.on(name, ".account-name")
+        on.on(name, ".count")
+
+    on.ask("open", "app", like="home")
+    sign_in("app")
+    assert "Everything optional is off" in on.on("app", ".count")
+    on.press("app", Shield.LOCAL, text="Review and allow")
+    on.on("app", ".gc-dialog [type=checkbox]")
+    on.press("app", ".gc-dialog [type=checkbox]")
+    on.on("app", ".gc-dialog .answer .gc-button:enabled:not(.gc-button--outline):not(.gc-button--quiet)")
+    on.press("app", ".gc-dialog .answer .gc-button", text="Allow")
+    on.on("app", "li:has(#purpose-demo-local-metrics) .gc-badge--positive")
+    on.press("app", ".account .gc-button", text="Sign out")
+    assert "You are signed out of GoreeShield" in on.on("app", ".welcome__status")
+    sign_in("app")
+    assert "1 of " in on.on("app", ".count")
+    passed("a person signs in to a real app with only the passkey, makes a choice, signs out and finds it again")
+    return sign_in
+
+
 def check_rights():
     """The key on this machine looks after people. It cannot loosen the rules or give itself more."""
     admin, space = identity.operator(), "/" + identity.SPACE
@@ -438,6 +542,12 @@ def check_rules():
         admin(settings, method="PUT", payload={**config, "config": {**config["config"], "included": "true"}}, expected=(204,))
         assert "browserFlow step settings" in identity.differences(admin)
         admin(settings, method="PUT", payload=config, expected=(204,))
+        web, = admin.get("/clients?clientId=shield-web")
+        changed = {**web, "redirectUris": [*web["redirectUris"], "https://other.example.org/callback"]}
+        admin(f"{space}/clients/{web['id']}", method="PUT", payload=changed, expected=(204,))
+        assert identity.app_state(admin, "goreeshield") == (APP_HOST, ["shield-web: redirectUris"])
+        admin(f"{space}/clients/{web['id']}", method="PUT", payload=web, expected=(204,))
+        assert identity.app_state(admin, "goreeshield") == (APP_HOST, [])
         action = space + "/authentication/required-actions/webauthn-register-passwordless"
         now = json.loads(admin(action))
         admin(action, method="PUT", payload={**now, "defaultAction": False}, expected=(204,))
@@ -445,7 +555,7 @@ def check_rules():
         admin(action, method="PUT", payload=now, expected=(204,))
         assert identity.differences(admin) == []
     tool("check")
-    passed("the check notices 13 kinds of changed rules")
+    passed("the check notices 13 kinds of changed rules, and a changed app")
 
     # As after an upgrade from a version with older rules.
     with identity.full_access() as admin:
@@ -478,12 +588,17 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
             check_rights()
             with identity.full_access() as admin:
                 check_services(web, admin)
+            shield = Shield(web, Path(folder))
             settle()
-            with test_service(["node", str(ROOT / "tools/sign-in-browser.mjs")], {"callback": "https://unused.invalid/", "at": f"{HOST}:443 {web.family}:443"},
+            with test_service(["node", str(ROOT / "tools/sign-in-browser.mjs")], {"callback": "https://unused.invalid/", "at": f"{HOST}:443 {web.family}:443,MAP {APP_HOST}:443 {web.family}:443"},
                               web.certificate) as service:
-                people(web, Browsers(service), install, restart_docker)
+                people(web, Browsers(service), install, restart_docker, shield)
+            tool("disconnect", "goreeshield", "--yes")
+            assert "Apps: none" in tool("check")
+            passed("an app can be disconnected")
     finally:
         WebServer.remove()
+    shield.remove()
     tool("remove", "--confirm", "identity.example.org", refused="deletes every account")
     tool("remove", "--confirm", HOST)
     after = surroundings()
@@ -495,19 +610,27 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
 def check_logs(word, codes):
     secret = {"a name": "alex", "an email address": "example.invalid", "a password": word, "the database password": identity.state("database-secrets/password").read_text(),
               "a token": "eyJ", "part of a sign-in": "session_code", "a code": "code=", **{f"recovery code {n}": code for n, code in enumerate(codes)}}
-    for name in (WEB, *(f"{identity.PROJECT}-{part}-1" for part in identity.PARTS)):
+    for name in (WEB, "goreecloud-goreeshield-web-1", *(f"{identity.PROJECT}-{part}-1" for part in identity.PARTS)):
         done = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
         found = [kind for kind, value in secret.items() if value in done.stdout + done.stderr]
         assert not found, f"the log of {name} holds {found}"
 
 
-def people(web, on, install, restart_docker):
+def people(web, on, install, restart_docker, shield):
     tool("add", "alex", "alex@example.invalid", "Alex", "Made-Up")
     tool("add", "alex", "other@example.invalid", "Alex", "Made-Up", refused="taken")
     assert "alex" in tool("check")
     word, codes = on.enroll("home", "alex")
     on.passkey_works("later", "home")
     passed(f"a new person sets a password, passkey and codes at https://{HOST}/ and then needs only the passkey")
+
+    use_app = check_app(on)
+    shield.new_keys()
+    settle()
+    on.passkey_works("after two restarts", "home")
+    use_app("app")
+    assert "1 of " in on.on("app", ".count")
+    passed("the app gets new keys, and nobody notices")
 
     # A second device, without any app.
     on.ask("open", "tablet", device=True)
@@ -623,7 +746,11 @@ def people(web, on, install, restart_docker):
     on.visit("kept")
     on.on("kept", FORM)
     on.passkey_works("after restore", "new phone")
-    passed("after a total loss, a backup brings back people, passkeys and signing keys, but no old session")
+    # The app still knows its people, because Identity gives them the same account numbers.
+    assert f"Apps: GoreeShield at https://{APP_HOST}\n" in tool("check")
+    use_app("after restore")
+    assert "1 of " in on.on("after restore", ".count")
+    passed("after a total loss, a backup brings back people, passkeys and signing keys, but no old session; the app works again without a change")
 
     check_logs(word, codes)
     passed("the logs name nobody and hold no secret")

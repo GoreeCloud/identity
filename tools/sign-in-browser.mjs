@@ -17,9 +17,9 @@ const { caFile, callback, at } = JSON.parse((await lines.next()).value);
 const binary = process.env.GC_CHROME_BIN || ["google-chrome", "chromium", "chromium-browser"]
     .find(x => spawnSync("which", [x], { stdio: "ignore" }).status === 0);
 assert(binary, "Set GC_CHROME_BIN to an installed, reviewed Chromium executable");
-// Trust only this run's own server key. Every other certificate check stays on.
-const key = new X509Certificate(await readFile(caFile)).publicKey.export({ type: "spki", format: "der" });
-const pin = createHash("sha256").update(key).digest("base64");
+// Trust only this run's own server keys. Every other certificate check stays on.
+const certificates = (await readFile(caFile, "utf8")).match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g);
+const pin = certificates.map(text => createHash("sha256").update(new X509Certificate(text).publicKey.export({ type: "spki", format: "der" })).digest("base64")).join(",");
 const profile = await mkdtemp(join(tmpdir(), "identity-sign-in-"));
 const chromium = spawn(binary, ["--headless=new", "--disable-dev-shm-usage", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
     "--disable-extensions", "--disable-background-networking", "--ignore-certificate-errors-spki-list=" + pin,

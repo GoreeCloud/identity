@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""The reviewed list of apps, without a running server."""
+import base64
+import copy
+import hashlib
+import json
+import unittest
+
+import identity
+
+
+def key(letter):
+    public = {"crv": "P-256", "kty": "EC", "x": letter * 43, "y": letter * 43}
+    name = base64.urlsafe_b64encode(hashlib.sha256(json.dumps(public, separators=(",", ":"), sort_keys=True).encode()).digest()).decode().rstrip("=")
+    return {**public, "kid": name, "alg": "ES256", "use": "sig"}
+
+
+class Live:
+    """Answers the way the engine does, with its own additions."""
+
+    def __init__(self, scopes, clients):
+        self.answers = {"/clients": [{**copy.deepcopy(c), "id": n, "attributes": {**c["attributes"], "realm_client": "false", "client.secret.creation.time": "1"},
+                                      "authenticationFlowBindingOverrides": {}} for n, c in clients.items()],
+                        "/client-scopes": [{**copy.deepcopy(s), "id": n} for n, s in scopes.items()]}
+
+    def get(self, path):
+        return copy.deepcopy(self.answers[path])
+
+
+class Apps(unittest.TestCase):
+    def setUp(self):
+        self.apps = identity.approved_apps()
+
+    def live(self, name, host="app.example.org"):
+        app = self.apps[name]
+        return Live(*identity.app_records(app, host, {c: {"keys": [key(chr(65 + n))]} for n, c in enumerate(app["clients"])}))
+
+    def test_every_app_in_the_list_can_be_built(self):
+        for name, app in self.apps.items():
+            self.assertTrue(app["title"] and app["may"])
+            self.assertEqual(identity.app_state(self.live(name), name), ("app.example.org", []))
+            for scope in app["scopes"]:
+                self.assertTrue(any(how.get("service") == scope.split(".")[0] for how in app["clients"].values()), scope)
+
+    def test_apps_do_not_share_names(self):
+        names = [n for app in self.apps.values() for n in (*app["clients"], *app["scopes"])]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertFalse(set(names) & {identity.PAGE, identity.OPERATOR, *identity.UNUSED_CLIENTS, "account", "broker", "realm-management"})
+
+    def test_not_connected(self):
+        self.assertIsNone(identity.app_state(Live({}, {}), "goreeshield"))
+
+    def test_every_change_is_noticed(self):
+        def client(**new):
+            return lambda live: live.answers["/clients"][1].update(new)
+
+        def attribute(**new):
+            return lambda live: live.answers["/clients"][1]["attributes"].update({n.replace("_", "."): v for n, v in new.items()})
+
+        changes = {
+            "another address": client(redirectUris=["https://app.example.org/callback", "https://other.example/callback"]),
+            "a wildcard": client(redirectUris=["https://app.example.org/*"]),
+            "switched off": client(enabled=False), "a public client": client(publicClient=True), "a password in the app": client(directAccessGrantsEnabled=True),
+            "an account of its own": client(serviceAccountsEnabled=True), "every right": client(fullScopeAllowed=True),
+            "more permissions": client(optionalClientScopes=["shield.choices.read", "shield.choices.write", "other.data.read"]),
+            "permissions without asking": client(defaultClientScopes=["basic", "email"]), "another way to sign in": client(authenticationFlowBindingOverrides={"browser": "x"}),
+            "a shared secret": client(clientAuthenticatorType="client-secret"), "no mappers": client(protocolMappers=[]),
+            "a device code": attribute(oauth2_device_authorization_grant_enabled="true"), "no proof key": attribute(pkce_code_challenge_method=""),
+            "a longer token": attribute(access_token_lifespan="86400"), "keys from an address": attribute(use_jwks_url="true"),
+            "a scope for another service": lambda live: live.answers["/client-scopes"][0]["protocolMappers"][0]["config"].update({"included.client.audience": "other-api"}),
+            "a missing scope": lambda live: live.answers["/client-scopes"].pop(), "a missing client": lambda live: live.answers["/clients"].pop(0),
+        }
+        for name, change in changes.items():
+            live = self.live("goreeshield")
+            change(live)
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "goreeshield")[1])
+
+    def test_only_public_keys_and_full_host_names(self):
+        app = self.apps["goreeshield"]
+        good = {"shield-api": {"keys": [key("A")]}, "shield-web": {"keys": [key("B")]}}
+        identity.app_records(app, "app.example.org", good)
+        for host in ("app", "app.example.org/x", "*.example.org", "App.example.org", "user@app.example.org", "127.0.0.1:80", ""):
+            with self.subTest(host), self.assertRaises(ValueError):
+                identity.app_records(app, host, good)
+        for keys in (None, {}, {"keys": []}, {"keys": [{**key("B"), "d": "x"}]}, {"keys": [key("B")] * 2}, {"keys": [{**key("B"), "kid": "x"}]}):
+            with self.subTest(str(keys)[:40]), self.assertRaises(ValueError):
+                identity.app_records(app, "app.example.org", {**good, "shield-web": keys})
+
+
+if __name__ == "__main__":
+    unittest.main()
