@@ -188,18 +188,26 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/open-sync
-          ref: 1b06fc7729fe0ade81a4a4713f8db0116050db3f
+          ref: 2a54247819dba0c1296354dd42426a2483def707
           path: .open-sync-review
           persist-credentials: false
-      - name: Build the pinned Open Sync test service
-        working-directory: .open-sync-review/adapters/identity
+      - name: Build the pinned Open Sync test service and program
+        working-directory: .open-sync-review
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/open-sync-target
+          POSTGRES: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 1b06fc7729fe0ade81a4a4713f8db0116050db3f
+          test "$(git rev-parse HEAD)" = 2a54247819dba0c1296354dd42426a2483def707
           rustup toolchain install 1.99.1 --profile minimal
-          cargo fetch --locked
-          cargo build --locked --offline --example identity_check
-          cp target/debug/examples/identity_check "$RUNNER_TEMP/open-sync-identity-check"
+          build() { (cd "$1"; shift; cargo fetch --locked; cargo build --locked --offline "$@"); }
+          build adapters/identity --example identity_check
+          build adapters/postgres --bin open-sync-fence
+          build gateway --bin open-sync-gateway
+          mkdir "$RUNNER_TEMP/open-sync"
+          cp "$CARGO_TARGET_DIR/debug/examples/identity_check" "$RUNNER_TEMP/open-sync-identity-check"
+          cp "$CARGO_TARGET_DIR/debug/open-sync-fence" "$CARGO_TARGET_DIR/debug/open-sync-gateway" "$RUNNER_TEMP/open-sync/"
+          docker pull --quiet "$POSTGRES"
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -217,6 +225,8 @@ jobs:
           IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
           IDENTITY_CI_SHIELD_WEB: ${{ runner.temp }}/goreeshield-web
           IDENTITY_CI_OPEN_SYNC: ${{ runner.temp }}/open-sync-identity-check
+          IDENTITY_CI_OPEN_SYNC_CHECKOUT: ${{ github.workspace }}/.open-sync-review
+          IDENTITY_CI_OPEN_SYNC_PROGRAMS: ${{ runner.temp }}/open-sync
         run: python3 tools/smoke.py
       - name: MariaDB authentication, persistence and isolated recovery
         env:
@@ -229,6 +239,8 @@ jobs:
           IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
           IDENTITY_CI_SHIELD_WEB: ${{ runner.temp }}/goreeshield-web
           IDENTITY_CI_OPEN_SYNC: ${{ runner.temp }}/open-sync-identity-check
+          IDENTITY_CI_OPEN_SYNC_CHECKOUT: ${{ github.workspace }}/.open-sync-review
+          IDENTITY_CI_OPEN_SYNC_PROGRAMS: ${{ runner.temp }}/open-sync
         run: python3 tools/smoke-mariadb.py
       - name: Rehearse the private trial
         env:
