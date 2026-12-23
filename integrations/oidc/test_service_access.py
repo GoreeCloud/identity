@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from service_access import api_id, build_api, build_person_client, build_scope, build_service_client
+from service_access import api_id, build_api, build_operator_client, build_person_client, build_scope, build_service_client
 
 SCOPE = "mesh.status.read"
 CALLBACK = "http://127.0.0.1:18772/callback"
@@ -16,6 +16,19 @@ KEYS = [{"alg": "ES256", "crv": "P-256", "kid": "MBre3tAh_HitI8SzUbzA2KISfZuhKzv
 
 
 class ServiceAccessTests(unittest.TestCase):
+    def test_operator_signs_in_only_with_a_key(self):
+        operator = build_operator_client("an-operator", {"keys": KEYS[:1]})
+        self.assertEqual(operator["clientAuthenticatorType"], "client-jwt")
+        self.assertTrue(operator["serviceAccountsEnabled"])
+        for key in ("enabled", "publicClient", "standardFlowEnabled", "directAccessGrantsEnabled", "implicitFlowEnabled", "fullScopeAllowed"):
+            self.assertIs(operator[key], False, key)
+        self.assertEqual(operator["redirectUris"], [])
+        self.assertIn("kc-admin-api", operator["defaultClientScopes"])
+        self.assertEqual(operator["attributes"]["access.token.lifespan"], "300")
+        for keys in (None, {"keys": []}, {"keys": [{**KEYS[0], "d": "private"}]}):
+            with self.assertRaises(ValueError):
+                build_operator_client("an-operator", keys)
+
     def test_api_cannot_obtain_tokens(self):
         api = build_api("mesh")
         self.assertEqual(api["clientId"], "mesh-api")

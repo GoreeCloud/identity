@@ -288,6 +288,7 @@ func TestSignInAddsAFreshProofToAForm(t *testing.T) {
 		"no form":   key.SignIn(nil, "shield-web", issuer),
 		"no client": key.SignIn(url.Values{}, "", issuer),
 		"no issuer": key.SignIn(url.Values{}, "shield-web", ""),
+		"no TLS":    key.SignIn(url.Values{}, "shield-web", "http://identity.example.invalid/realms/personal"),
 	} {
 		if !errors.Is(err, ErrClientKey) {
 			t.Error(name, err)

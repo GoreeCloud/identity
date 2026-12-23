@@ -211,14 +211,14 @@ def deciding_owner(ask, allowed, seen):
         server.server_close()
 
 
-def qualify_forwarded_read(label, command, config, cert, person_tokens, service_token, revoke, sign_out, owner_secret):
+def qualify_forwarded_read(label, command, config, cert, person_tokens, service_token, revoke, sign_out, owner_key):
     """Mesh swaps its caller's engine token, and the owner decides for the real caller."""
     if not os.environ.get("IDENTITY_CI_MESH_RECOVERY"):
         assert os.environ.get("GITHUB_ACTIONS") != "true", "Hosted runs require the Mesh worker"
         print(label + "read decided by the owner SKIPPED in this local run.", flush=True)
         return
     reference = ["node", str(ROOT / "integrations/oidc/consumer-fixture/access-token-service.mjs")]
-    checks = {**config, "audience": "wardveil-api", "secret": owner_secret, "callers": {"mesh-api": "intermediary"}}
+    checks = {**config, "audience": "wardveil-api", "key": owner_key, "callers": {"mesh-api": "intermediary"}}
     person, worker = person_tokens(), service_token("relay-worker")
     token = person["access_token"]
     subjects = {"person": payload(token)["sub"], "service": payload(worker)["sub"]}
@@ -252,7 +252,7 @@ def qualify_forwarded_read(label, command, config, cert, person_tokens, service_
     print(label + "exchanged token for each read, the owner's own decision, and revocation and sign-out during a read passed.", flush=True)
 
 
-def qualify_wardveil_decision(label, command, config, cert, person_tokens, service_token, sign_out, owner_secret):
+def qualify_wardveil_decision(label, command, config, cert, person_tokens, service_token, sign_out, owner_key):
     """The whole path: engine token, Mesh, exchanged token, and Wardveil's own decision."""
     if not (os.environ.get("IDENTITY_CI_WARDVEIL") and os.environ.get("IDENTITY_CI_MESH_RECOVERY")):
         assert os.environ.get("GITHUB_ACTIONS") != "true", "Hosted runs require Wardveil and the Mesh worker"
@@ -261,7 +261,7 @@ def qualify_wardveil_decision(label, command, config, cert, person_tokens, servi
     person, worker = person_tokens(), service_token("relay-worker")
     token = person["access_token"]
     # Mesh allows the person and the service account. Wardveil lists only the person.
-    callers = {"issuer": config["issuer"], "secret": owner_secret, "ca_file": str(cert),
+    callers = {"issuer": config["issuer"], "key_file": owner_key, "ca_file": str(cert),
                "intermediaries": ["mesh-api"], "readers": [payload(token)["sub"]]}
     with (disposable_owner(callers) as (owner, status, stop),
           owner_reads(command, config, cert, owner) as (read, expect)):
@@ -274,6 +274,34 @@ def qualify_wardveil_decision(label, command, config, cert, person_tokens, servi
         expect(read(token, "alpha"), False, 0, "signed out before the read")
         expect(read(person_tokens()["access_token"], "alpha"), True, 1, "signed in again")
     print(label + "Wardveil decided for the real caller: listed person served, service account that Mesh allows refused.", flush=True)
+
+
+def qualify_request_limit(label, command, config, cert, person_tokens, service_token, revoke):
+    """One busy caller is held back at Mesh. Others are not, and the limit passes."""
+    token, other = person_tokens()["access_token"], service_token("relay-worker")
+    busy = {"ok": False, "code": "temporarily_unavailable", "status": 503, "reason": "busy"}
+    with test_service(command, config, cert) as check:
+        served = 0
+        started = time.monotonic()
+        while True:
+            answer = check(token, online=True)
+            if not answer["ok"]:
+                break
+            served += 1
+            assert served < 3000, "One caller was never limited"
+        spent = time.monotonic() - started
+        assert answer == busy, answer
+        # A burst of 60, then 20 each second. Allow one second for measuring.
+        assert 60 <= served <= 60 + 20 * (spent + 1), (served, spent)
+        assert check(other, online=True)["ok"], "Another caller was held back"
+        assert check(token)["ok"], "An offline check needs no request"
+        # A caller who is held back is never served from an old answer.
+        revoke(token, "mesh-desktop")
+        time.sleep(1.5)
+        ended = check(token, online=True)
+        assert (ended["code"], ended["reason"]) == ("invalid_token", "inactive"), ended
+        assert check(other, online=True)["ok"]
+    print(label + f"one busy caller was held back after {served} checks, others were served, and the limit passed.", flush=True)
 
 
 def qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, foreign_realm):
@@ -388,18 +416,51 @@ def qualify_exchange(label, command, config, cert, person_tokens, service_token,
               "disabling the intermediary end it at once.", flush=True)
 
 
+@contextmanager
+def client_keys(names, realms):
+    """A new key for each service in each Space. Yields key files and public halves."""
+    make = str(Path(os.environ["IDENTITY_CI_SIGNED_CLIENT"], "client-key").resolve(strict=True))
+    with tempfile.TemporaryDirectory() as folder:
+        files = {realm: {name: f"{folder}/{realm}-{name}.key" for name in (*names, "unregistered")} for realm in realms}
+        yield files, {realm: {name: json.loads(subprocess.run([make, "new", "--out", file], check=True, capture_output=True, timeout=20).stdout)
+                              for name, file in found.items()} for realm, found in files.items()}
+
+
+def refuse_own_token(request, base, realm, name, file, cert):
+    """A receiving service signs in correctly, but may not get a token of its own."""
+    issuer, now = base + "/realms/" + realm, int(time.time())
+    with test_service(["node", str(ROOT / "integrations/oidc/consumer-fixture/signed-client.mjs")], {}, cert) as helper:
+        helper.ask({"do": "load", "name": name, "file": file})
+        proof = helper.ask({"do": "sign", "name": name, "claims": {
+            "iss": name, "sub": name, "aud": issuer, "jti": secrets.token_urlsafe(24), "iat": now, "exp": now + 60}})["jwt"]
+    answer = json.loads(request("/realms/" + realm + "/protocol/openid-connect/token", expected=(400, 401), data={
+        "grant_type": "client_credentials", "client_assertion": proof,
+        "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"}))
+    assert answer["error"] == "unauthorized_client" and "access_token" not in answer, answer
+
+
+def spaces(name):
+    return f"identity-access-{name}-ci", f"identity-access-{name}other-ci"
+
+
 def qualify_access_tokens(*args):
     for verifier in verifiers():
-        qualify_verifier(verifier, *args)
+        if verifier[0] != "mesh":
+            qualify_verifier(verifier, None, *args)
+            continue
+        # Mesh, and Wardveil behind it, have their own keys and no shared secret.
+        with client_keys(("mesh-api", "wardveil-api"), spaces("mesh")) as made:
+            qualify_verifier(verifier, made, *args)
 
 
-def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, fresh_admin, cert):
+def qualify_verifier(verifier, made, request, new_opener, LoginForm, challenge, base, fresh_admin, cert):
     name, command, words = verifier
     label = f"Access tokens ({name}): "
     # Notify is tested with its own approved name and permission. The others share Mesh's.
     service, wanted = ("notify", "notify.inbox.read") if name == "notify" else ("mesh", SCOPE)
     api, unregistered = service + "-api", service + ".status.write"
-    realms = (f"identity-access-{name}-ci", f"identity-access-{name}other-ci")
+    realms = spaces(name)
+    files, public = made or ({}, {})
     callers = {"mesh-desktop": "person", "relay-worker": "service", "disabled-worker": "service",
                "expiring-worker": "service", "lasting-worker": "service", "untyped-worker": "service"}
     unlisted = "unlisted-worker"
@@ -433,7 +494,8 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
                       method="DELETE", expected=204)
                 removed.add(mapper["config"]["claim.name"])
         assert removed == CALLER_NETWORK_CLAIMS
-        apis = [build_api(service, [OWNER_SCOPE]), build_api("relay"), build_api("wardveil")]
+        keyed = public.get(realm, {})
+        apis = [build_api(service, [OWNER_SCOPE], keyed.get(api)), build_api("relay"), build_api("wardveil", public_keys=keyed.get("wardveil-api"))]
         clients = [build_person_client("mesh-desktop", "native", CALLBACK, [wanted, OTHER_SCOPE])]
         clients += [build_service_client(name, [wanted, OTHER_SCOPE]) for name in (*callers, unlisted) if name != "mesh-desktop"]
         by_name = {c["clientId"]: c for c in clients}
@@ -514,7 +576,10 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
 
     realm = realms[0]
     issuer = base + "/realms/" + realm
-    config = {"issuer": issuer, "audience": api, "secret": keys[realm][api], "callers": callers,
+    own, wrong = {"secret": keys[realm][api]}, {"secret": secrets.token_urlsafe(48)}
+    if made:
+        own, wrong = {"key": files[realm][api]}, {"key": files[realm]["unregistered"]}
+    config = {"issuer": issuer, "audience": api, **own, "callers": callers,
               "keyCacheSeconds": KEY_CACHE_SECONDS, "keyCooldownSeconds": KEY_COOLDOWN_SECONDS}
     with test_service(command, config, cert, wanted) as check:
         expiring, expiring_since = service_token("expiring-worker"), time.monotonic()
@@ -545,8 +610,11 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
             # Another Space has its own issuer and its own keys. Either one is enough to refuse.
             refused(check(foreign), "invalid_token", "foreign")
         assert service_token("relay-worker", unregistered, expected=400) is None
-        request(endpoint(realm, "token"), expected=401, data={"grant_type": "client_credentials", "client_id": api,
-                                                            "client_secret": keys[realm][api]})
+        if made:
+            refuse_own_token(request, base, realm, api, files[realm][api], cert)
+        else:
+            request(endpoint(realm, "token"), expected=401, data={"grant_type": "client_credentials", "client_id": api,
+                                                                "client_secret": keys[realm][api]})
         # A service cannot learn about a token that was meant for another service.
         blind = json.loads(request(endpoint(realm, "token/introspect"), data={
             "client_id": "relay-api", "client_secret": keys[realm]["relay-api"], "token": worker}))
@@ -609,16 +677,17 @@ def qualify_verifier(verifier, request, new_opener, LoginForm, challenge, base, 
         print(label + "signing-key rotation with overlap, then withdrawal of the old key, passed.", flush=True)
 
     # Without a working credential, the service must report an outage, not accept the token.
-    with test_service(command, {**config, "secret": secrets.token_urlsafe(48)}, cert, wanted) as check:
+    with test_service(command, {**config, **wrong}, cert, wanted) as check:
         token = service_token("relay-worker")
         assert check(token)["ok"]
         refused(check(token, online=True), "temporarily_unavailable", "introspection")
         print(label + "failed introspection refuses the call.", flush=True)
 
     if name == "mesh":
+        qualify_request_limit(label, command, config, cert, person_tokens, service_token, revoke)
         qualify_owner_read(label, command, config, cert, person_tokens, service_token, revoke, realms[1])
-        qualify_forwarded_read(label, command, config, cert, person_tokens, service_token, revoke, sign_out, keys[realm]["wardveil-api"])
-        qualify_wardveil_decision(label, command, config, cert, person_tokens, service_token, sign_out, keys[realm]["wardveil-api"])
+        qualify_forwarded_read(label, command, config, cert, person_tokens, service_token, revoke, sign_out, files[realm]["wardveil-api"])
+        qualify_wardveil_decision(label, command, config, cert, person_tokens, service_token, sign_out, files[realm]["wardveil-api"])
     elif name == "reference":
         # Mesh is an intermediary, not an owner, so its verifier does not accept them. Notify does not either.
         qualify_exchange(label, command, config, cert, person_tokens, service_token, exchange, revoke, sign_out, log_out, disable,

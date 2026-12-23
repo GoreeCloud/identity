@@ -10,6 +10,7 @@ import http.cookiejar
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import select
 import subprocess
@@ -43,6 +44,11 @@ class Links(HTMLParser):
             self.found.append(dict(attrs)["href"])
 
 
+# A signed or encrypted token: at least three parts, and the first starts with "eyJ".
+# Those three letters alone also appear by chance in random session and form codes.
+A_TOKEN = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{8,}")
+
+
 def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, cert, key):
     command = os.environ.get("IDENTITY_CI_SHIELD_WEB")
     if not command:
@@ -55,6 +61,9 @@ def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, ce
     key_folder = tempfile.TemporaryDirectory()
     key_file = {name: key_folder.name + "/" + name + ".key" for name in ("web", "api", "next-web", "next-api", "stranger")}
     public = {name: new_key(path) for name, path in key_file.items()}
+
+    # The search below must find the engine's real tokens, or it proves nothing.
+    assert A_TOKEN.search("x=" + fresh_admin() + ";")
 
     def admin(path="", **kwargs):
         return request("/admin/realms/" + REALM + path, token=fresh_admin(), **kwargs)
@@ -105,7 +114,7 @@ def qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_admin, ce
                 with e:
                     status, text, headers = e.code, e.read().decode(), e.headers
             assert status == expected, ("GoreeShield", path.split("?")[0], status, expected)
-            assert "eyJ" not in text and "eyJ" not in str(headers), "A token reached the browser"
+            assert not A_TOKEN.search(text) and not A_TOKEN.search(str(headers)), "A token reached the browser"
             return json.loads(text) if headers.get_content_type() == "application/json" else headers
 
         def mode(self):

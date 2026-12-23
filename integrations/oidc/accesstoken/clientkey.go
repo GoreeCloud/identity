@@ -139,28 +139,39 @@ func (k *ClientKey) String() string { return "ClientKey(" + k.public.KeyID + ")"
 // GoString does the same for %#v.
 func (k *ClientKey) GoString() string { return k.String() }
 
-// SignIn adds a new proof of this key to a form for one of the issuer's own
-// endpoints, such as token or revocation. The issuer accepts it once and for at
-// most 60 seconds, so call SignIn again for each request, and send no secret.
+// Proof returns one signed statement for a program that cannot sign by itself. It
+// works once, only at this issuer, for at most MaxAssertionLifetime. Send it at
+// once and never store it.
+func (k *ClientKey) Proof(clientID, issuer string) (string, error) {
+	at, err := url.Parse(issuer)
+	if clientID == "" || err != nil || at.Scheme != "https" || at.Host == "" || at.User != nil || at.RawQuery != "" || at.Fragment != "" {
+		return "", ErrClientKey
+	}
+	return k.assertion(clientID, issuer, time.Now())
+}
+
+// SignIn adds a new Proof to a form for one of the issuer's own endpoints, such
+// as token or revocation, and removes any shared secret. Call it again for each
+// request.
 //
 // Take clientID and issuer from the host's configuration, never from a request.
 func (k *ClientKey) SignIn(form url.Values, clientID, issuer string) error {
-	if k == nil || k.signer == nil || form == nil || clientID == "" || issuer == "" {
+	if k == nil || k.signer == nil || form == nil {
 		return ErrClientKey
 	}
-	return k.signIn(form, clientID, issuer, time.Now())
-}
-
-func (k *ClientKey) signIn(form url.Values, clientID, issuer string, now time.Time) error {
-	assertion, err := k.assertion(clientID, issuer, now)
+	proof, err := k.Proof(clientID, issuer)
 	if err != nil {
 		return ErrClientKey
 	}
+	attach(form, clientID, proof)
+	return nil
+}
+
+func attach(form url.Values, clientID, proof string) {
 	form.Del("client_secret")
 	form.Set("client_id", clientID)
 	form.Set("client_assertion_type", assertionType)
-	form.Set("client_assertion", assertion)
-	return nil
+	form.Set("client_assertion", proof)
 }
 
 // assertion proves once, to one issuer, that this service holds the key.

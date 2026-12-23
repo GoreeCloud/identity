@@ -187,11 +187,12 @@ func TestAcceptsPersonAndService(t *testing.T) {
 	person := i.person() // Built once, so that a clock tick cannot change it.
 	p, err := v.Verify(t.Context(), sign(t, person, nil, signingKey), scope)
 	if err != nil || p.Issuer != i.name() || p.Subject != "subject-1" || p.ClientID != "mesh-desktop" || p.CallerType != Person ||
-		p.TokenID != "token-1" || strings.Join(p.Scopes, " ") != "openid "+scope || p.ExpiresAt.Unix() != person["exp"] {
+		p.TokenID != "token-1" || strings.Join(p.Scopes, " ") != "openid "+scope || p.ExpiresAt.Unix() != person["exp"] ||
+		p.SignedInAt.Unix() != person["auth_time"] {
 		t.Fatalf("%+v %v", p, err)
 	}
 	p, err = v.Verify(t.Context(), sign(t, i.service(), nil, signingKey), scope)
-	if err != nil || p.CallerType != Service {
+	if err != nil || p.CallerType != Service || !p.SignedInAt.IsZero() {
 		t.Fatalf("%+v %v", p, err)
 	}
 	if p.Intermediary {

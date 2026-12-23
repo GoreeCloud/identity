@@ -21,6 +21,7 @@ jobs:
       - run: python3 tools/test-check-upstream-release.py
       - run: python3 integrations/oidc/test_client_registration.py
       - run: python3 integrations/oidc/test_service_access.py
+      - run: python3 integrations/accounts/test_space_security.py
       - run: python3 integrations/web/test_sign_in.py
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -79,7 +80,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/mesh
-          ref: 07d5fc2c25d4d04bb63da1769d1d5439948cb87f
+          ref: 5642d212dc9009e834632bb25c582bf60f4c85c2
           path: .mesh-verifier-review
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
@@ -100,6 +101,18 @@ jobs:
           go test -race -count=1 ./...
           mkdir "$RUNNER_TEMP/signed-client"
           go build -trimpath -o "$RUNNER_TEMP/signed-client/" ./cmd/...
+      - name: Test and build the entrance in front of Identity
+        working-directory: deploy/entrance
+        env:
+          GOTOOLCHAIN: 'local'
+          GOWORK: 'off'
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          CGO_ENABLED=1 go test -race -count=1 ./...
+          go build -trimpath -o "$RUNNER_TEMP/identity-entrance" .
       - name: Build the pinned Mesh token verifier
         working-directory: .mesh-verifier-review/examples/mesh-identity-go
         env:
@@ -108,13 +121,14 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 07d5fc2c25d4d04bb63da1769d1d5439948cb87f
+          test "$(git rev-parse HEAD)" = 5642d212dc9009e834632bb25c582bf60f4c85c2
           go mod verify
           go build -trimpath -o "$RUNNER_TEMP/mesh-token-verifier" ./cmd/check-service
+          go build -trimpath -o "$RUNNER_TEMP/owner-read" ./cmd/owner-read
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/wardveil
-          ref: 0b9efd59a31420540a892c692e2d7cf87dbebaa1
+          ref: d8a8054c5c0b1a260c12688d6da97ac71de86527
           path: .wardveil-review
           persist-credentials: false
       - name: Build the pinned Wardveil status owner
@@ -125,7 +139,7 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 0b9efd59a31420540a892c692e2d7cf87dbebaa1
+          test "$(git rev-parse HEAD)" = d8a8054c5c0b1a260c12688d6da97ac71de86527
           go mod download
           go mod verify
           export GOPROXY=off
@@ -171,6 +185,29 @@ jobs:
           docker rm "$image"
           printf '#!/bin/sh\nexec "%s/dotnet" "%s" --engine-check\n' "$RUNNER_TEMP/notify-dotnet" "$PWD/$tests/bin/Release/net10.0/Notify.Postgres.Tests.dll" > "$RUNNER_TEMP/notify-token-verifier"
           chmod +x "$RUNNER_TEMP/notify-token-verifier"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/open-sync
+          ref: dbf8d82b2bd79be25b33af4c578d2feb6c8fe982
+          path: .open-sync-review
+          persist-credentials: false
+      - name: Build the pinned Open Sync test service and program
+        working-directory: .open-sync-review
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/open-sync-target
+          POSTGRES: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = dbf8d82b2bd79be25b33af4c578d2feb6c8fe982
+          rustup toolchain install 1.99.1 --profile minimal
+          build() { (cd "$1"; shift; cargo fetch --locked; cargo build --locked --offline "$@"); }
+          build adapters/identity --example identity_check
+          build adapters/postgres --bin open-sync-fence
+          build gateway --bin open-sync-gateway
+          mkdir "$RUNNER_TEMP/open-sync"
+          cp "$CARGO_TARGET_DIR/debug/examples/identity_check" "$RUNNER_TEMP/open-sync-identity-check"
+          cp "$CARGO_TARGET_DIR/debug/open-sync-fence" "$CARGO_TARGET_DIR/debug/open-sync-gateway" "$RUNNER_TEMP/open-sync/"
+          docker pull --quiet "$POSTGRES"
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -187,6 +224,9 @@ jobs:
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
           IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
           IDENTITY_CI_SHIELD_WEB: ${{ runner.temp }}/goreeshield-web
+          IDENTITY_CI_OPEN_SYNC: ${{ runner.temp }}/open-sync-identity-check
+          IDENTITY_CI_OPEN_SYNC_CHECKOUT: ${{ github.workspace }}/.open-sync-review
+          IDENTITY_CI_OPEN_SYNC_PROGRAMS: ${{ runner.temp }}/open-sync
         run: python3 tools/smoke.py
       - name: MariaDB authentication, persistence and isolated recovery
         env:
@@ -198,7 +238,37 @@ jobs:
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
           IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
           IDENTITY_CI_SHIELD_WEB: ${{ runner.temp }}/goreeshield-web
+          IDENTITY_CI_OPEN_SYNC: ${{ runner.temp }}/open-sync-identity-check
+          IDENTITY_CI_OPEN_SYNC_CHECKOUT: ${{ github.workspace }}/.open-sync-review
+          IDENTITY_CI_OPEN_SYNC_PROGRAMS: ${{ runner.temp }}/open-sync
         run: python3 tools/smoke-mariadb.py
+      - name: Rehearse the private trial
+        env:
+          TRIAL_OWNER_READ: ${{ runner.temp }}/owner-read
+          TRIAL_WORKER_RECOVERY: ${{ github.workspace }}/.mesh-verifier-review/examples/worker-recovery
+          TRIAL_WARDVEIL: ${{ runner.temp }}/wardveil-owner
+          TRIAL_CLIENT_KEY: ${{ runner.temp }}/signed-client/client-key
+        run: |
+          set -euo pipefail
+          # Let user services run and use their own restrictions, as on Debian.
+          sudo loginctl enable-linger "$USER"
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          for _ in $(seq 20); do systemctl --user list-units >/dev/null 2>&1 && break; sleep 1; done
+          python3 trial/rehearse.py
+      - name: Show why the rehearsal failed
+        if: failure()
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          systemctl --user --no-pager status 'goreecloud-mesh-trial-*' || true
+          tail -n 40 ~/.local/share/goreecloud/mesh-trial/state/logs/* || true
+          docker logs --tail 40 goreecloud-mesh-trial-identity-1 || true
+          docker logs --tail 20 goreecloud-mesh-trial-database-1 || true
+      - name: Rehearse the installation on one server
+        env:
+          IDENTITY_CLIENT_KEY: ${{ runner.temp }}/signed-client/client-key
+          IDENTITY_ENTRANCE: ${{ runner.temp }}/identity-entrance
+        run: python3 deploy/rehearse.py
       - name: Distribution inventory and vulnerability qualification
         run: bash tools/scan-distribution.sh
       - name: Retain non-sensitive qualification evidence

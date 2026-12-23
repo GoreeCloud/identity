@@ -86,7 +86,7 @@ export function createAccessTokenVerifier({ issuer, audience, callers, keys, int
 }
 
 // One verifier trusts exactly one issuer. Never choose the issuer from a token.
-export async function connectAccessTokenVerifier({ issuer, audience, secret, callers, keyCacheSeconds = PROFILE.keyCacheSeconds, keyCooldownSeconds = PROFILE.keyCooldownSeconds }) {
+export async function connectAccessTokenVerifier({ issuer, audience, secret, key, callers, keyCacheSeconds = PROFILE.keyCacheSeconds, keyCooldownSeconds = PROFILE.keyCooldownSeconds }) {
     if (!(keyCacheSeconds > 0 && keyCacheSeconds <= PROFILE.keyCacheSeconds)) throw new RangeError("Key cache exceeds the profile");
     if (!(keyCooldownSeconds > 0 && keyCooldownSeconds <= PROFILE.keyCooldownSeconds)) throw new RangeError("Key cooldown exceeds the profile");
     const url = new URL(issuer);
@@ -97,7 +97,9 @@ export async function connectAccessTokenVerifier({ issuer, audience, secret, cal
         if (!text(server[name]) || !server[name].startsWith(issuer + "/")) throw new TypeError("Endpoint outside the trusted issuer: " + name);
     }
     const client = { client_id: audience };
-    const authentication = oauth.ClientSecretBasic(secret);
+    // key is { key, kid }. A service uses its own key or a shared secret, never both.
+    if (Boolean(key) === text(secret)) throw new TypeError("Exactly one credential is required");
+    const authentication = key ? oauth.PrivateKeyJwt(key) : oauth.ClientSecretBasic(secret);
     return createAccessTokenVerifier({ issuer, audience, callers,
         keys: createRemoteJWKSet(new URL(server.jwks_uri), { timeoutDuration: PROFILE.timeoutSeconds * 1000,
             cacheMaxAge: keyCacheSeconds * 1000, cooldownDuration: keyCooldownSeconds * 1000 }),

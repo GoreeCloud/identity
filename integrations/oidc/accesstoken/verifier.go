@@ -84,6 +84,9 @@ type Principal struct {
 	Scopes       []string
 	TokenID      string
 	ExpiresAt    time.Time
+	// SignedInAt is when the person last signed in. Renewing a token does not
+	// change it. It is zero for a service, so check CallerType first.
+	SignedInAt time.Time
 }
 
 type keySource interface {
@@ -111,6 +114,7 @@ type Verifier struct {
 	online           introspector
 	swap             exchanger // Nil when the issuer names no token endpoint.
 	now              func() time.Time
+	limit            *limiter
 }
 
 type tokenClaims struct {
@@ -207,9 +211,9 @@ func (v *Verifier) check(claims tokenClaims, present map[string]any, scope strin
 		return Principal{}, refuse("unregistered_client")
 	}
 	// Only a person's sign-in has an authentication time.
-	caller := Service
+	caller, signedIn := Service, time.Time{}
 	if claims.AuthTime != nil {
-		caller = Person
+		caller, signedIn = Person, time.Unix(*claims.AuthTime, 0)
 	}
 	if registered != Intermediary && registered != caller {
 		return Principal{}, refuse("caller_type")
@@ -218,11 +222,12 @@ func (v *Verifier) check(claims tokenClaims, present map[string]any, scope strin
 	if !slices.Contains(scopes, scope) {
 		return Principal{}, &Denied{InsufficientScope, "scope"}
 	}
-	return Principal{v.issuer, claims.Subject, claims.ClientID, caller, registered == Intermediary, scopes, claims.ID, expires}, nil
+	return Principal{v.issuer, claims.Subject, claims.ClientID, caller, registered == Intermediary, scopes, claims.ID, expires, signedIn}, nil
 }
 
 // VerifyOnline also asks Identity whether the token is still live. Any failure
-// to get a clear answer is a refusal. Required for writes, administration, and
+// to get a clear answer is a refusal, and so is too many requests from one
+// caller. Required for writes, administration, and
 // personal or family data.
 func (v *Verifier) VerifyOnline(ctx context.Context, token, scope string) (Principal, error) {
 	if v == nil || v.online == nil {
@@ -232,7 +237,12 @@ func (v *Verifier) VerifyOnline(ctx context.Context, token, scope string) (Princ
 	if err != nil {
 		return Principal{}, err
 	}
+	done, ok := v.limit.admit(principal.Subject, v.now())
+	if !ok {
+		return Principal{}, &Denied{Unavailable, "busy"}
+	}
 	live, err := v.online.introspect(ctx, token)
+	done()
 	if err != nil {
 		return Principal{}, &Denied{Unavailable, "introspection"}
 	}

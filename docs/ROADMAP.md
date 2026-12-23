@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.6 |
+| Internal document revision | rev.8 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-14T14:47:15+00:00 |
+| Last edited | 2026-12-23T07:00:00+00:00 |
 | Status | Development candidate; not release-qualified |
 | Owning source | GoreeCloud/identity/docs/ROADMAP.md |
 
@@ -21,9 +21,9 @@ The backend source import, isolated authentication/session lifecycle, registrati
 | Complete candidate qualification | Both exact-revision required checks; failed and skipped tests resolved without weakening safeguards |
 | First real consumer integration | An approved app owner and issuer, reviewed disabled registration, callback and domain ownership, maintained platform OIDC library, protected app session/token storage, subject-based authorization, positive/negative login/logout tests and recovery; no fixture deployment |
 | Native product experience | Approved GC UI, system browser, OS credential storage, platform redirect and physical-device acceptance; official branding and accessibility verification |
-| Account security | Independently qualify MFA/passkeys, recovery, reauthentication, lockout and privacy/security boundaries |
+| Account security | Rules [approved on December 22, 2026](ACCOUNT-SECURITY.md); permanent host name approved on December 23; still needed: real devices, reauthentication and an account page |
 | Release rights and supply chain | Complete third-party notices, source-delivery and asset-rights review, current dependency and vulnerability qualification, signed artifacts/commits and review gates; see [distribution rights and branding gates](DISTRIBUTION-RIGHTS.md) |
-| Independent self-hosting | Reviewed deployment, TLS, least privilege, backup and verified restore, upgrade/rollback and storage architecture; maintain existing service continuity. Disposable MariaDB logical recovery passed at 6828789 in hosted run 49310970156; production backup/restore and migration remain unqualified; see [engineering gates](ENGINEERING.md). |
+| Independent self-hosting | An [installation package](../deploy/README.md) is rehearsed but not deployed. Reviewed deployment, TLS, least privilege, backup and verified restore, upgrade/rollback and storage architecture; maintain existing service continuity. Disposable MariaDB logical recovery passed at 6828789 in hosted run 49310970156; production backup/restore and migration remain unqualified; see [engineering gates](ENGINEERING.md). |
 | Original features and engines | Requirements, provenance, license review, interoperability and independent acceptance before additional imports |
 
 ## Mandatory integrated platform systems

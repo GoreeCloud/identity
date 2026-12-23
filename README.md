@@ -1,10 +1,12 @@
+<img src="deploy/icon.svg" alt="" width="96" height="96">
+
 # GoreeCloud Identity
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.6 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T05:20:00+00:00 |
+| Last edited | 2026-12-23T12:00:00+00:00 |
 | Status | Development candidate; not release-qualified |
 | Owning source | GoreeCloud/identity/README.md |
 
@@ -44,7 +46,7 @@ The reusable web sign-in control and disposable consumer/browser fixtures are in
 
 ## Project documentation
 
-[Roadmap](docs/ROADMAP.md) · [Features](docs/FEATURES.md) · [Objectives](docs/OBJECTIVES.md) · [Engineering gates](docs/ENGINEERING.md) · [Sign In with Identity](docs/SIGN-IN-WITH-IDENTITY.md) · [Access tokens for services](docs/SERVICE-ACCESS-TOKENS.md)
+[Roadmap](docs/ROADMAP.md) · [Features](docs/FEATURES.md) · [Objectives](docs/OBJECTIVES.md) · [Engineering gates](docs/ENGINEERING.md) · [Sign In with Identity](docs/SIGN-IN-WITH-IDENTITY.md) · [Access tokens for services](docs/SERVICE-ACCESS-TOKENS.md) · [Account security](docs/ACCOUNT-SECURITY.md) · [Run it on your own server](deploy/README.md)
 
 Independent deployments must use their own infrastructure, accounts, storage, TLS certificates and credentials. Linux/JDK 21 is the observed hosted build target; other operating systems and production installations are unqualified. All applicable MIPS and release gates remain open; see the roadmap.
 

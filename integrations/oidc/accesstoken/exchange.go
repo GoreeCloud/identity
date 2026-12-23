@@ -46,7 +46,12 @@ func (e *Exchange) Token(ctx context.Context, original string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	done, ok := e.verifier.limit.admit(caller.Subject, e.verifier.now())
+	if !ok {
+		return "", &Denied{Unavailable, "busy"}
+	}
 	swapped, err := e.verifier.swap.exchange(ctx, original, e.owner, e.forwards)
+	done()
 	if err != nil {
 		return "", &Denied{Unavailable, "exchange"}
 	}
@@ -81,9 +86,11 @@ func (r *remote) exchange(ctx context.Context, token, audience, scope string) (s
 func (r *remote) post(ctx context.Context, endpoint string, form url.Values, out any) error {
 	if r.signer != nil {
 		// RFC 7523. The issuer name is the audience, so another Space refuses it.
-		if r.signer.signIn(form, r.id, r.issuer, r.now()) != nil {
+		proof, err := r.signer.assertion(r.id, r.issuer, r.now())
+		if err != nil {
 			return errRemote
 		}
+		attach(form, r.id, proof)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {

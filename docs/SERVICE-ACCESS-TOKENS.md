@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.14 |
+| Internal document revision | rev.20 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T19:56:26+00:00 |
+| Last edited | 2026-12-23T17:12:00+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -88,9 +88,11 @@ An exchange is one extra request to Identity per call, and fails if Identity is 
 
 GoreeShield owns two more, approved by the founder on December 22, 2026 and received by `shield-api`: `shield.choices.read` and `shield.choices.write`. They cover a person's own privacy choices, so both always need introspection, and only a person's app may use them. A service account is refused.
 
-Open Sync owns two more, approved by the founder on December 22, 2026 and received by `opensync-api`: `opensync.state.read` and `opensync.state.write`. They cover a person's synchronized app data, so both always need introspection, and only a person's app may use them. Open Sync also requires the calling device's own secret. Its [Rust verifier](https://github.com/GoreeCloud/open-sync/blob/main/adapters/identity/README.md) passes the applicable refusal cases with synthetic tokens; it has not been tested against the engine.
+Open Sync owns two more, approved by the founder on December 22, 2026 and received by `opensync-api`: `opensync.state.read` and `opensync.state.write`. They cover a person's synchronized app data, so both always need introspection, and only a person's app may use them. Open Sync also requires the calling device's own secret. Its [Rust verifier](https://github.com/GoreeCloud/open-sync/blob/main/adapters/identity/README.md) signs in with a key and is [tested against the engine](#reference-check-and-tests).
 
 GoreeCloud Database owns two more, approved by the founder on December 22, 2026 and received by `database-api`: `database.rows.read` and `database.rows.write`. They cover rows that an app stores, which can be personal, so both always need introspection. A person's app or a registered service may use them, and only for the projects that list it. A service gets no person's rows unless a table's own rules allow it. [Database's own test](https://github.com/GoreeCloud/database/blob/main/scripts/identity-test.sh) runs its API with records from this generator against upstream Keycloak 26.8.4, not against the engine built here.
+
+GoreeCloud Database's administration has a service name of its own, so that a token for one never works at the other. `databaseadmin-api` receives `databaseadmin.projects.read` and `databaseadmin.projects.write`, approved by the founder on December 23, 2026. Both always need introspection. Only people whom the founder named may use them, through one named app, and a change also needs a sign-in within the last five minutes. A service account is refused. The [design](https://github.com/GoreeCloud/database/blob/main/docs/ADMIN-API.md) keeps every action that could reach stored data off this service.
 
 New scopes are proposed by the service that owns the resource and approved by the founder with the client registration. A scope is always optional on a client, so an ordinary sign-in reaches no service.
 
@@ -167,15 +169,23 @@ The fixture then repeats the read with exchanged tokens and a stand-in owner. Th
 
 Last, a pinned Wardveil process takes the owner's place and decides from its own list. It serves a listed person and refuses a service account that Mesh allows.
 
+In the Mesh runs, Mesh and Wardveil sign in with keys, one for each service in each Space, and have no shared secret. A key that Identity does not know counts as an outage, and Mesh cannot use its key to get a token of its own. The reference and Notify runs still use shared secrets.
+
+One Mesh run asks for online checks as fast as it can. The busy caller is held back with `temporarily_unavailable`, another caller is still served, and the busy caller is checked afresh once the limit passes.
+
 `tools/shield_choices_fixture.py` does the same for GoreeShield at a pinned revision. Two synthetic people in each of two disposable Spaces sign in and change their privacy choices. It shows that nobody can reach another person's choices, that read and write stay separate, and that a revoked token, a sign-out, a disabled account or a failed introspection stops the next call.
 
 `tools/shield_sign_in_fixture.py` runs GoreeShield's own web server from the same revision. Synthetic people sign in through Identity's pages with a confidential web client. GoreeShield uses keys for both of its clients and no shared secret. The fixture covers renewal with single-use refresh tokens, sign-out, a different person taking over the same browser, a disabled account, keys that are not registered and replacing both keys.
+
+`tools/open_sync_fixture.py` runs Open Sync's own gateway at a pinned revision. Synthetic people use several devices in one Space. It shows that one person's devices share changes and nobody else sees them, that a valid sign-in is refused on a wrong, unknown or removed device, and that read and write stay separate. A revoked token, a sign-out, a disabled account or app, or a withdrawn signing key stops the next call. Open Sync has no shared secret, and a key that Identity does not know refuses every call.
+
+It then runs the program a family would use: Open Sync's launcher, gateway program and operator commands with a disposable PostgreSQL, over the HTTP interface that devices use. One command approves a device while the program runs, and removing one ends the program and keeps that device out after the restart. If Identity does not know the program's key, nobody gets in.
 
 ## Not covered yet
 
 - Any real issuer, client, credential or consumer. Mesh has a tested development verifier, but no running Mesh service uses it.
 - Tokens bound to one device or connection (DPoP or mutual TLS), and calls through more than one intermediary.
 - Any owner that uses exchanged tokens. Mesh and Wardveil use them in tests only.
-- Verifiers in languages other than JavaScript, Go and C#, load behavior, and revocation across a cluster.
+- Verifiers in languages other than JavaScript, Go, C# and Rust, load behavior, and revocation across a cluster.
 
 This profile adds no runtime code to the engine. Roll it back by reverting the change.

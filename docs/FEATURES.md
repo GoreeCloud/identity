@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.6 |
+| Internal document revision | rev.9 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-22T05:20:00+00:00 |
+| Last edited | 2026-12-23T09:00:00+00:00 |
 | Status | Development candidate; not release-qualified |
 | Owning source | GoreeCloud/identity/docs/FEATURES.md |
 
@@ -25,8 +25,10 @@ Exact development revision `e9725a4497e40b72ec43640dd2d3105500507ab4` passed bot
 | Maintained-library consumer sign-in | Disposable HTTPS relying party; independent subjects, cookies, CSRF/state and replay denial |
 | Application-local sign-out and SSO re-entry | Server-side session deletion, stale-cookie rejection and unaffected other account |
 | Explicit fresh authentication and failed sign-in recovery | Passed in both database fixtures at the exact qualified baseline. |
-| Access-token profile for services | Approved rules, offline registration generator, reference check, and an engine fixture that also tests Mesh's and Notify's verifiers; see [Access tokens for services](SERVICE-ACCESS-TOKENS.md); no real service uses it |
-| MFA/passkeys, account recovery, SAML and federation | Imported engine capabilities or outstanding development; not independently product-qualified |
+| Access-token profile for services | Approved rules, offline registration generator, reference check, and an engine fixture that also tests Mesh's, Notify's and Open Sync's verifiers; see [Access tokens for services](SERVICE-ACCESS-TOKENS.md); no real service uses it |
+| Account security | Approved rules for passkeys, recovery codes, lockout and starting an account over; offline generator; tested in Chromium with a simulated passkey device; see [Account security](ACCOUNT-SECURITY.md); no Space uses them |
+| Installation for one server | Sign-in from anywhere without a VPN, private administration, limited password tries, no administrator password, account commands, backup and restore; rehearsed with the real host name on disposable machines; see [Run Identity on your own server](../deploy/README.md); not deployed |
+| SAML and federation | Imported engine capabilities; not independently product-qualified |
 | Actual app integration, production session store, native UI and MIPS | Not accepted; qualification fixtures must not be deployed |
 | License and security evidence | Historical baseline: seven reviewed notices, 509 matching archive files, 993 SBOM components, zero reported vulnerabilities; not full redistribution or security clearance |
 

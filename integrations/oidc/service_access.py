@@ -23,6 +23,9 @@ COORDINATE = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 # The engine's built-in service_account scope writes these into each token.
 CALLER_NETWORK_CLAIMS = frozenset({"clientHost", "clientAddress"})
 
+# The engine's own scope. It names the administration interface as the token's audience.
+ADMINISTRATION = "kc-admin-api"
+
 
 def api_id(service):
     if not isinstance(service, str) or not SERVICE.fullmatch(service):
@@ -178,6 +181,21 @@ def build_service_client(client_id, scopes, public_keys=None):
     client["serviceAccountsEnabled"] = True
     client["defaultClientScopes"] = ["basic"]
     client["optionalClientScopes"] = _scopes(scopes)
+    client["attributes"]["client_credentials.use_refresh_token"] = "false"
+    _token_policy(client)
+    return client
+
+
+def build_operator_client(client_id, public_keys):
+    """The program that looks after accounts. It signs in only with a key.
+
+    An administrator afterwards gives exact realm-management roles both to its
+    service account and to its tokens. Without them it can do nothing.
+    """
+    if public_keys is None:
+        raise ValueError("An operator signs in with a key")
+    client = _sign_in_with_key(_confidential(client_id), public_keys)
+    client.update({"serviceAccountsEnabled": True, "defaultClientScopes": ["basic", "roles", ADMINISTRATION]})
     client["attributes"]["client_credentials.use_refresh_token"] = "false"
     _token_policy(client)
     return client

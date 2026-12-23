@@ -3,6 +3,8 @@
 import { createInterface } from "node:readline";
 import { calculateJwkThumbprint, exportJWK, generateKeyPair, SignJWT, UnsecuredJWT } from "jose";
 import * as oauth from "oauth4webapi";
+import { readFile } from "node:fs/promises";
+import { loadKey } from "./signed-client-key.mjs";
 
 const keys = new Map();
 const actions = {
@@ -12,6 +14,12 @@ const actions = {
         const kid = await calculateJwkThumbprint(jwk);
         keys.set(name, { ...pair, kid });
         return { public: { ...jwk, kid, alg, use: "sig" } };
+    },
+    // Uses a key file made by client-key.
+    async load({ name, file }) {
+        const { key: privateKey, kid } = await loadKey(await readFile(file, "utf8"));
+        keys.set(name, { privateKey, kid });
+        return { kid };
     },
     // Signs exactly what it is given, so that wrong assertions can be made too.
     async sign({ name, claims, header = {} }) {

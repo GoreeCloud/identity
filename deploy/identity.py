@@ -1,0 +1,597 @@
+#!/usr/bin/env python3
+"""Install and run GoreeCloud Identity on one Linux machine. See README.md."""
+import argparse
+import base64
+from contextlib import contextmanager
+import gzip
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+import urllib.parse
+import zipfile
+
+SOURCE = Path(__file__).resolve().parent
+HOME = Path.home() / ".local/share/goreecloud/identity"
+# Outside HOME, so that remove never deletes them.
+BACKUPS = Path.home() / ".local/share/goreecloud/identity-backups"
+PROJECT, IMAGE, ENTRANCE_IMAGE = "goreecloud-identity", "goreecloud-identity:local", "goreecloud-identity-entrance:local"
+# The web server joins the first network. Identity itself is only on the second.
+NETWORK, INSIDE = "goreecloud-identity-ingress", "goreecloud-identity-inside"
+PARTS = ("database", "identity", "entrance")
+SPACE, TITLE, PAGE, OPERATOR = "personal", "GoreeCloud Identity", "identity-page", "identity-operator"
+# Enough to look after people. Not enough to change the account rules or add an app.
+OPERATOR_ROLES = ("manage-users", "view-users", "query-users", "view-events", "view-realm", "view-clients")
+UNUSED_CLIENTS = ("account-console", "admin-cli", "security-admin-console")
+PASSKEY, CODES = "webauthn-passwordless", "recovery-authn-codes"
+KEEP_BACKUPS = 14
+DOCUMENTS = ("identity.py", "compose.yaml", "identity.caddy", "icon.svg")
+LIBRARY = ("accounts/space_security.py", "oidc/service_access.py", "oidc/client_registration.py")
+
+STYLE = ("body{font:1.125rem/1.6 system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1.25rem;color:#1b1b1b;background:#fff}"
+         "a{color:#0b57d0}li{margin:.75rem 0}"
+         "@media(prefers-color-scheme:dark){body{color:#eee;background:#161616}a{color:#a8c7fa}}")
+
+
+def fail(message):
+    sys.exit("identity: " + message)
+
+
+def state(*parts):
+    return HOME.joinpath("state", *parts)
+
+
+def run(*args, check=True, **kwargs):
+    result = subprocess.run([str(a) for a in args], capture_output=True, timeout=kwargs.pop("timeout", 300), **{"text": True, **kwargs})
+    if check and result.returncode:
+        # Commands that handle secrets do not print them.
+        said = result.stderr or result.stdout
+        fail(f"{Path(str(args[0])).name} {args[1] if len(args) > 1 else ''} failed: {(said if isinstance(said, str) else said.decode(errors='replace'))[-600:]}")
+    return result.stdout
+
+
+def proxies():
+    """The addresses that the entrance and this machine can have when they call Identity."""
+    return run("docker", "network", "inspect", INSIDE, "--format", "{{range .IPAM.Config}}{{.Subnet}},{{end}}").strip().strip(",")
+
+
+def compose(*args, extra=None, **kwargs):
+    env = {**os.environ, "IDENTITY_UID": str(os.getuid()), "IDENTITY_GID": str(os.getgid()), "IDENTITY_STATE": str(state()),
+           "IDENTITY_IMAGE": IMAGE, "ENTRANCE_IMAGE": ENTRANCE_IMAGE, "IDENTITY_NETWORK": NETWORK, "IDENTITY_INSIDE": INSIDE,
+           "IDENTITY_HOST": settings()["host"], "IDENTITY_SPACE": SPACE, "IDENTITY_PROXIES": proxies(), **(extra or {})}
+    return run("docker", "compose", "-p", PROJECT, "-f", HOME / "compose.yaml", *args, env=env, timeout=900, **kwargs)
+
+
+def private(path, text):
+    """Write a file that only this account can read."""
+    path = Path(path)
+    part = path.with_name(path.name + ".part")
+    with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+        file.write(text)
+    part.replace(path)
+
+
+def settings():
+    if not state("settings.json").exists():
+        fail("not installed")
+    return json.loads(state("settings.json").read_text(encoding="utf-8"))
+
+
+def library():
+    for folder in (HOME / "lib", SOURCE.parent / "integrations/accounts", SOURCE.parent / "integrations/oidc"):
+        if folder.is_dir() and str(folder) not in sys.path:
+            sys.path.insert(0, str(folder))
+
+
+def rules():
+    library()
+    from space_security import build_space
+    return build_space(SPACE, settings()["host"], TITLE)
+
+
+# --- Talking to Identity ------------------------------------------------------
+
+def request(path, *, form=None, payload=None, token=None, method=None, expected=(200,)):
+    """Call Identity directly from this machine, the way the entrance does."""
+    address = run("docker", "inspect", f"{PROJECT}-identity-1", "--format",
+                  '{{(index .NetworkSettings.Networks "' + INSIDE + '").IPAddress}}').strip()
+    headers, data = {"Accept": "application/json", "X-Forwarded-Proto": "https", "Host": settings()["host"]}, None
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    if form is not None:
+        data, headers["Content-Type"] = urllib.parse.urlencode(form), "application/x-www-form-urlencoded"
+    if payload is not None:
+        data, headers["Content-Type"] = json.dumps(payload), "application/json"
+    connection = http.client.HTTPConnection(address or "127.0.0.1", 8080, timeout=30)
+    try:
+        connection.request(method or ("GET" if data is None else "POST"), path, body=data, headers=headers)
+        response = connection.getresponse()
+        body = response.read()
+    finally:
+        connection.close()
+    if response.status not in expected:
+        raise RuntimeError(f"Identity answered {response.status} for {path.split('?')[0]}")
+    return body
+
+
+def token(space, form):
+    return json.loads(request(f"/realms/{space}/protocol/openid-connect/token", form={"grant_type": "client_credentials", **form}))["access_token"]
+
+
+class Admin:
+    """Administration calls. Signs in again for each one, because tokens are short-lived."""
+
+    def __init__(self, sign_in):
+        self.sign_in = sign_in
+
+    def __call__(self, path="", **kwargs):
+        return request("/admin/realms" + path, token=self.sign_in(), **kwargs)
+
+    def get(self, path):
+        return json.loads(self("/" + SPACE + path))
+
+
+def operator(key=None):
+    """Signs in with the key on this machine. No administrator password exists."""
+    issuer = f"https://{settings()['host']}/realms/{SPACE}"
+    return Admin(lambda: token(SPACE, {
+        "client_id": OPERATOR, "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+        "client_assertion": run(HOME / "bin/client-key", "proof", "--key", key or state("operator.key"), "--client", OPERATOR, "--issuer", issuer).strip()}))
+
+
+def healthy(limit=300):
+    for part in PARTS:
+        while run("docker", "inspect", "-f", "{{.State.Health.Status}}", f"{PROJECT}-{part}-1", check=False).strip() != "healthy":
+            if limit <= 0:
+                fail(f"the {part} is not ready. See: docker logs {PROJECT}-{part}-1")
+            limit -= 1
+            time.sleep(1)
+
+
+@contextmanager
+def full_access():
+    """Lets this machine's owner in for a moment, with the engine's own recovery command.
+
+    The access is random, never stored, and deleted again before this returns.
+    """
+    name, word = "temporary-" + secrets.token_hex(8), secrets.token_urlsafe(48)
+    compose("stop", "identity")
+    compose("up", "--detach", "--wait", "database")
+    compose("run", "--rm", "--no-deps", "-T", "--env", "TEMPORARY_NAME", "--env", "TEMPORARY_WORD", "identity",
+            "--config-file=/run/identity/identity.conf", "bootstrap-admin", "service", "--optimized",
+            "--client-id:env=TEMPORARY_NAME", "--client-secret:env=TEMPORARY_WORD", extra={"TEMPORARY_NAME": name, "TEMPORARY_WORD": word})
+    compose("up", "--detach", "--no-build")
+    healthy()
+    admin = Admin(lambda: token("master", {"client_id": name, "client_secret": word}))
+    try:
+        yield admin
+    finally:
+        found, = json.loads(admin("/master/clients?clientId=" + name))
+        admin("/master/clients/" + found["id"], method="DELETE", expected=(204,))
+        try:
+            admin.sign_in()
+        except RuntimeError:
+            pass
+        else:
+            fail("the temporary access still works. Stop Identity and look into it")
+
+
+# --- Install, start, stop, remove ---------------------------------------------
+
+def page(title, *body):
+    return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            f'<title>{title} - {TITLE}</title><link rel="icon" href="/icon.svg"><style>{STYLE}</style>'
+            f'<main><img src="/icon.svg" alt="" width="72" height="72"><h1>{title}</h1>{"".join(body)}</main></html>')
+
+
+def web_server_part(host):
+    """Fill in the web server's part. Every value was checked first."""
+    text = (SOURCE / "identity.caddy").read_text(encoding="utf-8")
+    values = {
+        # The official icon, on one line.
+        "ICON": " ".join((SOURCE / "icon.svg").read_text(encoding="utf-8").split()),
+        "READY": page("You are signed in", "<p>You can close this page and open your app.</p><ul>"
+                      '<li><a href="/add-device">Add a passkey on this device</a></li><li><a href="/sign-out">Sign out</a></li></ul>'
+                      "<p>Keep passkeys on at least two devices, and your recovery codes somewhere safe.</p>"),
+        "NOT_READY": page("Sign-in did not finish", '<p><a href="/">Try again</a></p>'),
+        "BUSY": page("Too many tries", "<p>Someone at your internet address has tried too many passwords. Wait ten minutes, or sign in with a passkey.</p>"
+                     '<p><a href="/">Try again</a></p>'),
+        "DOWN": page("Identity is not available", '<p>Please try again in a few minutes.</p><p><a href="/">Try again</a></p>'),
+        "SIGNED_OUT": page("You are signed out", '<p><a href="/">Sign in</a></p>'),
+        "AUTH": f"/realms/{SPACE}/protocol/openid-connect/auth?client_id={PAGE}&response_type=code&scope=openid"
+                f"&redirect_uri=https%3A%2F%2F{host}%2Fready&code_challenge={'A' * 43}&code_challenge_method=S256",
+        "STYLE_HASH": base64.b64encode(hashlib.sha256(STYLE.encode()).digest()).decode(),
+        "SPACE": SPACE, "PAGE": PAGE, "HOST": host}
+    for name, value in values.items():
+        text = text.replace(f"@{name}@", value)
+    return text
+
+
+def install(args):
+    library()
+    from space_security import build_space
+    if HOME.exists():
+        fail(f"{HOME} already exists")
+    try:
+        build_space(SPACE, args.host, TITLE)
+    except ValueError as exc:
+        fail(str(exc))
+    for path in (args.identity_zip, args.client_key, args.entrance):
+        if not Path(path).is_file():
+            fail(f"{path} does not exist")
+    if run("docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={PROJECT}").strip():
+        fail("containers of an earlier installation still exist")
+    # remove keeps the first network while the web server still uses it.
+    networks = {name: run("docker", "network", "inspect", name, "--format", '{{.Internal}} {{index .Labels "com.goreecloud.owner"}}', check=False).strip()
+                for name in (NETWORK, INSIDE)}
+    for name, found in networks.items():
+        if found not in ("", f"true {PROJECT}"):
+            fail(f"a different network named {name} exists")
+    os.umask(0o077)
+    for folder in (HOME, HOME / "bin", HOME / "lib", state(), state("database"), state("database-secrets"), state("identity"), state("handover")):
+        folder.mkdir(parents=True, mode=0o700)
+    for name in DOCUMENTS:
+        shutil.copyfile(SOURCE / name, HOME / name)
+    for name in LIBRARY:
+        shutil.copyfile(SOURCE.parent / "integrations" / name, HOME / "lib" / Path(name).name)
+    shutil.copyfile(args.client_key, HOME / "bin/client-key")
+    (HOME / "bin/client-key").chmod(0o700)
+
+    build = HOME / "build"
+    build.mkdir()
+    with open(args.identity_zip, "rb") as file:
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+    with zipfile.ZipFile(args.identity_zip) as archive:
+        roots = {name.split("/")[0] for name in archive.namelist()}
+        if len(roots) != 1 or ".." in roots:
+            fail("unexpected layout of the Identity ZIP")
+        archive.extractall(build)
+    (build / roots.pop()).rename(build / "identity")
+    for path in (build / "identity/bin").glob("*.sh"):
+        path.chmod(0o755)
+    run("docker", "build", "--quiet", "--tag", IMAGE, "--file", SOURCE / "Containerfile", build, timeout=900)
+    shutil.rmtree(build / "identity")
+    shutil.copyfile(args.entrance, build / "entrance")
+    (build / "entrance").chmod(0o755)
+    run("docker", "build", "--quiet", "--tag", ENTRANCE_IMAGE, "--file", SOURCE / "entrance/Containerfile", build)
+    shutil.rmtree(build)  # Both are now in images.
+    for name, found in networks.items():
+        if not found:
+            run("docker", "network", "create", "--internal", "--label", f"com.goreecloud.owner={PROJECT}", name)
+
+    words = {name: secrets.token_urlsafe(36) for name in ("password", "root-password")}
+    for name, word in words.items():
+        private(state("database-secrets", name), word)
+    private(state("identity/identity.conf"), "\n".join((
+        "db-url=jdbc:mariadb://database:3306/identity?sslMode=disable", "db-username=identity", "db-password=" + words["password"],
+        "hostname=https://" + args.host, "http-enabled=true", "proxy-headers=xforwarded",
+        # One server. Without this line the engine also opens a port for a cluster.
+        "cache=local",
+        # The event log names people. Identity keeps those records in its database for 30 days instead.
+        "log-level=warn,org.keycloak.events:off")) + "\n")
+    private(HOME / "identity.caddy", web_server_part(args.host))
+    private(state("settings.json"), json.dumps({"host": args.host, "identity_zip": digest}, indent=2))
+    print(f"Installed. Nothing is running yet. The web server's part is in {HOME / 'identity.caddy'}")
+
+
+def register_operator(admin):
+    """Make a new key and let it, and only it, look after people."""
+    from service_access import build_operator_client
+    fresh, at = state("operator.key.new"), "/" + SPACE
+    fresh.unlink(missing_ok=True)
+    public = json.loads(run(HOME / "bin/client-key", "new", "--out", fresh))
+    for old in json.loads(admin(f"{at}/clients?clientId={OPERATOR}")):
+        admin(f"{at}/clients/{old['id']}", method="DELETE", expected=(204,))
+    admin(at + "/clients", payload={**build_operator_client(OPERATOR, public), "enabled": True}, expected=(201,))
+    mine, = json.loads(admin(f"{at}/clients?clientId={OPERATOR}"))
+    rights, = json.loads(admin(f"{at}/clients?clientId=realm-management"))
+    account = json.loads(admin(f"{at}/clients/{mine['id']}/service-account-user"))
+    roles = [r for r in json.loads(admin(f"{at}/clients/{rights['id']}/roles")) if r["name"] in OPERATOR_ROLES]
+    if len(roles) != len(OPERATOR_ROLES):
+        fail("Identity does not know every operator role")
+    for holder in (f"users/{account['id']}/role-mappings", f"clients/{mine['id']}/scope-mappings"):
+        admin(f"{at}/{holder}/clients/{rights['id']}", payload=roles, expected=(204,))
+    fresh.replace(state("operator.key"))
+
+
+def create_space(admin):
+    from client_registration import build_client
+    host, at = settings()["host"], "/" + SPACE
+    # A first start that was interrupted leaves a closed Space, which nobody can have used.
+    if any(space["realm"] == SPACE and not space["enabled"] for space in json.loads(admin())):
+        admin(at, method="DELETE", expected=(204,))
+    admin(payload=rules(), expected=(201,))
+    for client in json.loads(admin(at + "/clients")):
+        if client["clientId"] in UNUSED_CLIENTS:
+            admin(f"{at}/clients/{client['id']}", method="PUT", payload={**client, "enabled": False}, expected=(204,))
+    admin(at + "/clients", expected=(201,), payload={
+        **build_client(PAGE, "native", f"https://{host}/ready", f"https://{host}/signed-out"), "name": TITLE, "enabled": True})
+    register_operator(admin)
+    admin(at, method="PUT", payload={"enabled": True}, expected=(204,))
+    private(state("ready"), "")
+
+
+def start(_=None):
+    settings()
+    library()
+    if not state("ready").exists():
+        with full_access() as admin:
+            create_space(admin)
+    else:
+        compose("up", "--detach", "--no-build")
+        healthy()
+    operator().get("/users/count")
+    print("Running.")
+
+
+def stop(_=None):
+    settings()
+    compose("stop")
+    print("Stopped. Everything is kept.")
+
+
+def remove(args):
+    if args.confirm != settings()["host"]:
+        fail("this deletes every account. Repeat the host name with --confirm")
+    compose("down", "--volumes", "--remove-orphans", "--timeout", "30")
+    run("docker", "image", "rm", IMAGE, ENTRANCE_IMAGE, check=False)
+    run("docker", "network", "rm", INSIDE)
+    in_use = run("docker", "network", "inspect", NETWORK, "--format", "{{range .Containers}}{{.Name}} {{end}}").strip()
+    if not in_use:
+        run("docker", "network", "rm", NETWORK)
+    shutil.rmtree(HOME)
+    print(f"Removed. Backups are still in {BACKUPS}" + (f". The network {NETWORK} stays, because {in_use} uses it" if in_use else ""))
+
+
+def new_key(_=None):
+    if not state("ready").exists():
+        fail("not started yet")
+    library()
+    with full_access() as admin:
+        register_operator(admin)
+    operator().get("/users/count")
+    print("The new key works. The old one does not.")
+
+
+# --- People -------------------------------------------------------------------
+
+def named(admin, name):
+    return admin.get("/users?" + urllib.parse.urlencode({"username": name, "exact": "true"}))
+
+
+def find(admin, name):
+    found = named(admin, name)
+    if len(found) != 1:
+        fail(f"there is no account named {name}")
+    return found[0], f"/{SPACE}/users/{found[0]['id']}"
+
+
+def pause_of(person):
+    return f"/{SPACE}/attack-detection/brute-force/users/{person['id']}"
+
+
+def hand_over(name, act):
+    """Make a temporary password, use it, and leave it in a private file. Never print it."""
+    letters = "abcdefghjkmnpqrstuvwxyz23456789"
+    word = "-".join("".join(secrets.choice(letters) for _ in range(4)) for _ in range(5))
+    path = state("handover", name + ".txt")
+    private(path, f"Open https://{settings()['host']}/\nUsername: {name}\nTemporary password: {word}\n")
+    try:
+        act({"type": "password", "value": word, "temporary": True})
+    except BaseException:
+        path.unlink()
+        raise
+    print(f"The temporary password is in {path}\nGive it to the person directly, not by email. Then delete the file.")
+
+
+def add(args):
+    admin = operator()
+    library()
+    from client_registration import CLIENT_ID
+    if not CLIENT_ID.fullmatch(args.name):
+        fail("a username has 3 to 64 lowercase letters, digits or hyphens, and starts with a letter")
+    if named(admin, args.name):
+        fail("that username is taken")
+    hand_over(args.name, lambda credential: admin(f"/{SPACE}/users", expected=(201,), payload={
+        "username": args.name, "enabled": True, "email": args.email, "emailVerified": True,
+        "firstName": args.first, "lastName": args.last, "credentials": [credential]}))
+
+
+def methods(admin, at):
+    """Everything that can sign this person in, the passkeys by name, and the number of unused codes."""
+    held = json.loads(admin(at + "/credentials"))
+    passkeys = {c["id"]: c.get("userLabel") or "unnamed" for c in held if c["type"] == PASSKEY}
+    codes = sum(json.loads(c["credentialData"]).get("remainingCodes", 0) for c in held if c["type"] == CODES)
+    return held, passkeys, codes
+
+
+def people(_=None):
+    admin, first = operator(), 0
+    while batch := admin.get(f"/users?first={first}&max=100"):
+        first += len(batch)
+        for person in batch:
+            _, passkeys, codes = methods(admin, f"/{SPACE}/users/{person['id']}")
+            notes = ["paused"] * json.loads(admin(pause_of(person)))["disabled"] + ["still setting up"] * bool(person["requiredActions"])
+            print(f"{person['username']}: {''.join(n + '; ' for n in notes)}passkeys: {', '.join(passkeys.values()) or 'none'}; recovery codes left: {codes}")
+
+
+def remove_device(args):
+    admin = operator()
+    _, at = find(admin, args.name)
+    _, passkeys, codes = methods(admin, at)
+    found = [key for key, label in passkeys.items() if label == args.device]
+    if len(found) != 1:
+        fail(f"{args.name} has these passkeys: {', '.join(passkeys.values()) or 'none'}")
+    if len(passkeys) == 1 and not codes:
+        fail("nothing else protects this account, so its password alone would be enough. Use start-over")
+    admin(f"{at}/credentials/{urllib.parse.quote(found[0], safe='')}", method="DELETE", expected=(204,))
+    admin(at + "/logout", method="POST", expected=(204,))
+    print("Removed. The person is signed out everywhere.")
+
+
+def unpause(args):
+    admin = operator()
+    admin(pause_of(find(admin, args.name)[0]), method="DELETE", expected=(204,))
+    print("The account is not paused any more.")
+
+
+def start_over(args):
+    """See docs/ACCOUNT-SECURITY.md. The set-up steps come first, so that the account is never without them."""
+    admin = operator()
+    person, at = find(admin, args.name)
+    steps = ["UPDATE_PASSWORD", *(a["alias"] for a in rules()["requiredActions"] if a["defaultAction"])]
+    admin(at, method="PUT", payload={**person, "requiredActions": steps}, expected=(204,))
+    for item in methods(admin, at)[0]:
+        admin(f"{at}/credentials/{urllib.parse.quote(item['id'], safe='')}", method="DELETE", expected=(204,))
+    admin(at + "/logout", method="POST", expected=(204,))
+    admin(pause_of(person), method="DELETE", expected=(204,))
+    hand_over(args.name, lambda credential: admin(at + "/reset-password", method="PUT", payload=credential, expected=(204,)))
+    if set(find(admin, args.name)[0]["requiredActions"]) != set(steps):
+        fail("the set-up steps are missing. Do not hand over the password. Run start-over again")
+
+
+# --- Backup and restore -------------------------------------------------------
+
+def database(command, **kwargs):
+    return compose("exec", "-T", "database", "sh", "-c", 'export MYSQL_PWD="$(cat /run/identity/password)"; exec ' + command, text=False, **kwargs)
+
+
+def saved():
+    return sorted(p for p in BACKUPS.glob("*Z") if p.is_dir())
+
+
+def backup(_=None):
+    if not state("ready").exists():
+        fail("nothing to back up yet")
+    os.umask(0o077)
+    name = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    part = BACKUPS / (name + ".part")
+    part.mkdir(parents=True)
+    dump = database("mariadb-dump --user=identity --single-transaction --quick --skip-lock-tables identity")
+    if not dump.rstrip().rpartition(b"\n")[2].startswith(b"-- Dump completed"):
+        fail("the database copy is incomplete")
+    (part / "identity.sql.gz").write_bytes(gzip.compress(dump))
+    shutil.copyfile(state("operator.key"), part / "operator.key")
+    sums = {n: hashlib.sha256((part / n).read_bytes()).hexdigest() for n in ("identity.sql.gz", "operator.key")}
+    private(part / "manifest.json", json.dumps({**settings(), "space": SPACE, "made": name, "sha256": sums}, indent=2))
+    part.rename(BACKUPS / name)
+    for old in saved()[:-KEEP_BACKUPS]:
+        shutil.rmtree(old)
+    print(f"Backup saved in {BACKUPS / name}")
+
+
+def restore(args):
+    """Only into a fresh installation, so that it can never overwrite accounts."""
+    here = settings()["host"]
+    if state("ready").exists() or any(state("database").iterdir()):
+        fail("restore needs a fresh installation that has never been started")
+    folder = Path(args.folder)
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    if (manifest["host"], manifest["space"]) != (here, SPACE):
+        fail(f"this backup belongs to {manifest['host']}, and its passkeys work only there")
+    for name in ("identity.sql.gz", "operator.key"):
+        if hashlib.sha256((folder / name).read_bytes()).hexdigest() != manifest["sha256"].get(name):
+            fail(f"{name} is damaged")
+    compose("up", "--detach", "--wait", "database")
+    database("mariadb --user=identity identity", input=gzip.decompress((folder / "identity.sql.gz").read_bytes()))
+    private(state("operator.key"), (folder / "operator.key").read_text(encoding="utf-8"))
+    private(state("ready"), "")
+    start()
+    # Sessions that ended after the backup must not come back.
+    operator()(f"/{SPACE}/logout-all", method="POST", expected=(200, 204))
+    print(f"Accounts are as they were at {manifest['made']}. Repeat every remove-device and start-over made since then.")
+
+
+# --- Check --------------------------------------------------------------------
+
+def flow_steps(record, alias, level=0):
+    flow, = [f for f in record["authenticationFlows"] if f["alias"] == alias]
+    for step in flow["authenticationExecutions"]:
+        yield level, step.get("flowAlias") or step["authenticator"], step["requirement"]
+        if step["authenticatorFlow"]:
+            yield from flow_steps(record, step["flowAlias"], level + 1)
+
+
+def differences(admin):
+    """Settings that no longer match the approved rules."""
+    record, live = rules(), admin.get("")
+
+    def plain(value):
+        return sorted(value) if isinstance(value, list) else value
+
+    found = [name for name, value in record.items() if name not in ("enabled", "requiredActions", "authenticationFlows", "authenticatorConfig")
+             and plain(live.get(name)) != plain(value)]
+    for flow in ("browserFlow", "directGrantFlow"):
+        steps = admin.get(f"/authentication/flows/{urllib.parse.quote(record[flow])}/executions")
+        if [(s["level"], s["displayName"] if s.get("authenticationFlow") else s["providerId"], s["requirement"]) for s in steps] != list(flow_steps(record, record[flow])):
+            found.append(flow + " steps")
+        used = [admin.get("/authentication/config/" + s["authenticationConfig"]) for s in steps if s.get("authenticationConfig")]
+        if flow == "browserFlow" and [{"alias": c["alias"], "config": c["config"]} for c in used] != record["authenticatorConfig"]:
+            found.append(flow + " step settings")
+    actions = {a["alias"]: a for a in admin.get("/authentication/required-actions")}
+    return found + [a["alias"] for a in record["requiredActions"] if any(actions.get(a["alias"], {}).get(n) != a[n] for n in ("enabled", "defaultAction"))]
+
+
+def check(_=None):
+    healthy(5)
+    admin = operator()
+    problems = ["changed rule: " + name for name in differences(admin)]
+    if not admin.get("")["enabled"]:
+        problems.append("the Space is closed")
+    clients = {c["clientId"]: c["enabled"] for c in admin.get("/clients")}
+    problems += [f"{name} is open" for name in UNUSED_CLIENTS if clients.get(name)]
+    joined = {part: set(run("docker", "inspect", f"{PROJECT}-{part}-1", "--format", "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}").split()) for part in PARTS}
+    for part in PARTS:
+        if run("docker", "port", f"{PROJECT}-{part}-1").strip():
+            problems.append(f"the {part} has a published port")
+        if part != "entrance" and NETWORK in joined[part]:
+            problems.append(f"the web server can reach the {part} without the entrance")
+    for name in sorted(set.union(*joined.values())):
+        if run("docker", "network", "inspect", name, "--format", "{{.Internal}}").strip() != "true":
+            problems.append(f"the network {name} reaches the internet")
+    if left := sorted(p.stem for p in state("handover").iterdir()):
+        print("Temporary passwords still to hand over and delete:", ", ".join(left))
+    print("Apps:", ", ".join(sorted(set(clients) - {PAGE, OPERATOR, "account", "broker", "realm-management", *UNUSED_CLIENTS})) or "none")
+    print("Last backup:", saved()[-1].name if saved() else "never")
+    if problems:
+        fail("PROBLEM: " + "; ".join(problems))
+    print("OK. The account rules are unchanged.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    installing = commands.add_parser("install", help="prepare everything, start nothing")
+    installing.add_argument("--host", required=True, help="permanent host name; changing it ends every passkey")
+    installing.add_argument("--identity-zip", required=True, help="the built server")
+    installing.add_argument("--client-key", required=True, help="the built client-key program")
+    installing.add_argument("--entrance", required=True, help="the built entrance program")
+    commands.add_parser("start", help="start; the first time, also create the Space")
+    commands.add_parser("check", help="compare the running settings with the approved rules")
+    commands.add_parser("stop", help="stop and keep everything")
+    adding = commands.add_parser("add", help="create a person's account")
+    for name in ("name", "email", "first", "last"):
+        adding.add_argument(name)
+    commands.add_parser("people", help="list accounts and their sign-in methods")
+    device = commands.add_parser("remove-device", help="remove a lost device's passkey and end all sessions")
+    device.add_argument("name")
+    device.add_argument("device")
+    commands.add_parser("unpause", help="end the pause after wrong passwords").add_argument("name")
+    commands.add_parser("start-over", help="for someone who lost everything").add_argument("name")
+    commands.add_parser("backup", help="save the accounts and this machine's key")
+    commands.add_parser("restore", help="only into a fresh installation").add_argument("folder")
+    commands.add_parser("new-key", help="replace this machine's key")
+    commands.add_parser("remove", help="delete everything except backups").add_argument("--confirm", required=True, metavar="HOST")
+    args = parser.parse_args()
+    {"install": install, "start": start, "check": check, "stop": stop, "add": add, "people": people, "remove-device": remove_device,
+     "unpause": unpause, "start-over": start_over, "backup": backup, "restore": restore, "new-key": new_key, "remove": remove}[args.command](args)
+
+
+if __name__ == "__main__":
+    main()

@@ -26,8 +26,10 @@ from mariadb_recovery import restore_database
 from identity_spaces_fixture import qualify_identity_spaces
 from signed_client_fixture import qualify_signed_clients
 from access_token_fixture import qualify_access_tokens
+from account_security_fixture import qualify_account_security
 from shield_choices_fixture import qualify_shield_choices
 from shield_sign_in_fixture import qualify_shield_sign_in
+from open_sync_fixture import qualify_open_sync
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -95,10 +97,13 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
 
     # A fresh fixture-only certificate: validate both trust and IP SAN.
     # Never disable certificate checks or relax the server's Secure cookies.
+    # It is a server's certificate, not a CA's: strict TLS libraries refuse a
+    # CA certificate that a server presents as its own.
     cert, key = work / "tls.crt", work / "tls.key"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                     "-days", "1", "-subj", "/CN=127.0.0.1",
-                    "-addext", "subjectAltName=IP:127.0.0.1",
+                    "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost",
+                    "-addext", "basicConstraints=critical,CA:FALSE",
                     "-keyout", str(key), "-out", str(cert)],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     context = ssl.create_default_context(cafile=str(cert))
@@ -184,6 +189,16 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             assert "<title>Welcome to GoreeCloud Identity</title>" in welcome
             assert '<p class="kc-brand">GoreeCloud Identity</p>' in welcome
             assert "/logo.svg" not in welcome and "/background.svg" not in welcome
+            favicon = (root / "engines/keycloak/themes/src/main/resources/theme/keycloak/common/resources/img/favicon.ico").read_bytes()
+
+            def check_tab_icon(page):
+                """A page must show the official icon in the browser tab, not the upstream one."""
+                link, = re.findall(r'<link rel="(?:shortcut )?icon" href="([^"]+)"', page)
+                # The welcome page gives a relative address, the login page an absolute one.
+                icon = urllib.parse.urlsplit(urllib.parse.urljoin(base + "/", link)).path
+                assert request(icon, accept="*/*") == favicon, ("Unexpected browser tab icon", link)
+
+            check_tab_icon(welcome)
             print("Discovery, admin authentication/denial, console exclusion and text-first welcome branding passed.", flush=True)
 
             realm = "identity-ci"
@@ -227,6 +242,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
                 form = LoginForm()
                 page = request(auth_path + "?" + query, accept="text/html", client=browser).decode()
                 assert "GoreeCloud Identity</span>" in page, "Sanitized product display name missing"
+                check_tab_icon(page)
                 form.feed(page)
                 assert form.action, "Browser login form missing"
                 action = urllib.parse.urlsplit(urllib.parse.urljoin(base, form.action))
@@ -291,10 +307,12 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             qualify_identity_spaces(request, new_opener, LoginForm, challenge, base, token)
             # Default admin tokens last one minute, so longer stages request their own.
             fresh_token = lambda: json.loads(request(token_path, data=credentials))["access_token"]
+            qualify_account_security(request, base, challenge, fresh_token, cert)
             qualify_signed_clients(request, base, fresh_token, cert)
             qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
             qualify_shield_choices(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
             qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_token, cert, key)
+            qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
             token = fresh_token()
 
             # Administrative logout must revoke all of the user's server-side sessions,
@@ -365,5 +383,11 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
                 assert recovered_account["username"] == "native-user"
                 request(prefix + "/account/", expected=401)
                 print("MariaDB logical backup and isolated restore: realm, user, client, signing keys and fresh native account access verified.", flush=True)
+        except BaseException:
+            # Show what the engine itself reported. It logs no password, token or key.
+            output.flush()
+            reported = [line[:400] for line in log.read_text(errors="replace").splitlines() if " ERROR " in line or line.startswith("Caused by")]
+            print("Engine errors before the failure:", *(reported[-20:] or ["none"]), sep="\n  ", flush=True)
+            raise
         finally:
             stop_server(process)
