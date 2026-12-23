@@ -79,7 +79,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/mesh
-          ref: 4fdcc2d90374759ad45f81f91305296efa833268
+          ref: 6663cbb7bef06bab395264927a2b47f4178db994
           path: .mesh-verifier-review
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
@@ -108,9 +108,10 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 4fdcc2d90374759ad45f81f91305296efa833268
+          test "$(git rev-parse HEAD)" = 6663cbb7bef06bab395264927a2b47f4178db994
           go mod verify
           go build -trimpath -o "$RUNNER_TEMP/mesh-token-verifier" ./cmd/check-service
+          go build -trimpath -o "$RUNNER_TEMP/owner-read" ./cmd/owner-read
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/wardveil
@@ -199,6 +200,28 @@ jobs:
           IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
           IDENTITY_CI_SHIELD_WEB: ${{ runner.temp }}/goreeshield-web
         run: python3 tools/smoke-mariadb.py
+      - name: Rehearse the private trial
+        env:
+          TRIAL_OWNER_READ: ${{ runner.temp }}/owner-read
+          TRIAL_WORKER_RECOVERY: ${{ github.workspace }}/.mesh-verifier-review/examples/worker-recovery
+          TRIAL_WARDVEIL: ${{ runner.temp }}/wardveil-owner
+          TRIAL_CLIENT_KEY: ${{ runner.temp }}/signed-client/client-key
+        run: |
+          set -euo pipefail
+          # Let user services run and use their own restrictions, as on Debian.
+          sudo loginctl enable-linger "$USER"
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          for _ in $(seq 20); do systemctl --user list-units >/dev/null 2>&1 && break; sleep 1; done
+          python3 trial/rehearse.py
+      - name: Show why the rehearsal failed
+        if: failure()
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          systemctl --user --no-pager status 'goreecloud-mesh-trial-*' || true
+          tail -n 40 ~/.local/share/goreecloud/mesh-trial/state/logs/* || true
+          docker logs --tail 40 goreecloud-mesh-trial-identity-1 || true
+          docker logs --tail 20 goreecloud-mesh-trial-database-1 || true
       - name: Distribution inventory and vulnerability qualification
         run: bash tools/scan-distribution.sh
       - name: Retain non-sensitive qualification evidence

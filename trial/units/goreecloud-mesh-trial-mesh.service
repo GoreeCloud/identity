@@ -1,0 +1,30 @@
+[Unit]
+Description=GoreeCloud Mesh private trial: read one status from Wardveil
+StartLimitIntervalSec=0
+
+[Service]
+# After a crash or a restart of the machine, clear an unfinished read. Each
+# command needs proof that nothing is still running, and changes nothing otherwise.
+ExecStartPre=-/usr/bin/python3 -I -B @HOME@/worker-recovery/worker_reconcile.py --after-reboot @HOME@/state/workers/trial
+ExecStartPre=-/usr/bin/python3 -I -B @HOME@/worker-recovery/worker_reconcile.py @HOME@/state/workers/trial
+ExecStart=@HOME@/bin/owner-read -config @HOME@/state/mesh.json
+StandardOutput=append:@HOME@/state/logs/mesh.log
+StandardError=append:@HOME@/state/logs/mesh.log
+Restart=on-failure
+RestartSec=5
+MemoryMax=256M
+ReadWritePaths=@HOME@/state/workers @HOME@/state/run
+NoNewPrivileges=yes
+UMask=0077
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+TasksMax=64
+
+[Install]
+WantedBy=default.target
