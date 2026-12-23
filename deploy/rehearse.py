@@ -5,6 +5,7 @@ Made-up people only. The name leads to this machine for the test's own browser,
 so no visitor, public address or public certificate is involved.
 """
 import html
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import os
@@ -72,8 +73,10 @@ class WebServer:
         docker("run", "--detach", "--name", WEB, "--network", FAMILY, "--volume", f"{folder}/Caddyfile:/etc/caddy/Caddyfile:ro", CADDY)
         for name in (OTHERS, identity.NETWORK):
             docker("network", "connect", name, WEB)
+        # Services find the web server there under Identity's own name.
+        docker("network", "connect", "--alias", HOST, identity.SERVICES, WEB)
         # Two ways in, so that this machine appears as two visitors: the family and a stranger.
-        self.family, self.others = (docker("inspect", WEB, "--format", '{{(index .NetworkSettings.Networks "' + n + '").IPAddress}}') for n in (FAMILY, OTHERS))
+        self.family, self.others, self.services = (docker("inspect", WEB, "--format", '{{(index .NetworkSettings.Networks "' + n + '").IPAddress}}') for n in (FAMILY, OTHERS, identity.SERVICES))
         for _ in range(60):
             root = subprocess.run(["docker", "exec", WEB, "cat", "/data/caddy/pki/authorities/local/root.crt"], capture_output=True, text=True).stdout
             try:
@@ -186,10 +189,10 @@ class Browsers:
             assert time.monotonic() - began < limit, seen
 
 
-def ask_entrance(path, method="GET", address="198.51.100.7"):
+def ask_entrance(path, method="GET", address="198.51.100.7", port=8080):
     """Ask the entrance directly, as if the web server had passed on everything."""
     at = docker("inspect", f"{identity.PROJECT}-entrance-1", "--format", '{{(index .NetworkSettings.Networks "' + identity.NETWORK + '").IPAddress}}')
-    line = http.client.HTTPConnection(at, 8080, timeout=10)
+    line = http.client.HTTPConnection(at, port, timeout=10)
     try:
         line.request(method, path, headers={"X-Forwarded-For": address} if address else {})
         return line.getresponse().status
@@ -299,6 +302,7 @@ def check_entrance(web):
             # The administration interface answers 401 when it is reached at all.
             assert status in (400, 404, 405) and "realm" not in body.lower(), (method, path, status, body[:200])
             assert ask_entrance(path, method) in (400, 404), (method, path)
+            assert ask_entrance(path, method, port=8081) in (400, 404), (method, path)
     assert ask_entrance("/resources/", address=None) == 400
     # The web server cannot go around the entrance.
     probe = subprocess.run(["docker", "exec", WEB, "nc", "-z", "-w", "2", docker("inspect", f"{identity.PROJECT}-identity-1", "--format",
@@ -322,6 +326,77 @@ def check_entrance(web):
     events = [e for e in identity.operator().get("/events?type=CLIENT_LOGIN_ERROR")]
     assert events and {e["ipAddress"] for e in events} == {"10.213.77.1"}, events
     passed("the web server's own pages work, and nobody can fake the address in the sign-in records")
+
+
+def check_services(web, admin):
+    """A service on this machine checks tokens often, through its own door and at the normal address."""
+    asset, form = AT + "/protocol/openid-connect/", {"Content-Type": "application/x-www-form-urlencoded"}
+
+    def ask(path, method="GET", body=None):
+        return web.ask(path, method, body and urllib.parse.urlencode(body), form if body else None, web.services)
+
+    def key(client):
+        return identity.state(client + ".key")
+
+    def proof(client):
+        return {"client_id": client, "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", "client_assertion": identity.run(
+            identity.HOME / "bin/client-key", "proof", "--key", key(client), "--client", client, "--issuer", f"https://{HOST}{AT}").strip()}
+
+    # A made-up API and a made-up program that calls it.
+    from service_access import build_api, build_scope, build_service_client
+    api, caller, scope = "rehearsal-api", "rehearsal-caller", "rehearsal.status.read"
+    public = {client: json.loads(identity.run(identity.HOME / "bin/client-key", "new", "--out", key(client))) for client in (api, caller)}
+    for record in (build_api("rehearsal", (), public[api]), build_service_client(caller, [scope], public[caller])):
+        if record["clientId"] == caller:
+            admin(f"/{identity.SPACE}/client-scopes", payload=build_scope(scope), expected=(201,))
+        admin(f"/{identity.SPACE}/clients", payload={**record, "enabled": True}, expected=(201,))
+
+    status, _, body = ask(asset + "token", "POST", {"grant_type": "client_credentials", "scope": scope, **proof(caller)})
+    assert status == 200, (status, body[:300])
+    issued = json.loads(body)["access_token"]
+    # A container finds Identity by name, although it cannot reach the internet.
+    seen = docker("run", "--rm", "--network", identity.SERVICES, "--entrypoint", "wget", CADDY, "-q", "-T", "10", "--no-check-certificate", "-O", "-",
+                  f"https://{HOST}{AT}/.well-known/openid-configuration")
+    assert json.loads(seen)["issuer"] == f"https://{HOST}{AT}"
+    for path in ("/", "/ready", "/add-device", "/admin/realms", AT + "/account", AT + "/login-actions/authenticate", asset + "auth?client_id=" + identity.PAGE, asset + "logout",
+                 asset + "userinfo", "/resources/x", "/realms/master/protocol/openid-connect/certs"):
+        for method in ("GET", "POST"):
+            status, _, body = ask(path, method)
+            assert status == 404 and not body, (method, path, status, body[:200])
+    status, _, body = ask(asset + "token", "POST", {"grant_type": "password", "client_id": "admin-cli", "username": "alex", "password": "x"})
+    assert status == 400 and not body, "a password sent by a service reached Identity"
+
+    def paced(count, rate, act):
+        """Send count requests, rate a second, and return the answers."""
+        began = time.monotonic()
+
+        def one(number):
+            time.sleep(max(0, began + number / rate - time.monotonic()))
+            return act(number)
+        with ThreadPoolExecutor(32) as pool:
+            answers = list(pool.map(one, range(count)))
+        return answers, count / (time.monotonic() - began)
+
+    # Real checks of a real token. Each one needs its own proof, which works once.
+    with ThreadPoolExecutor(8) as pool:
+        proofs = list(pool.map(proof, [api] * 1000))
+    answers, rate = paced(1000, 100, lambda n: ask(asset + "token/introspect", "POST", {"token": issued, **proofs[n]}))
+    wrong = [(a[0], a[2][:200]) for a in answers if a[0] != 200 or json.loads(a[2]).get("active") is not True]
+    assert not wrong and rate > 90, (len(wrong), wrong[:3], rate)
+    answers, long_rate = paced(6000, 100, lambda n: ask(asset + "certs"))
+    assert {a[0] for a in answers} == {200} and long_rate > 90, ({a[0] for a in answers}, long_rate)
+    # Nobody else gets that much, and services do not use up what visitors have.
+    answers = paced(600, 200, lambda n: web.ask(asset + "certs", address=web.others)[0])[0]
+    assert 250 < answers.count(200) < 400 and answers.count(429) == 600 - answers.count(200), {a: answers.count(a) for a in set(answers)}
+    assert web.ask(asset + "certs")[0] == 200
+    for client in (api, caller):
+        found, = json.loads(admin(f"/{identity.SPACE}/clients?clientId={client}"))
+        admin(f"/{identity.SPACE}/clients/{found['id']}", method="DELETE", expected=(204,))
+        key(client).unlink()
+    found, = [s for s in json.loads(admin(f"/{identity.SPACE}/client-scopes")) if s["name"] == scope]
+    admin(f"/{identity.SPACE}/client-scopes/{found['id']}", method="DELETE", expected=(204,))
+    fresh_allowance()
+    passed(f"a service on this machine checks {rate:.0f} tokens a second at the normal address, and reaches no sign-in page")
 
 
 def check_rights():
@@ -379,7 +454,7 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
     assert not identity.HOME.exists() and surroundings() == before
     install = ["install", "--host", HOST, *options]
     tool(*install, source=True)
-    assert surroundings() == {**before, "networks": sorted([*before["networks"], identity.NETWORK, identity.INSIDE])}, "install started something"
+    assert surroundings() == {**before, "networks": sorted([*before["networks"], identity.NETWORK, identity.INSIDE, identity.SERVICES])}, "install started something"
     try:
         with tempfile.TemporaryDirectory() as folder:
             began = time.monotonic()
@@ -389,6 +464,8 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
             web = WebServer(Path(folder))
             check_entrance(web)
             check_rights()
+            with identity.full_access() as admin:
+                check_services(web, admin)
             settle()
             with test_service(["node", str(ROOT / "tools/sign-in-browser.mjs")], {"callback": "https://unused.invalid/", "at": f"{HOST}:443 {web.family}:443"},
                               web.certificate) as service:

@@ -6,6 +6,11 @@
 			max_size 100KB
 		}
 
+		# Services on this machine come over a private network of their own, which
+		# nobody else can reach. They can only ask for tokens and about them.
+		@service remote_ip @SERVICES@
+		reverse_proxy @service goreecloud-identity:8081
+
 		# A sign-in that ends here instead of in an app. Nobody uses the code it
 		# returns, and nobody can: no known secret belongs to this challenge.
 		redir / @AUTH@ 302

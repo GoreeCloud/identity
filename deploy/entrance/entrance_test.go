@@ -21,7 +21,9 @@ type rig struct {
 	said   []string
 }
 
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T) *rig { return newRigAt(t, newEntrance) }
+
+func newRigAt(t *testing.T, door func(string, string, *url.URL) *entrance) *rig {
 	r := &rig{clock: time.Unix(1_800_000_000, 0)}
 	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		body, _ := io.ReadAll(q.Body)
@@ -29,7 +31,7 @@ func newRig(t *testing.T) *rig {
 	}))
 	t.Cleanup(identity.Close)
 	at, _ := url.Parse(identity.URL)
-	r.entrance = newEntrance("identity.example.org", "personal", at)
+	r.entrance = door("identity.example.org", "personal", at)
 	r.now = func() time.Time { return r.clock }
 	r.pause = func(d time.Duration) { r.waited += d; r.clock = r.clock.Add(d) }
 	r.announcement = func(text string) { r.said = append(r.said, text) }

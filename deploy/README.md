@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T17:40:00+00:00 |
+| Last edited | 2026-12-23T19:05:00+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -21,6 +21,7 @@ This package installs Identity for a family on one Linux machine and looks after
 | Identity | Container without a published port, read-only, no internet access |
 | MariaDB 11.8 | Container on a private network that only Identity shares |
 | Entrance | Small container in front of Identity. It passes on only what signing in needs and limits password tries |
+| Services on this machine | Apps in containers that check tokens. They join a private network of their own, and can only ask for tokens and about them |
 | Your web server | Yours already. It is open to the internet, holds the certificate and reaches only the entrance |
 
 - **Anyone can open the sign-in page, but nothing else.** Accounts exist only if you create them.
@@ -50,7 +51,13 @@ python3 deploy/identity.py install --host identity.example.org \
 Then, in this order:
 
 1. Run `python3 ~/.local/share/goreecloud/identity/identity.py start`. All later commands use this copy too.
-2. Connect the web server's container to the network `goreecloud-identity-ingress`.
+2. Connect the web server's container to the network `goreecloud-identity-ingress`, and to `goreecloud-identity-services` under Identity's own name:
+
+   ```sh
+   docker network connect goreecloud-identity-ingress WEB-SERVER
+   docker network connect --alias identity.example.org goreecloud-identity-services WEB-SERVER
+   ```
+
 3. Run `check`, make a first `backup`, and store it in an encrypted place.
 4. Make the host name lead to the server's public address.
 5. Add the generated `identity.caddy` to the web server's Caddyfile, check the file, and reload it. **This opens the sign-in page to the internet.**
@@ -71,6 +78,18 @@ Then, in this order:
 
 People need no app for this. They open the host name to set up their account, and `/add-device` on it to add a passkey on another device.
 
+## Connect a service on the same machine
+
+This is for an app in a container that checks tokens with Identity, such as an API. Its registration is a separate, reviewed step.
+
+Connect its container to `goreecloud-identity-services`. It then reaches Identity at the normal address, with the normal certificate, without using the internet.
+
+- **It can only** read Identity's settings and signing keys, ask for tokens, ask about them, and revoke them. It cannot open a sign-in page or administration.
+- **It may ask 200 times a second**, and 1,000 times at once. Visitors keep their own, lower limit, and neither uses up the other's.
+- **The web server decides by network.** That network has no published port and no internet access, so nobody outside can pretend to be a service.
+- **Services on that network can reach each other's open ports, and every site on your web server.** Connect only services that you trust with that.
+- A program that runs directly on the machine, not in a container, still uses the public address and a visitor's limit.
+
 ## Back up and restore
 
 `backup` writes to `~/.local/share/goreecloud/identity-backups`. **Those files can open every account. Copy them only into encrypted backups.** Nothing schedules or copies them yet.
@@ -81,13 +100,13 @@ To upgrade, run `backup`, `remove --confirm HOST`, `install` with the new ZIP, a
 
 ## Rehearse
 
-`rehearse.py` runs only on a hosted GitHub runner. It uses the real host name, the web server version that GoreeCloud runs, and Chromium with a simulated passkey device. The name leads to the test machine only for that test. It covers every command above, attempts to reach administration, a stranger who guesses passwords, changed rules, crashes, a restart of Docker, and a total loss followed by a restore.
+`rehearse.py` runs only on a hosted GitHub runner. It uses the real host name, the web server version that GoreeCloud runs, and Chromium with a simulated passkey device. The name leads to the test machine only for that test. It covers every command above, attempts to reach administration, a stranger who guesses passwords, changed rules, crashes, a restart of Docker, a service that checks 100 tokens a second, and a total loss followed by a restore.
 
 ## Not covered yet
 
 - **Real devices, screen readers** and a public certificate. The rehearsal uses its own certificate authority.
 - **An upgrade to a different version.** Only the steps were rehearsed, with one version.
-- **Apps and other services.** Adding an app needs a separate, reviewed step. A service on the same server cannot reach Identity through the web server yet.
+- **Apps.** Adding one needs a separate, reviewed step. Services on the same server were rehearsed with the machine's own key, not with a real app.
 - **Database crashes.** Identity recovers by itself, but visitors may see an error page for up to about 20 seconds.
 - **A patient or large attack.** Someone who knows a username can still pause that account now and then, passkey included: with patience from one address, or faster from many. The account stays safe, but its owner may have to wait up to 15 minutes. `unpause` ends it at once.
 - **A household shares one internet address**, so everyone at home shares the 8 password tries. That matters mainly when several people set up their accounts on the same evening.

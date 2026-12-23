@@ -4,6 +4,7 @@
 //
 // It lets through only what signing in needs, and limits how often one visitor
 // can try a password. It keeps no names, passwords or addresses, and logs none.
+// Services on the same machine have a door of their own; see services.go.
 package main
 
 import (
@@ -24,6 +25,8 @@ import (
 )
 
 const (
+	visitorPort, servicePort = ":8080", ":8081"
+
 	maxBody = 100 << 10
 	maxOpen = 128 // Requests at the same time, for everyone together.
 
@@ -39,6 +42,7 @@ const (
 type entrance struct {
 	host, space  string
 	proxy        *httputil.ReverseProxy
+	allowed      func(*http.Request) bool
 	open         chan struct{}
 	requests     *allowance
 	secrets      *allowance
@@ -53,6 +57,7 @@ func newEntrance(host, space string, identity *url.URL) *entrance {
 	e := &entrance{host: host, space: space, open: make(chan struct{}, maxOpen), requests: newAllowance(requestBurst, requestRefill),
 		secrets: newAllowance(secretBurst, secretRefill), next: map[netip.Prefix]time.Time{}, now: time.Now, pause: time.Sleep,
 		announcement: func(text string) { log.Print(text) }}
+	e.allowed = e.signingIn
 	e.proxy = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			// Rewrite has already removed every forwarding header that a visitor sent.
@@ -86,22 +91,27 @@ func visitor(r *http.Request) netip.Addr {
 	return address
 }
 
-// allowed lists every address that signing in needs. Administration, the
+// signingIn lists every address that signing in needs. Administration, the
 // engine's own realm, registration and the account interface are not here.
-func (e *entrance) allowed(r *http.Request) bool {
+func (e *entrance) signingIn(r *http.Request) bool {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodOptions:
 	default:
 		return false
 	}
 	at := r.URL.Path
-	// Refuse every spelling that Identity might read differently.
-	if r.URL.EscapedPath() != at || path.Clean(at) != strings.TrimSuffix(at, "/") || strings.ContainsAny(at, ";\\%") {
+	if !plain(r) {
 		return false
 	}
 	realm := "/realms/" + e.space
 	return at == realm+"/.well-known/openid-configuration" || strings.HasPrefix(at, realm+"/protocol/openid-connect/") ||
 		strings.HasPrefix(at, realm+"/login-actions/") || strings.HasPrefix(at, "/resources/")
+}
+
+// plain refuses every spelling that Identity might read differently.
+func plain(r *http.Request) bool {
+	at := r.URL.Path
+	return r.URL.EscapedPath() == at && path.Clean(at) == strings.TrimSuffix(at, "/") && !strings.ContainsAny(at, ";\\%")
 }
 
 var errRefused = errors.New("refused")
@@ -203,9 +213,11 @@ func (e *entrance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "check" {
 		// Any answer shows that it runs. Without a visitor's address it is 400.
-		response, err := (&http.Client{Timeout: 3 * time.Second}).Get("http://127.0.0.1:8080/")
-		if err != nil || response.StatusCode != http.StatusBadRequest {
-			os.Exit(1)
+		for _, port := range []string{visitorPort, servicePort} {
+			response, err := (&http.Client{Timeout: 3 * time.Second}).Get("http://127.0.0.1" + port + "/")
+			if err != nil || response.StatusCode != http.StatusBadRequest {
+				os.Exit(1)
+			}
 		}
 		return
 	}
@@ -215,7 +227,11 @@ func main() {
 	if host == "" || space == "" || err != nil || identity.Host == "" {
 		log.Fatal("set ENTRANCE_HOST, ENTRANCE_SPACE and ENTRANCE_IDENTITY")
 	}
-	server := &http.Server{Addr: ":8080", Handler: newEntrance(host, space, identity), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
-		WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(io.Discard, "", 0)}
-	log.Fatal(server.ListenAndServe())
+	serve := func(at string, handler http.Handler) {
+		server := &http.Server{Addr: at, Handler: handler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
+			WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(io.Discard, "", 0)}
+		log.Fatal(server.ListenAndServe())
+	}
+	go serve(servicePort, newServiceDoor(host, space, identity))
+	serve(visitorPort, newEntrance(host, space, identity))
 }

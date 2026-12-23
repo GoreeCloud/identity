@@ -23,7 +23,8 @@ HOME = Path.home() / ".local/share/goreecloud/identity"
 BACKUPS = Path.home() / ".local/share/goreecloud/identity-backups"
 PROJECT, IMAGE, ENTRANCE_IMAGE = "goreecloud-identity", "goreecloud-identity:local", "goreecloud-identity-entrance:local"
 # The web server joins the first network. Identity itself is only on the second.
-NETWORK, INSIDE = "goreecloud-identity-ingress", "goreecloud-identity-inside"
+# The third is for the web server and for services on this machine that check tokens.
+NETWORK, INSIDE, SERVICES = "goreecloud-identity-ingress", "goreecloud-identity-inside", "goreecloud-identity-services"
 PARTS = ("database", "identity", "entrance")
 SPACE, TITLE, PAGE, OPERATOR = "personal", "GoreeCloud Identity", "identity-page", "identity-operator"
 # How the engine's sign-in pages look. The files are in theme/.
@@ -67,15 +68,15 @@ def run(*args, check=True, **kwargs):
     return result.stdout
 
 
-def proxies():
-    """The addresses that the entrance and this machine can have when they call Identity."""
-    return run("docker", "network", "inspect", INSIDE, "--format", "{{range .IPAM.Config}}{{.Subnet}},{{end}}").strip().strip(",")
+def addresses(network):
+    """Every address that a container on this network, or this machine, can have there."""
+    return run("docker", "network", "inspect", network, "--format", "{{range .IPAM.Config}}{{.Subnet}} {{end}}").split()
 
 
 def compose(*args, extra=None, **kwargs):
     env = {**os.environ, "IDENTITY_UID": str(os.getuid()), "IDENTITY_GID": str(os.getgid()), "IDENTITY_STATE": str(state()),
            "IDENTITY_IMAGE": IMAGE, "ENTRANCE_IMAGE": ENTRANCE_IMAGE, "IDENTITY_NETWORK": NETWORK, "IDENTITY_INSIDE": INSIDE,
-           "IDENTITY_HOST": settings()["host"], "IDENTITY_SPACE": SPACE, "IDENTITY_PROXIES": proxies(), **(extra or {})}
+           "IDENTITY_HOST": settings()["host"], "IDENTITY_SPACE": SPACE, "IDENTITY_PROXIES": ",".join(addresses(INSIDE)), **(extra or {})}
     return run("docker", "compose", "-p", PROJECT, "-f", HOME / "compose.yaml", *args, env=env, timeout=900, **kwargs)
 
 
@@ -201,7 +202,7 @@ def page(title, *body):
             f'<div><img src="/icon.svg" alt=""></div><main><h1>{title}</h1>{"".join(body)}</main></html>')
 
 
-def web_server_part(host):
+def web_server_part(host, services):
     """Fill in the web server's part. Every value was checked first."""
     text = (SOURCE / "identity.caddy").read_text(encoding="utf-8")
     values = {
@@ -218,7 +219,7 @@ def web_server_part(host):
         "AUTH": f"/realms/{SPACE}/protocol/openid-connect/auth?client_id={PAGE}&response_type=code&scope=openid"
                 f"&redirect_uri=https%3A%2F%2F{host}%2Fready&code_challenge={'A' * 43}&code_challenge_method=S256",
         "STYLE_HASH": base64.b64encode(hashlib.sha256(STYLE.encode()).digest()).decode(),
-        "SPACE": SPACE, "PAGE": PAGE, "HOST": host}
+        "SPACE": SPACE, "PAGE": PAGE, "HOST": host, "SERVICES": " ".join(services)}
     for name, value in values.items():
         text = text.replace(f"@{name}@", value)
     return text
@@ -238,9 +239,9 @@ def install(args):
             fail(f"{path} does not exist")
     if run("docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={PROJECT}").strip():
         fail("containers of an earlier installation still exist")
-    # remove keeps the first network while the web server still uses it.
+    # remove keeps a network that the web server still uses.
     networks = {name: run("docker", "network", "inspect", name, "--format", '{{.Internal}} {{index .Labels "com.goreecloud.owner"}}', check=False).strip()
-                for name in (NETWORK, INSIDE)}
+                for name in (NETWORK, INSIDE, SERVICES)}
     for name, found in networks.items():
         if found not in ("", f"true {PROJECT}"):
             fail(f"a different network named {name} exists")
@@ -287,7 +288,7 @@ def install(args):
         "cache=local",
         # The event log names people. Identity keeps those records in its database for 30 days instead.
         "log-level=warn,org.keycloak.events:off")) + "\n")
-    private(HOME / "identity.caddy", web_server_part(args.host))
+    private(HOME / "identity.caddy", web_server_part(args.host, addresses(SERVICES)))
     private(state("settings.json"), json.dumps({"host": args.host, "identity_zip": digest}, indent=2))
     print(f"Installed. Nothing is running yet. The web server's part is in {HOME / 'identity.caddy'}")
 
@@ -354,11 +355,15 @@ def remove(args):
     compose("down", "--volumes", "--remove-orphans", "--timeout", "30")
     run("docker", "image", "rm", IMAGE, ENTRANCE_IMAGE, check=False)
     run("docker", "network", "rm", INSIDE)
-    in_use = run("docker", "network", "inspect", NETWORK, "--format", "{{range .Containers}}{{.Name}} {{end}}").strip()
-    if not in_use:
-        run("docker", "network", "rm", NETWORK)
+    kept = ""
+    for name in (NETWORK, SERVICES):
+        in_use = run("docker", "network", "inspect", name, "--format", "{{range .Containers}}{{.Name}} {{end}}").strip()
+        if in_use:
+            kept += f". The network {name} stays, because {in_use} uses it"
+        else:
+            run("docker", "network", "rm", name)
     shutil.rmtree(HOME)
-    print(f"Removed. Backups are still in {BACKUPS}" + (f". The network {NETWORK} stays, because {in_use} uses it" if in_use else ""))
+    print(f"Removed. Backups are still in {BACKUPS}{kept}")
 
 
 def new_key(_=None):
@@ -564,7 +569,9 @@ def check(_=None):
             problems.append(f"the {part} has a published port")
         if part != "entrance" and NETWORK in joined[part]:
             problems.append(f"the web server can reach the {part} without the entrance")
-    for name in sorted(set.union(*joined.values())):
+        if SERVICES in joined[part]:
+            problems.append(f"services can reach the {part} without the web server")
+    for name in sorted({SERVICES}.union(*joined.values())):
         if run("docker", "network", "inspect", name, "--format", "{{.Internal}}").strip() != "true":
             problems.append(f"the network {name} reaches the internet")
     if left := sorted(p.stem for p in state("handover").iterdir()):
