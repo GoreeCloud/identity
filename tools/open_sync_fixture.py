@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "integrations/oidc"))
 from service_access import build_api, build_person_client, build_scope, build_service_client
 from access_token_fixture import payload, test_service
+from open_sync_program import check_program
 
 READ, WRITE, OTHER_SERVICE = "opensync.state.read", "opensync.state.write", "mesh.status.read"
 BOTH = f"openid {READ} {WRITE}"
@@ -38,6 +39,9 @@ def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_adm
         print(LABEL + "SKIPPED in this local run.", flush=True)
         return
     assert os.access(command, os.X_OK), "Open Sync test service was not built"
+    checkout, programs = (os.environ.get("IDENTITY_CI_OPEN_SYNC_" + name) for name in ("CHECKOUT", "PROGRAMS"))
+    if not checkout or not programs:
+        assert os.environ.get("GITHUB_ACTIONS") != "true", "Hosted runs require the Open Sync program"
     client_key = str(Path(tools, "client-key").resolve(strict=True))
 
     # The same two usernames exist in both Spaces, as different people.
@@ -233,3 +237,13 @@ def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_adm
                                       "secret": devices["alex", "phone"], "id": "must-not-appear"})
                 assert result == {"ok": False, "refused": "identity_unavailable", "reason": "introspection"}, result
         print(LABEL + "a disabled app is refused, and so is every call when Open Sync cannot prove who it is.", flush=True)
+
+        if not checkout or not programs:
+            print(LABEL + "program SKIPPED in this local run.", flush=True)
+            return
+        path = user_path("blair")
+        admin(MAIN, path, payload={**json.loads(admin(MAIN, path)), "enabled": True}, method="PUT", expected=204)
+        check_program(checkout, programs, base + "/realms/" + MAIN, cert, Path(folder), token, subjects,
+                      lambda bearer: request(endpoint(MAIN, "revoke"), data={
+                          "client_id": "sync-app", "token": bearer, "token_type_hint": "access_token"}),
+                      lambda text: print(LABEL + text, flush=True))

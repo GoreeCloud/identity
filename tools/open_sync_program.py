@@ -1,0 +1,175 @@
+"""Open Sync's real gateway program, launcher, operator commands and a disposable
+PostgreSQL against real engine tokens. Used only by open_sync_fixture.py.
+Never reaches a live realm, ledger, database or person.
+"""
+import base64
+import contextlib
+import hashlib
+import json
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+INSTANCE = "fixture-home"
+SETTINGS = {"app": "browser", "profile": "default", "name": "settings"}
+FENCE, GATEWAY = "open-sync-fence", "open-sync-gateway"
+
+
+@contextlib.contextmanager
+def disposable_database(checkout):
+    """Open Sync's own network-less test database. It removes itself when this ends."""
+    script = 'set -euo pipefail; . "$1"; echo "ready $socket"; read -r _ || true'
+    child = subprocess.Popen(["bash", "-c", script, "bash", str(checkout / "adapters/postgres/disposable.sh")],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        # The image prints progress lines first on some versions, so look for ours.
+        for line in child.stdout:
+            if line.startswith("ready "):
+                yield line.split(maxsplit=1)[1].strip()
+                break
+        else:
+            raise AssertionError("Open Sync's disposable database did not start")
+    finally:
+        child.stdin.close()
+        child.stdout.read()
+        child.wait(timeout=60)
+
+
+def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, revoke, say):
+    checkout, storage = Path(checkout), Path(checkout) / "storage/sqlite"
+    with tempfile.TemporaryDirectory(prefix="osp-") as folder, disposable_database(checkout) as database:
+        root = Path(folder)
+        for name in ("ledger", "witness", "run", "bin"):
+            (root / name).mkdir(mode=0o700)
+        for name in (FENCE, GATEWAY):
+            # The launcher refuses programs that others could replace.
+            subprocess.run(["install", "-m", "700", str(Path(programs) / name), str(root / "bin" / name)], check=True)
+        endpoint, config = root / "run/gateway.sock", root / "gateway.json"
+        ledger, witness = root / "ledger/l.sqlite", root / "witness/w.sqlite"
+        subprocess.run([sys.executable, "-B", "-c", "import sys; from recovery_witness import WitnessedAuthority as W; "
+                        "W.provision(*sys.argv[1:4], []).close()", str(ledger), str(witness), INSTANCE],
+                       cwd=storage, check=True, timeout=20)
+        options = ["--ledger", str(ledger), "--witness", str(witness), "--instance", INSTANCE,
+                   "--fence-program", str(root / "bin" / FENCE), "--socket", database,
+                   "--database", "opensync_fixture", "--login", "open_sync_recoverer"]
+        launchers = []
+
+        def configure(key):
+            config.write_text(json.dumps({
+                "instance": INSTANCE, "listen": str(endpoint),
+                "postgres": {"socket": database, "port": 5432, "database": "opensync_fixture",
+                             "login": "open_sync_native", "deadline_seconds": 5},
+                "identity": {"issuer": issuer, "audience": "opensync-api", "read_scope": "opensync.state.read",
+                             "write_scope": "opensync.state.write", "clients": ["sync-app"],
+                             "key_file": str(key), "roots_file": str(cert)}}))
+            config.chmod(0o600)
+
+        def operator(command, expected, *more):
+            done = subprocess.run([sys.executable, "-B", str(storage / "recovery_supervisor.py"), command, *options, *more],
+                                  capture_output=True, text=True, timeout=40)
+            answer = json.loads(done.stdout)
+            assert (done.returncode, answer["state"]) == (0, expected), (command, answer, done.stderr)
+
+        def serve():
+            child = subprocess.Popen([sys.executable, "-B", str(storage / "gateway_launcher.py"), *options, "--gateway-program",
+                                      str(root / "bin" / GATEWAY), "--config", str(config), "--interval", "1"],
+                                     stdout=subprocess.PIPE, text=True)
+            launchers.append(child)
+            said = json.loads(child.stdout.readline() or "null")
+            assert said and said["state"] == "serving", said
+            return child, said["authority_epoch"]
+
+        class Device:
+            def __init__(self, person, name, token):
+                self.person, self.name, self.token, self.secret = person, name, token, secrets.token_hex(32)
+
+            def approve(self):
+                operator("approve-device", "approved", "--subject", subjects[self.person], "--account", self.person,
+                         "--device", self.name, "--digest", hashlib.sha256(bytes.fromhex(self.secret)).hexdigest(),
+                         "--collection", "/".join(SETTINGS.values()))
+
+            def ask(self, ask, **change):
+                request = {"token": self.token, "device": self.name, "secret": self.secret, "ask": ask, **change}
+                with socket.socket(socket.AF_UNIX) as link:
+                    link.settimeout(20)
+                    link.connect(str(endpoint))
+                    link.sendall(json.dumps(request).encode() + b"\n")
+                    answer = b""
+                    while part := link.recv(1 << 16):
+                        answer += part
+                return json.loads(answer)
+
+            def read(self):
+                """Everything from the beginning, confirmed as stored."""
+                begun = self.ask({"begin": {"collection": SETTINGS}})
+                if begun != {"ok": {}}:
+                    return begun
+                found = self.ask({"pull": {"collection": SETTINGS, "limit": 100}})
+                if "ok" not in found:
+                    return found
+                assert not found["ok"]["more"]
+                assert self.ask({"acknowledge": {"collection": SETTINGS, "at": found["ok"]["next"]}}) == {"ok": {}}
+                return [change["record"] for change in found["ok"]["changes"]]
+
+            def write(self, record, epoch):
+                return self.ask({"push": {"collection": SETTINGS, "epoch": epoch, "changes": [
+                    {"id": record, "record": record, "base": 0, "schema": 1,
+                     "op": {"put": base64.b64encode(b"synthetic").decode()}}]}})
+
+        try:
+            configure(keys / "opensync.key")
+            phone, laptop = (Device("alex", name, sign_in("alex")) for name in ("phone", "laptop"))
+            blair = Device("blair", "phone", sign_in("blair"))
+            phone.approve()
+            blair.approve()
+            child, epoch = serve()
+            assert phone.read() == [] and "ok" in phone.write("from-phone", epoch)
+            assert blair.read() == [] and "ok" in blair.write("from-blair", epoch)
+            assert laptop.read() == {"error": "unauthenticated"}
+            laptop.approve()
+            until = time.monotonic() + 20
+            while laptop.read() != ["from-phone"]:
+                assert time.monotonic() < until, laptop.read()
+                time.sleep(.5)
+            assert "ok" in laptop.write("from-laptop", epoch)
+            assert phone.read() == ["from-phone", "from-laptop"] and blair.read() == ["from-blair"]
+            assert child.poll() is None
+            say("the whole program syncs one person's devices, and one command adds a device while it runs.")
+
+            for stolen in ({"token": blair.token}, {"secret": blair.secret}, {"token": sign_in("alex", "openid")}):
+                assert phone.ask("epoch", **stolen) == {"error": "unauthenticated"}, sorted(stolen)
+            reader = Device("alex", "phone", sign_in("alex", "openid opensync.state.read"))
+            reader.secret = phone.secret
+            assert reader.read() == ["from-phone", "from-laptop"]
+            assert reader.write("must-not-appear", epoch) == {"error": "insufficient_scope"}
+            revoke(phone.token)
+            assert phone.ask("epoch") == {"error": "unauthenticated"}
+            phone.token = sign_in("alex")
+            assert phone.ask("epoch") == {"ok": {"epoch": epoch}}
+            say("the whole program refuses a mixed-up person, device or scope, and a revoked sign-in at once.")
+
+            operator("remove-device", "locked-out", "--account", "alex", "--device", "laptop")
+            last, _ = child.communicate(timeout=20)
+            assert (json.loads(last.splitlines()[-1])["state"], child.returncode) == ("superseded", 1)
+            child, epoch = serve()
+            # The laptop's owner is still signed in.
+            assert laptop.read() == {"error": "unauthenticated"}
+            assert phone.read() == ["from-phone", "from-laptop"] and "ok" in phone.write("later", epoch)
+            child.terminate()
+            assert child.wait(timeout=20) == 0
+
+            # Identity does not know this key, so nobody can be checked and nobody gets in.
+            configure(keys / "unregistered.key")
+            serve()
+            assert phone.ask("epoch") == {"error": "identity_unavailable"}
+            say("the whole program drops a removed device, and admits nobody when it cannot prove who it is.")
+        finally:
+            for child in launchers:
+                if child.poll() is None:
+                    child.terminate()
+                    child.wait(timeout=20)
+                child.stdout.close()
