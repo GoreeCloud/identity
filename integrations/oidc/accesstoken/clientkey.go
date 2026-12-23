@@ -150,6 +150,30 @@ func (k *ClientKey) Proof(clientID, issuer string) (string, error) {
 	return k.assertion(clientID, issuer, time.Now())
 }
 
+// SignIn adds a new Proof to a form for one of the issuer's own endpoints, such
+// as token or revocation, and removes any shared secret. Call it again for each
+// request.
+//
+// Take clientID and issuer from the host's configuration, never from a request.
+func (k *ClientKey) SignIn(form url.Values, clientID, issuer string) error {
+	if k == nil || k.signer == nil || form == nil {
+		return ErrClientKey
+	}
+	proof, err := k.Proof(clientID, issuer)
+	if err != nil {
+		return ErrClientKey
+	}
+	attach(form, clientID, proof)
+	return nil
+}
+
+func attach(form url.Values, clientID, proof string) {
+	form.Del("client_secret")
+	form.Set("client_id", clientID)
+	form.Set("client_assertion_type", assertionType)
+	form.Set("client_assertion", proof)
+}
+
 // assertion proves once, to one issuer, that this service holds the key.
 func (k *ClientKey) assertion(clientID, issuer string, now time.Time) (string, error) {
 	return jwt.Signed(k.signer).Claims(jwt.Claims{

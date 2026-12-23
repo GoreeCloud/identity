@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.19 |
+| Internal document revision | rev.21 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T10:35:41+00:00 |
+| Last edited | 2026-12-23T17:49:13+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -90,6 +90,8 @@ GoreeShield owns two more, approved by the founder on December 22, 2026 and rece
 
 Open Sync owns two more, approved by the founder on December 22, 2026 and received by `opensync-api`: `opensync.state.read` and `opensync.state.write`. They cover a person's synchronized app data, so both always need introspection, and only a person's app may use them. Open Sync also requires the calling device's own secret. Its [Rust verifier](https://github.com/GoreeCloud/open-sync/blob/main/adapters/identity/README.md) signs in with a key and is [tested against the engine](#reference-check-and-tests).
 
+Open Sync owns a third, approved by the founder on December 23, 2026 and also received by `opensync-api`: `opensync.devices.manage`. It lets an operator approve and remove devices and end a lock-out. It always needs introspection. Only people whom the owner named may use it, through an app of its own, with a sign-in within the last five minutes. An everyday sync sign-in never carries it, and it opens no one's data. A service account is refused. See [operators](https://github.com/GoreeCloud/open-sync/blob/main/docs/RECOVERY-GATEWAY.md#operators).
+
 GoreeCloud Database owns two more, approved by the founder on December 22, 2026 and received by `database-api`: `database.rows.read` and `database.rows.write`. They cover rows that an app stores, which can be personal, so both always need introspection. A person's app or a registered service may use them, and only for the projects that list it. A service gets no person's rows unless a table's own rules allow it. [Database's own test](https://github.com/GoreeCloud/database/blob/main/scripts/identity-test.sh) runs its API with records from this generator against upstream Keycloak 26.8.4, not against the engine built here.
 
 GoreeCloud Database's administration has a service name of its own, so that a token for one never works at the other. `databaseadmin-api` receives `databaseadmin.projects.read` and `databaseadmin.projects.write`, approved by the founder on December 23, 2026. Both always need introspection. Only people whom the founder named may use them, through one named app, and a change also needs a sign-in within the last five minutes. A service account is refused. The [design](https://github.com/GoreeCloud/database/blob/main/docs/ADMIN-API.md) keeps every action that could reach stored data off this service.
@@ -139,6 +141,8 @@ go run ./cmd/client-key new --out /path/to/mesh-api.key > mesh-api.public.json
 python3 ../service_access.py api --service mesh --public-keys mesh-api.public.json
 ```
 
+An app that signs people in from its own server uses a key in the same way: `person-client --kind web --public-keys FILE`. It sends a new proof when it finishes a sign-in, renews access or revokes it. An app on a person's device cannot keep a key, so it stays a public client that relies on PKCE.
+
 **To replace a key** without an interruption:
 
 1. Make the new key. Register both with the output of `client-key public --key OLD --next NEW`.
@@ -173,11 +177,11 @@ One Mesh run asks for online checks as fast as it can. The busy caller is held b
 
 `tools/shield_choices_fixture.py` does the same for GoreeShield at a pinned revision. Two synthetic people in each of two disposable Spaces sign in and change their privacy choices. It shows that nobody can reach another person's choices, that read and write stay separate, and that a revoked token, a sign-out, a disabled account or a failed introspection stops the next call.
 
-`tools/shield_sign_in_fixture.py` runs GoreeShield's own web server from the same revision. Synthetic people sign in through Identity's pages with a confidential web client. It covers renewal with single-use refresh tokens, sign-out, a different person taking over the same browser, a disabled account and wrong secrets.
+`tools/shield_sign_in_fixture.py` runs GoreeShield's own web server from the same revision. Synthetic people sign in through Identity's pages with a confidential web client. GoreeShield uses keys for both of its clients and no shared secret. The fixture covers renewal with single-use refresh tokens, sign-out, a different person taking over the same browser, a disabled account, keys that are not registered and replacing both keys.
 
 `tools/open_sync_fixture.py` runs Open Sync's own gateway at a pinned revision. Synthetic people use several devices in one Space. It shows that one person's devices share changes and nobody else sees them, that a valid sign-in is refused on a wrong, unknown or removed device, and that read and write stay separate. A revoked token, a sign-out, a disabled account or app, or a withdrawn signing key stops the next call. Open Sync has no shared secret, and a key that Identity does not know refuses every call.
 
-It then runs the program a family would use: Open Sync's launcher, gateway program and operator commands with a disposable PostgreSQL, over the HTTP interface that devices use. One command approves a device while the program runs, and removing one ends the program and keeps that device out after the restart. If Identity does not know the program's key, nobody gets in.
+It then runs the program a family would use: Open Sync's launcher, gateway program and operator commands with a disposable PostgreSQL, over the HTTP interface that devices use. One command approves a device while the program runs, and removing one ends the program and keeps that device out after the restart. If Identity does not know the program's key, nobody gets in. Each change of the approved devices needs a sign-in of the operator, and a lock-out lasts until the operator ends it.
 
 ## Not covered yet
 

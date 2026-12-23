@@ -102,6 +102,22 @@ class ServiceAccessTests(unittest.TestCase):
             self.assertEqual({k: v for k, v in attributes.items() if k in plain["attributes"]}, plain["attributes"])
             self.assertNotIn("secret", signed)
 
+    def test_only_an_app_with_its_own_server_can_use_a_key(self):
+        site = "https://shield.example.invalid/callback"
+        plain = build_person_client("shield-web", "web", site, [SCOPE])
+        signed = build_person_client("shield-web", "web", site, [SCOPE], public_keys={"keys": KEYS[:1]})
+        self.assertEqual((plain["clientAuthenticatorType"], signed["clientAuthenticatorType"]), ("client-secret", "client-jwt"))
+        self.assertEqual(json.loads(signed["attributes"]["jwks.string"])["keys"], KEYS[:1])
+        self.assertFalse(signed["publicClient"])
+        for field in set(plain) - {"clientAuthenticatorType", "attributes"}:
+            self.assertEqual(plain[field], signed[field], field)
+        self.assertEqual({k: v for k, v in signed["attributes"].items() if k in plain["attributes"]}, plain["attributes"])
+        for bad in ("native", "Web", None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                build_person_client("shield-web", bad, CALLBACK, [SCOPE], public_keys={"keys": KEYS[:1]})
+        with self.assertRaises(ValueError):
+            build_person_client("shield-web", "web", site, [SCOPE], public_keys={"keys": [{**KEYS[0], "d": KEYS[0]["x"]}]})
+
     def test_only_public_signing_keys_are_registered(self):
         one = KEYS[0]
         without = {k: v for k, v in one.items() if k != "kid"}
@@ -171,6 +187,10 @@ class ServiceAccessTests(unittest.TestCase):
             self.assertEqual(json.loads(run("service-client", "--client-id", "relay-worker", "--scope", SCOPE,
                                             "--public-keys", str(file)).stdout),
                              build_service_client("relay-worker", [SCOPE], {"keys": KEYS}))
+            site = "https://shield.example.invalid/callback"
+            self.assertEqual(json.loads(run("person-client", "--client-id", "shield-web", "--kind", "web", "--redirect-uri", site,
+                                            "--scope", SCOPE, "--public-keys", str(file)).stdout),
+                             build_person_client("shield-web", "web", site, [SCOPE], public_keys={"keys": KEYS}))
             for content in ("", "{}", "null", "not json"):
                 file.write_text(content)
                 refused = run("api", "--service", "mesh", "--public-keys", str(file))

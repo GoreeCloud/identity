@@ -151,17 +151,22 @@ def _account_name():
                    "introspection.token.claim": "false", "userinfo.token.claim": "false"}}
 
 
-def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, account_name=False):
+def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, account_name=False, public_keys=None):
     """An app that calls a service for a signed-in person.
 
     With account_name, the app also learns the person's account name, so that it
     can show whose account is open. It learns nothing else from the profile.
+
+    With public_keys, an app that runs on its own server signs in with its key.
+    An app on a person's device cannot keep one, so it stays a public client.
     """
+    if public_keys is not None and kind != "web":
+        raise ValueError("Only an app with its own server can sign in with a key")
     if type(account_name) is not bool:
         raise ValueError("Invalid account name selection")
     if isinstance(client_id, str) and client_id.endswith("-api"):
         raise ValueError("The -api suffix is reserved for receiving services")
-    client = build_client(client_id, kind, redirect_uri, logout_uri)
+    client = _sign_in_with_key(build_client(client_id, kind, redirect_uri, logout_uri), public_keys)
     client["optionalClientScopes"] = _scopes(scopes)
     _token_policy(client)
     client["protocolMappers"] = [_client_id_claim(client_id)] + ([_account_name()] if account_name else [])
@@ -208,7 +213,7 @@ def main():
     for item in (person, service):
         item.add_argument("--client-id", required=True)
         item.add_argument("--scope", action="append", required=True)
-    for item in (api, service):
+    for item in (api, person, service):
         item.add_argument("--public-keys", type=Path, metavar="FILE",
                           help="output of client-key; the service then signs in with its key, not a shared secret")
     person.add_argument("--kind", required=True, choices=("native", "web"))
@@ -230,7 +235,7 @@ def main():
             result = build_service_client(args.client_id, args.scope, keys)
         else:
             result = build_person_client(args.client_id, args.kind, args.redirect_uri, args.scope, args.logout_uri,
-                                         args.account_name)
+                                         args.account_name, keys)
     except OSError:
         parser.error("Cannot read the public keys")
     except ValueError as exc:
