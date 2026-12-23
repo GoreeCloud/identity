@@ -31,7 +31,7 @@ OPERATOR_ROLES = ("manage-users", "view-users", "query-users", "view-events", "v
 UNUSED_CLIENTS = ("account-console", "admin-cli", "security-admin-console")
 PASSKEY, CODES = "webauthn-passwordless", "recovery-authn-codes"
 KEEP_BACKUPS = 14
-DOCUMENTS = ("identity.py", "compose.yaml", "identity.caddy")
+DOCUMENTS = ("identity.py", "compose.yaml", "identity.caddy", "icon.svg")
 LIBRARY = ("accounts/space_security.py", "oidc/service_access.py", "oidc/client_registration.py")
 
 STYLE = ("body{font:1.125rem/1.6 system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1.25rem;color:#1b1b1b;background:#fff}"
@@ -186,13 +186,16 @@ def full_access():
 
 def page(title, *body):
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-            f"<title>{title} - {TITLE}</title><style>{STYLE}</style><main><h1>{title}</h1>{''.join(body)}</main></html>")
+            f'<title>{title} - {TITLE}</title><link rel="icon" href="/icon.svg"><style>{STYLE}</style>'
+            f'<main><img src="/icon.svg" alt="" width="72" height="72"><h1>{title}</h1>{"".join(body)}</main></html>')
 
 
 def web_server_part(host):
     """Fill in the web server's part. Every value was checked first."""
     text = (SOURCE / "identity.caddy").read_text(encoding="utf-8")
     values = {
+        # The official icon, on one line.
+        "ICON": " ".join((SOURCE / "icon.svg").read_text(encoding="utf-8").split()),
         "READY": page("You are signed in", "<p>You can close this page and open your app.</p><ul>"
                       '<li><a href="/add-device">Add a passkey on this device</a></li><li><a href="/sign-out">Sign out</a></li></ul>'
                       "<p>Keep passkeys on at least two devices, and your recovery codes somewhere safe.</p>"),

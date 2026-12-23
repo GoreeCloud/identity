@@ -284,6 +284,8 @@ def check_entrance(web):
         status, headers, body = web.ask(path)
         assert status == 200 and text in body and identity.STYLE in body and "@" not in body.replace("@media", ""), (path, status, body[:300])
         assert headers["Content-Type"].startswith("text/html") and "default-src 'none'" in headers["Content-Security-Policy"] and headers["Referrer-Policy"] == "no-referrer"
+    status, headers, body = web.ask("/icon.svg", address=web.others)
+    assert status == 200 and headers["Content-Type"] == "image/svg+xml" and body.split() == (HERE / "icon.svg").read_text().split(), (status, body[:200])
     assert web.ask(asset + "token", "POST", "x" * 200_000, {"Content-Type": "application/x-www-form-urlencoded"})[0] in (400, 413)
 
     # A visitor cannot choose the address that Identity records.

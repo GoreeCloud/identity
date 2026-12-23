@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Validate the source-import boundaries without fetching dependencies."""
+import hashlib
 import json
 import pathlib
 import re
@@ -68,3 +69,12 @@ assert len(main_resources) == 1
 assert {e.text for e in main_resources[0].findall("m:excludes/m:exclude", ns)} == excluded_artwork
 assert all((engine / "themes/src/main/resources" / path).is_file() for path in excluded_artwork)
 print("Text-first fallback branding and exact artwork packaging exclusions verified.")
+
+# The founder approved this icon on December 23, 2026. Its source is products/identity in GoreeCloud/brand-assets.
+official_icon = {
+    "deploy/icon.svg": "3eb50b6a92a61ef5d4be86b01f38fe524c9d84bc2e6036d3a7205eaa6514d886",
+    "engines/keycloak/themes/src/main/resources/theme/keycloak/common/resources/img/favicon.ico": "dae8255d897e44364d60ce15b5425474b5f632311bc276b1a0ac1b6ff3dee66c",
+}
+for rel, want in official_icon.items():
+    assert hashlib.sha256((root / rel).read_bytes()).hexdigest() == want, rel
+print("Official Identity icon verified.")
