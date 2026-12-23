@@ -1,0 +1,28 @@
+[Unit]
+Description=GoreeCloud Mesh private trial: Wardveil with an empty journal
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=@HOME@/bin/wardveil
+EnvironmentFile=@HOME@/state/wardveil.env
+StandardOutput=append:@HOME@/state/logs/wardveil.log
+StandardError=append:@HOME@/state/logs/wardveil.log
+# Identity can start later. Keep trying.
+Restart=on-failure
+RestartSec=5
+MemoryMax=128M
+ReadWritePaths=@HOME@/state/journal
+NoNewPrivileges=yes
+UMask=0077
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+TasksMax=64
+
+[Install]
+WantedBy=default.target
