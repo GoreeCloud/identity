@@ -188,7 +188,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/open-sync
-          ref: dbf8d82b2bd79be25b33af4c578d2feb6c8fe982
+          ref: 4cb52d782a00437965ecf09cc6050e1dc4ee5b32
           path: .open-sync-review
           persist-credentials: false
       - name: Build the pinned Open Sync test service and program
@@ -198,15 +198,15 @@ jobs:
           POSTGRES: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = dbf8d82b2bd79be25b33af4c578d2feb6c8fe982
+          test "$(git rev-parse HEAD)" = 4cb52d782a00437965ecf09cc6050e1dc4ee5b32
           rustup toolchain install 1.99.1 --profile minimal
           build() { (cd "$1"; shift; cargo fetch --locked; cargo build --locked --offline "$@"); }
           build adapters/identity --example identity_check
           build adapters/postgres --bin open-sync-fence
-          build gateway --bin open-sync-gateway
+          build gateway --bin open-sync-gateway --bin open-sync-operator
           mkdir "$RUNNER_TEMP/open-sync"
           cp "$CARGO_TARGET_DIR/debug/examples/identity_check" "$RUNNER_TEMP/open-sync-identity-check"
-          cp "$CARGO_TARGET_DIR/debug/open-sync-fence" "$CARGO_TARGET_DIR/debug/open-sync-gateway" "$RUNNER_TEMP/open-sync/"
+          cp "$CARGO_TARGET_DIR/debug/open-sync-fence" "$CARGO_TARGET_DIR/debug/open-sync-gateway" "$CARGO_TARGET_DIR/debug/open-sync-operator" "$RUNNER_TEMP/open-sync/"
           docker pull --quiet "$POSTGRES"
       - name: Common engine regression tests
         working-directory: engines/keycloak

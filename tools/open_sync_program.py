@@ -17,7 +17,9 @@ import time
 
 INSTANCE = "fixture-home"
 SETTINGS = {"app": "browser", "profile": "default", "name": "settings"}
-FENCE, GATEWAY = "open-sync-fence", "open-sync-gateway"
+FENCE, GATEWAY, OPERATOR = "open-sync-fence", "open-sync-gateway", "open-sync-operator"
+MANAGE = "opensync.devices.manage"
+SIGNED_IN = ("approve-device", "remove-device", "release")
 
 
 class LocalHttp(http.client.HTTPConnection):
@@ -59,7 +61,7 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, rev
         root = Path(folder)
         for name in ("ledger", "witness", "run", "bin"):
             (root / name).mkdir(mode=0o700)
-        for name in (FENCE, GATEWAY):
+        for name in (FENCE, GATEWAY, OPERATOR):
             # The launcher refuses programs that others could replace.
             subprocess.run(["install", "-m", "700", str(Path(programs) / name), str(root / "bin" / name)], check=True)
         endpoint, config = root / "run/gateway.sock", root / "gateway.json"
@@ -71,6 +73,14 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, rev
                    "--fence-program", str(root / "bin" / FENCE), "--socket", database,
                    "--database", "opensync_fixture", "--login", "open_sync_recoverer"]
         launchers = []
+        operators = root / "operators.json"
+        operators.write_text(json.dumps({
+            "issuer": issuer, "audience": "opensync-api", "scope": MANAGE, "clients": ["sync-admin"],
+            "operators": [subjects["alex"]], "key_file": str(keys / "opensync.key"), "roots_file": str(cert)}))
+        operators.chmod(0o600)
+
+        def operator_token(name):
+            return sign_in(name, "openid " + MANAGE, client="sync-admin")
 
         def configure(key):
             config.write_text(json.dumps({
@@ -82,11 +92,17 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, rev
                              "key_file": str(key), "roots_file": str(cert)}}))
             config.chmod(0o600)
 
-        def operator(command, expected, *more):
+        def operator(command, expected, *more, token=None, code=0):
+            """Alex is the operator, and signs in for each change."""
+            if command in SIGNED_IN:
+                token = token or operator_token("alex")
+                more = ("--operator-program", str(root / "bin" / OPERATOR), "--operator-config", str(operators), *more)
             done = subprocess.run([sys.executable, "-B", str(storage / "recovery_supervisor.py"), command, *options, *more],
-                                  capture_output=True, text=True, timeout=40)
+                                  input=token or "", capture_output=True, text=True, timeout=40)
+            assert not token or token not in done.stdout + done.stderr
             answer = json.loads(done.stdout)
-            assert (done.returncode, answer["state"]) == (0, expected), (command, answer, done.stderr)
+            assert (done.returncode, answer.get("state")) == (code, expected), (command, answer, done.stderr)
+            return answer
 
         def serve():
             child = subprocess.Popen([sys.executable, "-B", str(storage / "gateway_launcher.py"), *options, "--gateway-program",
@@ -163,15 +179,33 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, rev
             assert phone.ask("epoch") == {"ok": {"epoch": epoch}}
             say("the whole program refuses a mixed-up person, device or scope, and a revoked sign-in at once.")
 
-            operator("remove-device", "locked-out", "--account", "alex", "--device", "laptop")
+            # Being signed in is not enough, and neither is being the operator.
+            ended = operator_token("alex")
+            revoke(ended, "sync-admin")
+            for token in (operator_token("blair"), sign_in("alex"), ended):
+                operator("remove-device", "not-signed-in", "--account", "alex", "--device", "laptop", token=token, code=3)
+                operator("release", "not-signed-in", token=token, code=3)
+            assert laptop.read() == ["from-phone", "from-laptop"]
+            assert phone.ask("epoch", token=operator_token("alex")) == {"error": "unauthenticated"}
+            say("only the named operator, signed in through the operators' app, can change the approved devices.")
+
+            operator("remove-device", "closed", "--account", "alex", "--device", "laptop")
             last, _ = child.communicate(timeout=20)
             assert (json.loads(last.splitlines()[-1])["state"], child.returncode) == ("superseded", 1)
             child, epoch = serve()
             # The laptop's owner is still signed in.
             assert laptop.read() == {"error": "unauthenticated"}
             assert phone.read() == ["from-phone", "from-laptop"] and "ok" in phone.write("later", epoch)
-            child.terminate()
-            assert child.wait(timeout=20) == 0
+            operator("lock-out", "locked-out")
+            assert child.wait(timeout=20) == 1
+            blocked = subprocess.run([sys.executable, "-B", str(storage / "gateway_launcher.py"), *options, "--gateway-program",
+                                      str(root / "bin" / GATEWAY), "--config", str(config)],
+                                     capture_output=True, text=True, timeout=60)
+            assert (blocked.returncode, json.loads(blocked.stdout)["state"]) == (1, "locked-out")
+            operator("release", "closed")
+            history = operator("devices", None)["history"]
+            assert {h["operator"] for h in history if h["action"] in ("approve", "remove", "release")} == {subjects["alex"]}
+            say("a lock-out survives a restart until the operator ends it, and the ledger names the operator.")
 
             # Identity does not know this key, so nobody can be checked and nobody gets in.
             configure(keys / "unregistered.key")
