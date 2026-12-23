@@ -12,6 +12,8 @@ Requests to Identity are limited, so that one caller cannot use it up for everyo
 
 List a client as `Person`, `Service` or `Intermediary`. An intermediary, such as Mesh, calls for someone else. The verified `Principal` then names the real caller in `Subject` and sets `Intermediary`.
 
+`SignedInAt` is when that person last signed in. Renewing a token does not change it, so a service can require a new sign-in before a risky action: refuse an old time, and let the app sign the person in again with `prompt=login`.
+
 `cmd/client-key` makes a key file and prints its public half for registration. See [signing in with a key](../../../docs/SERVICE-ACCESS-TOKENS.md#signing-in-with-a-key).
 
 A verified token is not permission. The service must still decide whether that caller may do this.
