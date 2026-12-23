@@ -15,6 +15,9 @@ PASSKEY = "webauthn-passwordless"
 MIN_PASSWORD = 15
 SIGN_IN, FORMS, SECOND, NO_GRANT = "identity sign-in", "identity sign-in forms", "identity second step", "identity no password grant"
 EVENT_DAYS = 30
+# For each set-up step. In the engine's 5 minutes, few people can write down 12 codes. Afterwards it shows
+# a new list, and the one on paper is worthless. This is as long as a whole sign-in may take.
+STEP_SECONDS = 1800
 EVENTS = ("LOGIN", "LOGIN_ERROR", "LOGOUT", "UPDATE_CREDENTIAL", "UPDATE_CREDENTIAL_ERROR", "REMOVE_CREDENTIAL", "REMOVE_CREDENTIAL_ERROR",
           "UPDATE_EMAIL", "USER_DISABLED_BY_TEMPORARY_LOCKOUT", "REFRESH_TOKEN_ERROR", "CLIENT_LOGIN_ERROR")
 
@@ -72,6 +75,7 @@ def build_space(space, host, title):
         "registrationAllowed": False, "editUsernameAllowed": False, "duplicateEmailsAllowed": False, "loginWithEmailAllowed": True,
         # Reading someone's mail is not enough to take over the account.
         "resetPasswordAllowed": False,
+        "accessCodeLifespanUserAction": STEP_SECONDS,
         "rememberMe": False, "revokeRefreshToken": True, "refreshTokenMaxReuse": 0,
         "passwordPolicy": f"length({MIN_PASSWORD}) and maxLength(128) and notUsername(undefined) and notEmail(undefined)",
         # A pause, never a permanent lock, so that a stranger cannot shut someone out for good.

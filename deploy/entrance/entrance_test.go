@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -239,5 +240,34 @@ func TestIdentityIsDown(t *testing.T) {
 	r.entrance = newEntrance("identity.example.org", "personal", nowhere)
 	if got := r.ask("GET", form, me, ""); got != 502 {
 		t.Errorf("down: %d", got)
+	}
+}
+
+func TestASignInUnderWaySurvivesAClosedBrowser(t *testing.T) {
+	sent := []string{
+		"AUTH_SESSION_ID=abc.def;Version=1;Path=/realms/personal/;Secure;HttpOnly;SameSite=None",
+		"KC_RESTART=ghi;Version=1;Path=/realms/personal/;Secure;HttpOnly;SameSite=None",
+		"KC_AUTH_SESSION_HASH=jkl;Version=1;Path=/realms/personal/;Max-Age=60;Secure;SameSite=None",
+		"KC_RESTART=;Version=1;Path=/realms/personal/;Max-Age=0;Secure;HttpOnly;SameSite=None",
+		"KEYCLOAK_IDENTITY=mno;Version=1;Path=/realms/personal/;Secure;HttpOnly;SameSite=None",
+		"KEYCLOAK_SESSION=pqr;Version=1;Path=/realms/personal/;Max-Age=36000;Secure;SameSite=None",
+		"AUTH_SESSION_ID=;Expires=Thu, 01 Jan 1970 00:00:10 GMT;Path=/realms/personal/",
+	}
+	want := append([]string{}, sent...)
+	want[0] += ";Max-Age=1800"
+	want[1] += ";Max-Age=1800"
+	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for _, line := range sent {
+			w.Header().Add("Set-Cookie", line)
+		}
+	}))
+	defer identity.Close()
+	at, _ := url.Parse(identity.URL)
+	q := httptest.NewRequest("GET", "http://web/realms/personal/login-actions/authenticate", nil)
+	q.Header.Set("X-Forwarded-For", me)
+	w := httptest.NewRecorder()
+	newEntrance("identity.example.org", "personal", at).ServeHTTP(w, q)
+	if got := w.Header()["Set-Cookie"]; !slices.Equal(got, want) {
+		t.Fatalf("got %q", got)
 	}
 }

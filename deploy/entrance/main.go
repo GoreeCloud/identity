@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,7 +38,27 @@ const (
 	secretBurst, secretRefill = 8, 10 * time.Minute
 	// Identity also pauses an account after two wrong tries within a second.
 	secretGap = 1200 * time.Millisecond
+
+	// How long a sign-in may take. Identity itself forgets it after this time.
+	signInTime = 30 * time.Minute
 )
+
+// A phone may close the browser while its owner looks something up. Cookies
+// without a lifetime are then gone, and the sign-in cannot go on. These two only
+// find the sign-in that is under way. The one that keeps a person signed in is not here.
+var underWay = map[string]bool{"AUTH_SESSION_ID": true, "KC_RESTART": true}
+
+// keepSignIn gives those cookies a lifetime, unless Identity set or ended one.
+func keepSignIn(answer *http.Response) error {
+	lines := answer.Header["Set-Cookie"]
+	for i, line := range lines {
+		cookie, err := http.ParseSetCookie(line)
+		if err == nil && underWay[cookie.Name] && cookie.Value != "" && cookie.MaxAge == 0 && cookie.RawExpires == "" {
+			lines[i] = line + ";Max-Age=" + strconv.Itoa(int(signInTime.Seconds()))
+		}
+	}
+	return nil
+}
 
 type entrance struct {
 	host, space  string
@@ -70,8 +91,9 @@ func newEntrance(host, space string, identity *url.URL) *entrance {
 			r.Out.Header.Set("X-Forwarded-Proto", "https")
 			r.Out.Header.Set("X-Forwarded-Host", host)
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
-		ErrorLog:     log.New(io.Discard, "", 0),
+		ModifyResponse: keepSignIn,
+		ErrorHandler:   func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
+		ErrorLog:       log.New(io.Discard, "", 0),
 	}
 	return e
 }

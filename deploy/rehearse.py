@@ -163,6 +163,8 @@ class Browsers:
         self.on(name, NEW_PASSWORD)
         self.press(name, NEW_PASSWORD + " [type=submit]", {"[name=password-new]": chosen, "[name=password-confirm]": chosen})
         self.on(name, NEW_PASSKEY)
+        self.ask("closed", name)  # The phone closed the browser. The set-up goes on where it was.
+        self.on(name, NEW_PASSKEY)
         self.press(name, NEW_PASSKEY)
         codes = ONE_CODE.findall(self.on(name, NEW_CODES))
         self.press(name, "#kcRecoveryCodesConfirmationCheck")
@@ -444,6 +446,16 @@ def check_rules():
         assert identity.differences(admin) == []
     tool("check")
     passed("the check notices 13 kinds of changed rules")
+
+    # As after an upgrade from a version with older rules.
+    with identity.full_access() as admin:
+        space = "/" + identity.SPACE
+        admin(space, method="PUT", payload={**admin.get(""), "accessCodeLifespanUserAction": 300, "loginTheme": ""}, expected=(204,))
+    tool("check", refused="accessCodeLifespanUserAction")
+    assert sorted(re.findall(r"\w+", tool("update-rules"))) == ["Updated", "accessCodeLifespanUserAction", "loginTheme"]
+    tool("check")
+    assert "nothing was different" in tool("update-rules")
+    passed("an upgraded installation takes over changed rules")
 
 
 def rehearse(archive, client_key, entrance, restart_docker=False):

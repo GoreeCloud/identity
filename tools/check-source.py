@@ -82,6 +82,7 @@ print("Official Identity icon verified.")
 # Identity's own sign-in pages are adapted from these. When an engine update changes one, compare it
 # with the page of the same name in deploy/theme, carry over what matters, and only then change its line.
 adapted = {
+    "base/login/error.ftl": "1a358dc521c16ac678d72de5dfa1a4fa356f2fb0e532cadfffcc6e6caa283bc3",
     "base/login/login-page-expired.ftl": "df4e9795782f512c97f67fdaa08cd382f1c300639bbc87a27cab302e08f3078c",
     "keycloak.v2/login/login-recovery-authn-code-config.ftl": "e6798762c028b72a4ee0fd3a9b46028e3b9e59e0ea62c9286fa6c08392ee439e",
     "keycloak.v2/login/login-recovery-authn-code-input.ftl": "5b53dea88679a27c4436bd71e773e21e1721f8c75c86137031d21fe0c5429670",
