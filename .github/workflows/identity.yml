@@ -240,6 +240,10 @@ jobs:
           tail -n 40 ~/.local/share/goreecloud/mesh-trial/state/logs/* || true
           docker logs --tail 40 goreecloud-mesh-trial-identity-1 || true
           docker logs --tail 20 goreecloud-mesh-trial-database-1 || true
+      - name: Rehearse the installation on one server
+        env:
+          IDENTITY_CLIENT_KEY: ${{ runner.temp }}/signed-client/client-key
+        run: python3 deploy/rehearse.py
       - name: Distribution inventory and vulnerability qualification
         run: bash tools/scan-distribution.sh
       - name: Retain non-sensitive qualification evidence

@@ -2,7 +2,7 @@
 
 // Command client-key makes the key a service uses to sign in to Identity.
 //
-// It prints only the public half, contacts no server, and never replaces a file.
+// It never prints the private half, contacts no server, and never replaces a file.
 package main
 
 import (
@@ -17,7 +17,9 @@ import (
 
 const usage = `usage:
   client-key new --out FILE                   make a key and print its public half
-  client-key public --key FILE [--next FILE]  print the public half of one or two keys`
+  client-key public --key FILE [--next FILE]  print the public half of one or two keys
+  client-key proof --key FILE --client ID --issuer URL
+                                              print one proof, which works once within a minute`
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -32,13 +34,17 @@ func run(args []string, out io.Writer) error {
 	}
 	flags := flag.NewFlagSet("client-key", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	path, current, next := new(string), new(string), new(string)
+	path, current, next, client, issuer := new(string), new(string), new(string), new(string), new(string)
 	switch args[0] {
 	case "new":
 		flags.StringVar(path, "out", "", "")
 	case "public":
 		flags.StringVar(current, "key", "", "")
 		flags.StringVar(next, "next", "", "")
+	case "proof":
+		flags.StringVar(current, "key", "", "")
+		flags.StringVar(client, "client", "", "")
+		flags.StringVar(issuer, "issuer", "", "")
 	default:
 		return errors.New(usage)
 	}
@@ -65,6 +71,14 @@ func run(args []string, out io.Writer) error {
 			return fmt.Errorf("%s is not a P-256 key file that only its owner can read", name)
 		}
 		keys = append(keys, key)
+	}
+	if args[0] == "proof" {
+		proof, err := keys[0].Proof(*client, *issuer)
+		if err != nil {
+			return errors.New("name the client and the exact https issuer")
+		}
+		_, err = fmt.Fprintln(out, proof)
+		return err
 	}
 	set, err := accesstoken.PublicKeys(keys...)
 	if err != nil {

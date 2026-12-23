@@ -12,7 +12,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const reply = value => process.stdout.write(JSON.stringify(value) + "\n");
-const { caFile, callback } = JSON.parse((await lines.next()).value);
+// at: where to find a host name in this run, such as "identity.example.org:443 127.0.0.1:8443".
+const { caFile, callback, at } = JSON.parse((await lines.next()).value);
 const binary = process.env.GC_CHROME_BIN || ["google-chrome", "chromium", "chromium-browser"]
     .find(x => spawnSync("which", [x], { stdio: "ignore" }).status === 0);
 assert(binary, "Set GC_CHROME_BIN to an installed, reviewed Chromium executable");
@@ -22,6 +23,7 @@ const pin = createHash("sha256").update(key).digest("base64");
 const profile = await mkdtemp(join(tmpdir(), "identity-sign-in-"));
 const chromium = spawn(binary, ["--headless=new", "--disable-dev-shm-usage", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
     "--disable-extensions", "--disable-background-networking", "--ignore-certificate-errors-spki-list=" + pin,
+    ...(at ? ["--host-resolver-rules=MAP " + at] : []),
     "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
 
 async function until(check, message, ms = 15000) {
@@ -119,7 +121,8 @@ const actions = {
     },
     async passkeys({ name }) {
         const page = pages.get(name);
-        return { count: (await page.send("WebAuthn.getCredentials", { authenticatorId: page.device })).credentials.length };
+        const { credentials } = await page.send("WebAuthn.getCredentials", { authenticatorId: page.device });
+        return { count: credentials.length, sites: credentials.map(c => c.rpId) };
     },
     async go({ name, url }) {
         const page = pages.get(name);
