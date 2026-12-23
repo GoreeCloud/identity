@@ -26,7 +26,7 @@ Exact development revision `e9725a4497e40b72ec43640dd2d3105500507ab4` passed bot
 | Application-local sign-out and SSO re-entry | Server-side session deletion, stale-cookie rejection and unaffected other account |
 | Explicit fresh authentication and failed sign-in recovery | Passed in both database fixtures at the exact qualified baseline. |
 | Access-token profile for services | Approved rules, offline registration generator, reference check, and an engine fixture that also tests Mesh's and Notify's verifiers; see [Access tokens for services](SERVICE-ACCESS-TOKENS.md); no real service uses it |
-| Account security | Proposed rules for passkeys, recovery codes, lockout and starting an account over; offline generator; tested in Chromium with a simulated passkey device; see [Account security](ACCOUNT-SECURITY.md); no Space uses them |
+| Account security | Approved rules for passkeys, recovery codes, lockout and starting an account over; offline generator; tested in Chromium with a simulated passkey device; see [Account security](ACCOUNT-SECURITY.md); no Space uses them |
 | SAML and federation | Imported engine capabilities; not independently product-qualified |
 | Actual app integration, production session store, native UI and MIPS | Not accepted; qualification fixtures must not be deployed |
 | License and security evidence | Historical baseline: seven reviewed notices, 509 matching archive files, 993 SBOM components, zero reported vulnerabilities; not full redistribution or security clearance |

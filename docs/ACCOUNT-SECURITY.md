@@ -2,10 +2,10 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 0.1 (development draft) |
 | Last edited | 2026-12-23T03:10:00+00:00 |
-| Status | Proposed, not yet approved by the founder; tested only in disposable fixtures; no deployment |
+| Status | Approved by the founder on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/ACCOUNT-SECURITY.md |
 
 These rules say how people sign in to an Identity Space, what happens when someone guesses a password, and how a person gets back in. [Sign In with Identity](SIGN-IN-WITH-IDENTITY.md) covers the app's side.
