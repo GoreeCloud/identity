@@ -92,7 +92,7 @@ The browser trusts only the key of that run's own server. All other certificate 
 
 ## Not covered yet
 
-- **A missing record.** In one of about 80 test runs, the sign-in history did not show that an account had been paused, although the pause worked. The cause is unknown. Do not rely on that record as the only warning.
+- **A missing record.** In one of about 50 test runs, the sign-in history did not show that an account had been paused, although the pause worked. The cause is unknown. Do not rely on that record as the only warning.
 - **Real devices.** Phones, security keys, screen readers and languages other than English are untested.
 - **Common passwords.** The engine can refuse passwords from a list, but no list has been chosen.
 - **Targeted lockout.** Someone who knows a username can keep that account paused, passkey included. Limiting requests by network address belongs in front of Identity.
