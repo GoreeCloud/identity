@@ -25,6 +25,7 @@ from open_sync_program import check_program
 
 READ, WRITE, OTHER_SERVICE = "opensync.state.read", "opensync.state.write", "mesh.status.read"
 BOTH = f"openid {READ} {WRITE}"
+MANAGE = "opensync.devices.manage"
 CALLBACK = "http://127.0.0.1:18773/callback"
 MAIN, OTHER = "identity-sync-main-ci", "identity-sync-other-ci"
 INSTANCE = "fixture-home"
@@ -70,20 +71,23 @@ def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_adm
                            "firstName": "Sync", "lastName": "Fixture",
                            "credentials": [{"type": "password", "value": password, "temporary": False}]}
                           for name, password in people[realm].items()]})
-            scopes = [READ, WRITE, OTHER_SERVICE]
+            scopes = [READ, WRITE, OTHER_SERVICE, MANAGE]
             admin(realm, "/clients", expected=201, payload={**build_api("opensync", public_keys=public), "enabled": True})
             admin(realm, "/clients", expected=201, payload={**build_api("mesh"), "enabled": True, "secret": secrets.token_urlsafe(48)})
             for scope in scopes:
                 admin(realm, "/client-scopes", expected=201, payload=build_scope(scope))
             admin(realm, "/clients", expected=201,
-                  payload={**build_person_client("sync-app", "native", CALLBACK, scopes), "enabled": True})
-            admin(realm, "/clients", expected=201, payload={**build_service_client("sync-worker", scopes), "enabled": True,
+                  payload={**build_person_client("sync-app", "native", CALLBACK, [READ, WRITE, OTHER_SERVICE]), "enabled": True})
+            # Operators use an app of their own, so an everyday sign-in never carries this permission.
+            admin(realm, "/clients", expected=201,
+                  payload={**build_person_client("sync-admin", "native", CALLBACK, [MANAGE]), "enabled": True})
+            admin(realm, "/clients", expected=201, payload={**build_service_client("sync-worker", [READ, WRITE, OTHER_SERVICE]), "enabled": True,
                                                            "secret": worker_secret})
 
-        def sign_in(name, scope=BOTH, realm=MAIN):
+        def sign_in(name, scope=BOTH, realm=MAIN, client="sync-app"):
             verifier, state, nonce = (secrets.token_urlsafe(48) for _ in range(3))
             agent = new_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-            query = {"client_id": "sync-app", "response_type": "code", "scope": scope, "redirect_uri": CALLBACK,
+            query = {"client_id": client, "response_type": "code", "scope": scope, "redirect_uri": CALLBACK,
                      "state": state, "nonce": nonce, "code_challenge": challenge(verifier), "code_challenge_method": "S256"}
             form = LoginForm()
             form.feed(request(endpoint(realm, "auth") + "?" + urllib.parse.urlencode(query), client=agent, accept="text/html").decode())
@@ -97,7 +101,7 @@ def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_adm
             args = urllib.parse.parse_qs(location.query)
             assert args.get("state") == [state] and len(args.get("code", [])) == 1
             return json.loads(request(endpoint(realm, "token"), data={
-                "grant_type": "authorization_code", "client_id": "sync-app", "redirect_uri": CALLBACK,
+                "grant_type": "authorization_code", "client_id": client, "redirect_uri": CALLBACK,
                 "code": args["code"][0], "code_verifier": verifier}))
 
         def token(*args, **kwargs):
@@ -244,6 +248,6 @@ def qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_adm
         path = user_path("blair")
         admin(MAIN, path, payload={**json.loads(admin(MAIN, path)), "enabled": True}, method="PUT", expected=204)
         check_program(checkout, programs, base + "/realms/" + MAIN, cert, Path(folder), token, subjects,
-                      lambda bearer: request(endpoint(MAIN, "revoke"), data={
-                          "client_id": "sync-app", "token": bearer, "token_type_hint": "access_token"}),
+                      lambda bearer, client="sync-app": request(endpoint(MAIN, "revoke"), data={
+                          "client_id": client, "token": bearer, "token_type_hint": "access_token"}),
                       lambda text: print(LABEL + text, flush=True))
