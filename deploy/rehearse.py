@@ -268,6 +268,16 @@ def check_entrance(web):
         assert status == 302 and web.ask(headers["Location"], address=address)[0] == 200
     passed("anyone can open the sign-in page, without a private network")
 
+    # Identity's own look, with nothing from another site and without the engine's style library.
+    body = web.ask(web.ask("/")[1]["Location"])[2]
+    linked = [html.unescape(at) for at in re.findall(r'<(?:link|script|img)[^>]+?(?:href|src)="([^"]+)"', body)]
+    style, = [at for at in linked if at.endswith(".css")]
+    assert f"/login/{identity.THEME}/css/identity.css" in style and all(at.startswith("/resources/") for at in linked), linked
+    for at in (*linked, style.replace("css/identity.css", "img/print.svg")):
+        assert web.ask(at, address=web.others)[0] == 200, at
+    assert body.index('id="authenticateWebAuthnButton"') < body.index('id="kc-form-login"'), "the passkey must come first"
+    passed("the sign-in page has Identity's own look and loads nothing from elsewhere")
+
     # Only the web port and the health port. In particular, no port for a cluster.
     table = docker("exec", f"{identity.PROJECT}-identity-1", "cat", "/proc/net/tcp", "/proc/net/tcp6")
     open_at = {line.split()[1] for line in table.splitlines() if line.split()[3] == "0A"}
@@ -337,7 +347,7 @@ def check_rules():
         live = admin.get("")
         for name, value in (("passwordPolicy", "length(8)"), ("registrationAllowed", True), ("resetPasswordAllowed", True), ("bruteForceProtected", False),
                             ("webAuthnPolicyPasswordlessUserVerificationRequirement", "preferred"), ("webAuthnPolicyPasswordlessRpId", "goreecloud.com"),
-                            ("browserFlow", "browser"), ("directGrantFlow", "direct grant"), ("eventsExpiration", 0)):
+                            ("browserFlow", "browser"), ("directGrantFlow", "direct grant"), ("eventsExpiration", 0), ("loginTheme", "keycloak.v2")):
             admin(space, method="PUT", payload={**live, name: value}, expected=(204,))
             assert name in identity.differences(admin), name
             admin(space, method="PUT", payload=live, expected=(204,))
@@ -358,7 +368,7 @@ def check_rules():
         admin(action, method="PUT", payload=now, expected=(204,))
         assert identity.differences(admin) == []
     tool("check")
-    passed("the check notices 12 kinds of changed rules")
+    passed("the check notices 13 kinds of changed rules")
 
 
 def rehearse(archive, client_key, entrance, restart_docker=False):

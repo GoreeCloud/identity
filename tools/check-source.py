@@ -78,3 +78,28 @@ official_icon = {
 for rel, want in official_icon.items():
     assert hashlib.sha256((root / rel).read_bytes()).hexdigest() == want, rel
 print("Official Identity icon verified.")
+
+# Identity's own sign-in pages are adapted from these. When an engine update changes one, compare it
+# with the page of the same name in deploy/theme, carry over what matters, and only then change its line.
+adapted = {
+    "base/login/login-page-expired.ftl": "df4e9795782f512c97f67fdaa08cd382f1c300639bbc87a27cab302e08f3078c",
+    "keycloak.v2/login/login-recovery-authn-code-config.ftl": "e6798762c028b72a4ee0fd3a9b46028e3b9e59e0ea62c9286fa6c08392ee439e",
+    "keycloak.v2/login/login-recovery-authn-code-input.ftl": "5b53dea88679a27c4436bd71e773e21e1721f8c75c86137031d21fe0c5429670",
+    "keycloak.v2/login/login-update-password.ftl": "0cea2ddf59acc4ac36c7d849dc7c1a554466cf0cc6679f18ae08daee28f6258e",
+    "keycloak.v2/login/login.ftl": "c9ec5c28a14aa30f0d6887044f431c2c04cbe1ad7732c1bf4a1c3c89250efe31",
+    "base/login/passkeys.ftl": "64acd32cc34fa1e4537912f0c54e1730bb8b7b29d04640804c8bf7a6029a2f01",
+    "keycloak.v2/login/select-authenticator.ftl": "3cababacc4afd962255ee44484f0fb988a1832756abee167327fd7eb7ba91cc3",
+    "keycloak.v2/login/template.ftl": "6221a3176c73a3fd67abc97076deb9cef112378ce157735a78bd865800315b37",
+    "keycloak.v2/login/webauthn-authenticate.ftl": "ae2875d95b7bb289d6ffcf6f24322b74bdcd1e7ed96ff5df8e91d221073b15dd",
+    "keycloak.v2/login/webauthn-error.ftl": "9a67cf7ee269b6a5dbdd7eb9ffca1247204b885938ec8dde10a4e980c0e6cfa5",
+    "keycloak.v2/login/webauthn-register.ftl": "6d14779fc5fedec2e22032520edc4df0f3b566fc17bea38acdd113c456ea5e26",
+}
+own = root / "deploy/theme/goreecloud/login"
+assert {path.name for path in own.glob("*.ftl")} == {name.rsplit("/", 1)[1] for name in adapted}
+for name, want in adapted.items():
+    assert hashlib.sha256((theme / name).read_bytes()).hexdigest() == want, "compare with the engine's new " + name
+for path in own.rglob("*"):
+    if path.is_file():
+        text = path.read_text(encoding="utf-8").replace("http://www.w3.org/2000/svg", "")
+        assert not re.search(r"(?:https?:)?//[a-z0-9-]+\.[a-z]", text), ("a page loads something from elsewhere", path)
+print("Identity's own sign-in pages match the engine pages they were adapted from.")
