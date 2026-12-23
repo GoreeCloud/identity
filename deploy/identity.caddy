@@ -15,12 +15,21 @@
 		@own path /ready /signed-out
 		header @own {
 			Content-Type "text/html; charset=utf-8"
-			Content-Security-Policy "default-src 'none'; style-src 'sha256-@STYLE_HASH@'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'sha256-@STYLE_HASH@'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 			Referrer-Policy no-referrer
 			X-Content-Type-Options nosniff
 			Cache-Control no-store
 			Strict-Transport-Security max-age=31536000
 		}
+		header /icon.svg {
+			Content-Type image/svg+xml
+			Content-Security-Policy "default-src 'none'"
+			X-Content-Type-Options nosniff
+			Cache-Control max-age=86400
+		}
+		respond /icon.svg <<SVG
+			@ICON@
+			SVG 200
 		@ready {
 			path /ready
 			query code=*
@@ -53,7 +62,7 @@
 	handle_errors {
 		header {
 			Content-Type "text/html; charset=utf-8"
-			Content-Security-Policy "default-src 'none'; style-src 'sha256-@STYLE_HASH@'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'sha256-@STYLE_HASH@'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 			Referrer-Policy no-referrer
 			X-Content-Type-Options nosniff
 			Cache-Control no-store

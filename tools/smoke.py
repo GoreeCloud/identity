@@ -189,6 +189,16 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             assert "<title>Welcome to GoreeCloud Identity</title>" in welcome
             assert '<p class="kc-brand">GoreeCloud Identity</p>' in welcome
             assert "/logo.svg" not in welcome and "/background.svg" not in welcome
+            favicon = (root / "engines/keycloak/themes/src/main/resources/theme/keycloak/common/resources/img/favicon.ico").read_bytes()
+
+            def check_tab_icon(page):
+                """A page must show the official icon in the browser tab, not the upstream one."""
+                link, = re.findall(r'<link rel="(?:shortcut )?icon" href="([^"]+)"', page)
+                # The welcome page gives a relative address, the login page an absolute one.
+                icon = urllib.parse.urlsplit(urllib.parse.urljoin(base + "/", link)).path
+                assert request(icon, accept="*/*") == favicon, ("Unexpected browser tab icon", link)
+
+            check_tab_icon(welcome)
             print("Discovery, admin authentication/denial, console exclusion and text-first welcome branding passed.", flush=True)
 
             realm = "identity-ci"
@@ -232,6 +242,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
                 form = LoginForm()
                 page = request(auth_path + "?" + query, accept="text/html", client=browser).decode()
                 assert "GoreeCloud Identity</span>" in page, "Sanitized product display name missing"
+                check_tab_icon(page)
                 form.feed(page)
                 assert form.action, "Browser login form missing"
                 action = urllib.parse.urlsplit(urllib.parse.urljoin(base, form.action))

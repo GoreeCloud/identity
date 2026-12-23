@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.10 |
+| Internal document revision | rev.11 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-14T14:57:25+00:00 |
+| Last edited | 2026-12-23T12:00:00+00:00 |
 | Status | Development evidence; redistribution clearance outstanding |
 | Owning source | GoreeCloud/identity/docs/DISTRIBUTION-RIGHTS.md |
 
@@ -129,3 +129,7 @@ All 55 local regression tests, source, syntax and diff checks passed, including 
 - Complete independent review, signing, operational MIPS and release gates. Do not publish runtime distribution artifacts or assert Stable/Anchor on this evidence.
 
 This document consolidates existing retained evidence and a scoped source/inventory comparison. No license change, asset deletion, new third-party source download or distribution publication was performed.
+
+## Browser tab icon replaced
+
+On December 23, 2026 the founder approved the official Identity icon. Its source is `products/identity` in [brand-assets](https://github.com/GoreeCloud/brand-assets). It replaces the upstream favicon at `keycloak/common/resources/img/favicon.ico`, which the login and welcome pages use. The path is unchanged, so themes that refer to it still work. `tools/check-source.py` pins the exact file, and the smoke test checks that the welcome and login pages serve it. This closes the favicon point above. Trademark clearance of the new icon was not checked, and the other open points remain.

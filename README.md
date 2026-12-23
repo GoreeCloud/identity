@@ -1,10 +1,12 @@
+<img src="deploy/icon.svg" alt="" width="96" height="96">
+
 # GoreeCloud Identity
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T07:00:00+00:00 |
+| Last edited | 2026-12-23T12:00:00+00:00 |
 | Status | Development candidate; not release-qualified |
 | Owning source | GoreeCloud/identity/README.md |
 
