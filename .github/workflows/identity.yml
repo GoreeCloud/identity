@@ -188,7 +188,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/open-sync
-          ref: 2a54247819dba0c1296354dd42426a2483def707
+          ref: dbf8d82b2bd79be25b33af4c578d2feb6c8fe982
           path: .open-sync-review
           persist-credentials: false
       - name: Build the pinned Open Sync test service and program
@@ -198,7 +198,7 @@ jobs:
           POSTGRES: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 2a54247819dba0c1296354dd42426a2483def707
+          test "$(git rev-parse HEAD)" = dbf8d82b2bd79be25b33af4c578d2feb6c8fe982
           rustup toolchain install 1.99.1 --profile minimal
           build() { (cd "$1"; shift; cargo fetch --locked; cargo build --locked --offline "$@"); }
           build adapters/identity --example identity_check
