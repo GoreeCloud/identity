@@ -173,6 +173,21 @@ jobs:
           docker rm "$image"
           printf '#!/bin/sh\nexec "%s/dotnet" "%s" --engine-check\n' "$RUNNER_TEMP/notify-dotnet" "$PWD/$tests/bin/Release/net10.0/Notify.Postgres.Tests.dll" > "$RUNNER_TEMP/notify-token-verifier"
           chmod +x "$RUNNER_TEMP/notify-token-verifier"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/open-sync
+          ref: 1b06fc7729fe0ade81a4a4713f8db0116050db3f
+          path: .open-sync-review
+          persist-credentials: false
+      - name: Build the pinned Open Sync test service
+        working-directory: .open-sync-review/adapters/identity
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 1b06fc7729fe0ade81a4a4713f8db0116050db3f
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo fetch --locked
+          cargo build --locked --offline --example identity_check
+          cp target/debug/examples/identity_check "$RUNNER_TEMP/open-sync-identity-check"
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -189,6 +204,7 @@ jobs:
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
           IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
           IDENTITY_CI_SHIELD_WEB: ${{ runner.temp }}/goreeshield-web
+          IDENTITY_CI_OPEN_SYNC: ${{ runner.temp }}/open-sync-identity-check
         run: python3 tools/smoke.py
       - name: MariaDB authentication, persistence and isolated recovery
         env:
@@ -200,6 +216,7 @@ jobs:
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
           IDENTITY_CI_SHIELD_CHECK: ${{ runner.temp }}/goreeshield-identity-check
           IDENTITY_CI_SHIELD_WEB: ${{ runner.temp }}/goreeshield-web
+          IDENTITY_CI_OPEN_SYNC: ${{ runner.temp }}/open-sync-identity-check
         run: python3 tools/smoke-mariadb.py
       - name: Rehearse the private trial
         env:
