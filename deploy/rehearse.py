@@ -197,10 +197,28 @@ def ask_entrance(path, method="GET", address="198.51.100.7"):
         line.close()
 
 
+def settle(quiet=4, limit=60):
+    """Wait until this machine's network stops changing.
+
+    Starting a container adds a network interface, and its address is ready only
+    seconds later. Chromium drops the page that it is loading at that moment.
+    """
+    last, since, end = None, time.monotonic(), time.monotonic() + limit
+    while time.monotonic() - since < quiet:
+        assert time.monotonic() < end, "the network does not settle"
+        now = [identity.run("ip", "-o", *what) for what in (("link",), ("addr",), ("route",))]
+        # Lifetimes count down all the time.
+        now = [re.sub(r"(valid_lft|preferred_lft|expires) \S+", "", text) for text in now]
+        if now != last:
+            last, since = now, time.monotonic()
+        time.sleep(0.25)
+
+
 def fresh_allowance():
     """This whole rehearsal comes from two addresses. Forget their password tries."""
     docker("restart", f"{identity.PROJECT}-entrance-1")
     identity.healthy()
+    settle()
 
 
 def guess(web, address, who, word):
@@ -359,6 +377,7 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
             web = WebServer(Path(folder))
             check_entrance(web)
             check_rights()
+            settle()
             with test_service(["node", str(ROOT / "tools/sign-in-browser.mjs")], {"callback": "https://unused.invalid/", "at": f"{HOST}:443 {web.family}:443"},
                               web.certificate) as service:
                 people(web, Browsers(service), install, restart_docker)
@@ -497,6 +516,7 @@ def people(web, on, install, restart_docker):
     tool("restore", saved)
     tool("check")
     assert sorted(json.loads(web.ask(AT + "/protocol/openid-connect/certs")[2])["keys"], key=str) == sorted(json.loads(keys)["keys"], key=str)
+    settle()
     listed = tool("people")
     assert "alex: passkeys: new phone" in listed and "blair" not in listed, listed
     on.visit("kept")
