@@ -93,7 +93,8 @@ const actions = {
     // altered: a browser that uses that device's key directly and reports "present", which means
     // no fingerprint, face or PIN, "verified", or "copied", which is verified but with an old
     // use counter. Only the server is left to refuse.
-    async open({ name, device = false, like, altered }) {
+    // silent: the first request for a new passkey gets no answer at all, as with some password apps.
+    async open({ name, device = false, like, altered, silent = false }) {
         const { browserContextId } = await send("Target.createBrowserContext");
         const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
         const { sessionId: session } = await send("Target.attachToTarget", { targetId, flatten: true });
@@ -106,6 +107,11 @@ const actions = {
             page.device = (await page.send("WebAuthn.addVirtualAuthenticator", { options: {
                 protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true,
                 isUserVerified: true, automaticPresenceSimulation: true } })).authenticatorId;
+        }
+        if (silent) {
+            await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+            await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `if (!sessionStorage.getItem("asked"))
+                navigator.credentials.create = () => { sessionStorage.setItem("asked", "1"); return new Promise(() => {}); }` });
         }
         if (like) {
             uses += 10; // One device counts all of its uses, whichever browser asks.

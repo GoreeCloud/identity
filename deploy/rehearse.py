@@ -151,13 +151,13 @@ class Browsers:
         self.password(name, who, word)
         self.press(name, "#kc-recovery-code-login-form [type=submit]", {CODE: codes[self.second_step(name) - 1]})
 
-    def enroll(self, name, who):
+    def enroll(self, name, who, silent=False):
         """The first sign-in, with only what the owner hands over."""
         note = identity.state("handover", who + ".txt")
         assert note.stat().st_mode & 0o777 == 0o600
         temporary, chosen = note.read_text().split("Temporary password: ")[1].strip(), secrets.token_urlsafe(24)
         note.unlink()
-        self.ask("open", name, device=True)
+        self.ask("open", name, device=True, silent=silent)
         self.visit(name)
         self.password(name, who, temporary)
         self.on(name, NEW_PASSWORD)
@@ -166,6 +166,12 @@ class Browsers:
         self.ask("closed", name)  # The phone closed the browser. The set-up goes on where it was.
         self.on(name, NEW_PASSKEY)
         self.press(name, NEW_PASSKEY)
+        if silent:  # Nobody answers. The page notices, and the next try works.
+            assert "did not answer" not in self.on(name, NEW_PASSKEY)
+            assert "did not answer" in self.ask("wait", name, selector="#noAnswer:not([hidden])", seconds=30)["text"]
+            self.press(name, "#askAgain")
+            self.on(name, NEW_PASSKEY + ":not([data-old] *)")
+            self.press(name, NEW_PASSKEY)
         codes = ONE_CODE.findall(self.on(name, NEW_CODES))
         self.press(name, "#kcRecoveryCodesConfirmationCheck")
         self.press(name, "#saveRecoveryAuthnCodesBtn")
@@ -553,7 +559,8 @@ def people(web, on, install, restart_docker):
     on.visit("home")
     on.on("home", FORM)
     assert on.ask("wait", "home", selector=SIGNED_IN, seconds=3).get("timeout"), "the old passkey or session still works"
-    word, codes = on.enroll("new phone", "alex")
+    word, codes = on.enroll("new phone", "alex", silent=True)
+    passed("when a passkey app never answers, the page says so and offers another try")
     passed("signing out and starting an account over work, and an account is never left with only a password")
 
     check_rules()

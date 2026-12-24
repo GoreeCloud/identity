@@ -107,6 +107,10 @@ To upgrade, run `backup`, `remove --confirm HOST`, `install` with the new ZIP, `
 
 Android may close a browser in the background, for example while its owner opens a password app. Cookies without a lifetime are then gone. The entrance therefore lets the two cookies of a sign-in that is under way live for 30 minutes, the time after which Identity forgets it anyway. The cookie that keeps a person signed in is unchanged, so after such a restart one tap on the passkey may be needed. **On a shared computer, finish or cancel a first sign-in before leaving:** within those 30 minutes, someone else could go on with it.
 
+## When a passkey app does not answer
+
+Some password apps save a new passkey but never tell the browser. The page would then wait in silence. After 12 seconds without an answer, while nothing else has the screen, it says so and offers another try. It cannot repair the app.
+
 ## Not covered yet
 
 - **Real devices, screen readers** and a public certificate. The rehearsal uses its own certificate authority.
