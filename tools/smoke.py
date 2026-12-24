@@ -30,6 +30,7 @@ from account_security_fixture import qualify_account_security
 from shield_choices_fixture import qualify_shield_choices
 from shield_sign_in_fixture import qualify_shield_sign_in
 from open_sync_fixture import qualify_open_sync
+from dav_devices_fixture import qualify_dav_devices
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -313,6 +314,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             qualify_shield_choices(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
             qualify_shield_sign_in(request, new_opener, LoginForm, base, fresh_token, cert, key)
             qualify_open_sync(request, new_opener, LoginForm, challenge, base, fresh_token, cert, key)
+            qualify_dav_devices(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
             token = fresh_token()
 
             # Administrative logout must revoke all of the user's server-side sessions,
