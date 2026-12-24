@@ -1,0 +1,5 @@
+FROM scratch
+# The file may have been built so that only its owner can use it.
+COPY --chmod=0555 gate /gate
+USER 65534:65534
+ENTRYPOINT ["/gate"]

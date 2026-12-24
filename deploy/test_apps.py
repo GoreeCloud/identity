@@ -19,10 +19,13 @@ class Live:
     """Answers the way the engine does, with its own additions."""
 
     def __init__(self, scopes, clients, roles=None):
+        parts = {n: next(m["config"]["usermodel.clientRoleMapping.clientId"] for m in c["protocolMappers"] if m["name"] == "own-roles")
+                 for n, c in clients.items() if roles and any(m["name"] == "own-roles" for m in c["protocolMappers"])}
         self.answers = {"/clients": [{**copy.deepcopy(c), "id": n, "attributes": {**c["attributes"], "realm_client": "false", "client.secret.creation.time": "1"},
                                       "authenticationFlowBindingOverrides": {}} for n, c in clients.items()],
                         "/client-scopes": [{**copy.deepcopy(s), "id": n} for n, s in scopes.items()],
-                        **{f"/clients/{n}/roles": [{"name": role} for role in (roles or {}).values()] for n in clients}}
+                        **{f"/clients/{n}/roles": [{"name": role} for role in (roles or {}).values()] for n in clients},
+                        **{f"/clients/{n}/scope-mappings": {"clientMappings": {of: {"mappings": [{"name": role} for role in roles.values()]}}} for n, of in parts.items() if n != of}}
 
     def get(self, path):
         return copy.deepcopy(self.answers[path])
@@ -98,6 +101,30 @@ class Apps(unittest.TestCase):
             with self.subTest(name):
                 self.assertFalse(identity.is_sender(app, live(**new)))
 
+    def test_an_app_behind_the_gate(self):
+        def client(**new):
+            return lambda record: record.update(new)
+
+        def attribute(name, value):
+            return lambda record: record["attributes"].update({name: value})
+
+        _, clients = identity.app_records(self.apps["search"], "app.example.org", {"search-web": {"keys": [key("A")]}})
+        record = clients["search-web"]
+        self.assertEqual((record["defaultClientScopes"], record["optionalClientScopes"], record["publicClient"]), (["basic"], [], False))
+        self.assertEqual([m["name"] for m in record["protocolMappers"]], ["client-id"])
+        for name, change in {
+            "another address": client(redirectUris=["https://other.example/sign-in/callback"]), "a public client": client(publicClient=True), "the name and email address": client(defaultClientScopes=["basic", "profile"]),
+            "sessions that never end": client(optionalClientScopes=["offline_access"]), "a shared secret": client(clientAuthenticatorType="client-secret"), "every right": client(fullScopeAllowed=True),
+            "another page after signing out": attribute("post.logout.redirect.uris", "https://other.example/"), "a longer token": attribute("access.token.lifespan", "86400"), "no proof key": attribute("pkce.code.challenge.method", ""),
+        }.items():
+            live = self.live("search")
+            change(live.answers["/clients"][0])
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "search")[1])
+        for host, keys in ((None, {"search-web": {"keys": [key("A")]}}), ("app.example.org", {"search-web": None}), ("app.example.org", {"search-web": {"keys": []}})):
+            with self.subTest(keys), self.assertRaises(ValueError):
+                identity.app_records(self.apps["search"], host, keys)
+
     def test_an_app_on_a_phone(self):
         for name, new in {"another app": {"redirectUris": ["com.goreecloud.notify:/signed-in", "com.example.other:/signed-in"]}, "a web address": {"redirectUris": ["https://app.example.org/signed-in"]},
                           "more permissions": {"optionalClientScopes": [*self.apps["notify"]["scopes"], "offline_access"]}, "a page may ask": {"webOrigins": ["https://app.example.org"]}}.items():
@@ -126,6 +153,32 @@ class Apps(unittest.TestCase):
             "roles from another app": lambda live: next(m for m in live.answers["/clients"][0]["protocolMappers"] if m["name"] == "own-roles")["config"].update({"usermodel.clientRoleMapping.clientId": "realm-management"}),
             "another role": lambda live: live.answers["/clients/goreecloud-drive/roles"].append({"name": "driveSpaceAdmin"}),
             "a missing role": lambda live: live.answers["/clients/goreecloud-drive/roles"].pop(),
+        }
+        for name, change in changes.items():
+            live = self.live("drive")
+            change(live)
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "drive")[1])
+
+    def test_the_phone_part_of_an_app(self):
+        def client(**new):
+            return lambda live: live.answers["/clients"][1].update(new)
+
+        def shown(**roles):
+            return lambda live: live.answers.update({"/clients/drive-android/scope-mappings": {"clientMappings": {n.replace("_", "-"): {"mappings": [{"name": r} for r in names]} for n, names in roles.items()}}})
+
+        both = ["driveUser", "driveAdmin"]
+        live = self.live("drive")
+        self.assertEqual([c["clientId"] for c in live.answers["/clients"]], ["goreecloud-drive", "drive-android"])
+        shown(goreecloud_drive=both)(live)
+        self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
+        changes = {
+            "another app": client(redirectUris=["com.goreecloud.drive:/signed-in", "com.example.other:/signed-in"]), "a web address": client(redirectUris=["https://app.example.org/signed-in"]),
+            "a page may ask": client(webOrigins=["https://app.example.org"]), "more permissions": client(optionalClientScopes=["offline_access", "notify.inbox.read"]),
+            "every right": client(fullScopeAllowed=True), "a password in the app": client(directAccessGrantsEnabled=True),
+            "a token for another service": lambda live: next(m for m in live.answers["/clients"][1]["protocolMappers"] if m["name"] == "own-audience")["config"].update({"included.client.audience": "notify-api"}),
+            "a role less": shown(goreecloud_drive=["driveUser"]), "roles of another client": shown(goreecloud_drive=both, realm_management=["realm-admin"]), "no roles": shown(),
+            "a missing phone part": lambda live: live.answers["/clients"].pop(1),
         }
         for name, change in changes.items():
             live = self.live("drive")

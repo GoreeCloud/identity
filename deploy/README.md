@@ -110,6 +110,7 @@ python3 identity.py people                    # shows who may use what
 ```
 
 - **Drive's page runs in the browser**, so it has no key. Only its own address may finish a sign-in or ask for a token.
+- **Drive's phone app** has a record of its own, because it stays signed in until it was not used for 30 days. Its token is otherwise the same. The page in the browser cannot ask for that.
 - **The token** names only Drive, lasts 5 minutes and holds the role. It holds no name or email address. Drive asks Identity for those over the network for services, which also shows whether the person is still signed in.
 - **After `disallow`, an open page stops within 5 minutes.** The person's files stay in Drive.
 
@@ -121,8 +122,19 @@ Connect Drive's backend to `goreecloud-identity-services`, and set in its `.env`
 | `DRIVE_OIDC_AUDIENCE` | `goreecloud-drive` |
 | `DRIVE_OIDC_ROLE_CLAIM` | `roles` |
 | `DRIVE_OIDC_WEB_SCOPES` | `openid` |
+| `DRIVE_OIDC_ANDROID_CLIENT` | `drive-android` |
+| `DRIVE_OIDC_ANDROID_SCOPES` | `openid,offline_access` |
 
 **Drive knows a person by the ID that the sign-in service gives.** After a change from another service, everyone starts with an empty Drive, even with the same email address. The earlier accounts keep their files and open again if you change back. Move files before the change, or change while Drive is still empty.
+
+## An app that cannot sign people in itself
+
+The [sign-in gate](../gate/README.md) does it in front of such an app. GoreeCloud Search is the first. The gate has a key, and learns only the fixed ID of the account.
+
+```sh
+python3 identity.py connect search --host search.example.org --keys FOLDER --yes
+python3 identity.py people --ids               # shows the ID that the app knows a person by
+```
 
 ## Back up and restore
 

@@ -114,6 +114,19 @@ jobs:
           go vet ./...
           CGO_ENABLED=1 go test -race -count=1 ./...
           go build -trimpath -o "$RUNNER_TEMP/identity-entrance" .
+      - name: Test and build the sign-in gate for apps
+        working-directory: gate
+        env:
+          GOFLAGS: '-mod=readonly'
+          GOTOOLCHAIN: 'local'
+          GOWORK: 'off'
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          CGO_ENABLED=1 go test -race -count=1 ./...
+          go build -trimpath -o "$RUNNER_TEMP/identity-gate" .
       - name: Build the pinned Mesh token verifier
         working-directory: .mesh-verifier-review/examples/mesh-identity-go
         env:

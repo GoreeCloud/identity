@@ -1,0 +1,40 @@
+# One gate for one app. It opens no port: the web server reaches it through a file socket.
+services:
+  gate:
+    image: "goreecloud-gate:${GATE_VERSION:?}"
+    pull_policy: never
+    command:
+      - --socket=/run/gate/${GATE_CLIENT:?}.sock
+      - --app=${GATE_APP:?exact address of the app}
+      - --issuer=${GATE_ISSUER:?exact issuer}
+      - --client=${GATE_CLIENT}
+      - --key=/run/key/client.key
+      - --roots=/run/roots.pem
+    user: "${GATE_USER:?user and group as numbers}"
+    # Leads only to Identity, and not to the internet.
+    networks: [identity]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    pids_limit: 64
+    volumes:
+      - {type: bind, source: "${GATE_SOCKET_FOLDER:?}", target: /run/gate, bind: {create_host_path: false}}
+      - {type: bind, source: "${GATE_KEY:?}", target: /run/key/client.key, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: "${GATE_ROOTS:-/etc/ssl/certs/ca-certificates.crt}", target: /run/roots.pem, read_only: true, bind: {create_host_path: false}}
+    healthcheck:
+      test: ["CMD", "/gate", "healthy", "/run/gate/${GATE_CLIENT}.sock"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+      start_interval: 1s
+    logging:
+      driver: json-file
+      options: {max-size: 1m, max-file: "2"}
+
+networks:
+  identity:
+    external: true
+    name: ${GATE_NETWORK:-goreecloud-identity-services}

@@ -177,16 +177,38 @@ def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, 
     return client
 
 
+def build_gate_client(client_id, redirect_uri, logout_uri, public_keys):
+    """An app that does not sign people in itself. The gate in front of it does.
+
+    The gate learns the fixed ID of the account and nothing else about the
+    person. No service accepts the token.
+    """
+    if public_keys is None:
+        raise ValueError("The gate signs in with a key")
+    if isinstance(client_id, str) and client_id.endswith("-api"):
+        raise ValueError("The -api suffix is reserved for receiving services")
+    client = _sign_in_with_key(build_client(client_id, "web", redirect_uri, logout_uri), public_keys)
+    _token_policy(client)
+    client["protocolMappers"] = [_client_id_claim(client_id)]
+    return client
+
+
+def _on_phone(package, callback):
+    """A web address for the general rules, and the app's real one."""
+    if not isinstance(package, str) or not PACKAGE.fullmatch(package) or not isinstance(callback, str) or not CALLBACK.fullmatch(callback):
+        raise ValueError("Name the app's package and one plain callback path")
+    return "https://phone.invalid" + callback, f"{package}:{callback}"
+
+
 def build_phone_app(client_id, package, callback, scopes, account_name=False):
     """An app that is installed on a phone. It has no key, and it stays signed in.
 
     Only the app with this package name receives the answer, if the phone keeps
     to that. PKCE protects the answer when another app claims the same name.
     """
-    if not isinstance(package, str) or not PACKAGE.fullmatch(package) or not isinstance(callback, str) or not CALLBACK.fullmatch(callback):
-        raise ValueError("Name the app's package and one plain callback path")
-    client = build_person_client(client_id, "native", "https://phone.invalid" + callback, scopes, account_name=account_name)
-    client["redirectUris"] = [f"{package}:{callback}"]
+    placeholder, address = _on_phone(package, callback)
+    client = build_person_client(client_id, "native", placeholder, scopes, account_name=account_name)
+    client["redirectUris"] = [address]
     client["optionalClientScopes"].append("offline_access")
     return client
 
@@ -208,6 +230,11 @@ def build_browser_app(client_id, redirect_uri, roles):
     if address.scheme != "https":
         raise ValueError("An app in the browser needs HTTPS")
     client["webOrigins"] = [f"https://{address.netloc}"]
+    return _for_own_server(client, client_id)
+
+
+def _for_own_server(client, app):
+    """The token names the app itself, and says who may use it."""
     _token_policy(client)
 
     def shown(mapper, name, access=False, **config):
@@ -216,18 +243,33 @@ def build_browser_app(client_id, redirect_uri, roles):
                            "access.token.claim": "true" if access else "false", "introspection.token.claim": "false"}}
 
     client["protocolMappers"] = [
-        _client_id_claim(client_id),
+        _client_id_claim(client["clientId"]),
         {"name": "own-audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
-         "config": {"included.client.audience": client_id, "access.token.claim": "true",
+         "config": {"included.client.audience": app, "access.token.claim": "true",
                     "introspection.token.claim": "true", "id.token.claim": "false"}},
         shown("oidc-usermodel-client-role-mapper", "own-roles", access=True, **{
-            "claim.name": "roles", "jsonType.label": "String", "multivalued": "true", "usermodel.clientRoleMapping.clientId": client_id}),
+            "claim.name": "roles", "jsonType.label": "String", "multivalued": "true", "usermodel.clientRoleMapping.clientId": app}),
         shown("oidc-usermodel-attribute-mapper", "account-name", **{
             "user.attribute": "username", "claim.name": "preferred_username", "jsonType.label": "String"}),
         shown("oidc-usermodel-attribute-mapper", "email-address", **{
             "user.attribute": "email", "claim.name": "email", "jsonType.label": "String"}),
         shown("oidc-full-name-mapper", "full-name")]
     return client
+
+
+def build_phone_part(client_id, package, callback, app):
+    """The phone app of an app that also has a page in the browser.
+
+    It is a client of its own, because it stays signed in, which the page may not.
+    Its token names the same app and holds the same roles. For that, this client
+    also needs the app's roles in its scope mappings.
+    """
+    if not isinstance(app, str) or not CLIENT_ID.fullmatch(app) or app == client_id:
+        raise ValueError("Name the app's own client")
+    client = build_client(client_id, "native", _on_phone(package, callback)[0])
+    client["redirectUris"] = [_on_phone(package, callback)[1]]
+    client["optionalClientScopes"].append("offline_access")
+    return _for_own_server(client, app)
 
 
 def build_service_client(client_id, scopes, public_keys=None):
