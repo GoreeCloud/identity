@@ -378,10 +378,12 @@ def check_services(web, admin):
                   f"https://{HOST}{AT}/.well-known/openid-configuration")
     assert json.loads(seen)["issuer"] == f"https://{HOST}{AT}"
     for path in ("/", "/ready", "/add-device", "/admin/realms", AT + "/account", AT + "/login-actions/authenticate", asset + "auth?client_id=" + identity.PAGE, asset + "logout",
-                 asset + "userinfo", "/resources/x", "/realms/master/protocol/openid-connect/certs"):
+                 "/resources/x", "/realms/master/protocol/openid-connect/certs"):
         for method in ("GET", "POST"):
             status, _, body = ask(path, method)
             assert status == 404 and not body, (method, path, status, body[:200])
+    # Only a person's own token says who that is, and only when it is read.
+    assert (ask(asset + "userinfo")[0], ask(asset + "userinfo", "POST")[0]) == (401, 404)
     status, _, body = ask(asset + "token", "POST", {"grant_type": "password", "client_id": "admin-cli", "username": "alex", "password": "x"})
     assert status == 400 and not body, "a password sent by a service reached Identity"
 
