@@ -80,6 +80,18 @@ const read = async (page, expression) => {
 const see = async page => page.landed ? { landed: page.landed }
     : { url: await read(page, "location.href"), text: (await read(page, "document.body?.innerText ?? ''")).slice(0, 4000) };
 
+// Several browsers can stand for one device. A real one counts all of its uses together. Without
+// that, Identity takes the older browser for a stolen copy, as it should.
+async function count(page) {
+    if (!page.device || page.altered) return;
+    const authenticatorId = page.device, { credentials } = await page.send("WebAuthn.getCredentials", { authenticatorId });
+    uses += 10;
+    for (const credential of credentials) {
+        await page.send("WebAuthn.removeCredential", { authenticatorId, credentialId: credential.credentialId });
+        await page.send("WebAuthn.addCredential", { authenticatorId, credential: { ...credential, signCount: uses } });
+    }
+}
+
 // Runs in the page. Signs a standard WebAuthn answer with the browser's own cryptography.
 const answerDirectly = own => async options => {
     if (options.mediation === "conditional") return new Promise(() => {});
@@ -112,7 +124,7 @@ const actions = {
         const { browserContextId } = await send("Target.createBrowserContext");
         const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
         const { sessionId: session } = await send("Target.attachToTarget", { targetId, flatten: true });
-        const page = { name, session, without, asked: new Map(), trouble: [], send: (method, params) => send(method, params, session) };
+        const page = { name, session, without, altered, asked: new Map(), trouble: [], send: (method, params) => send(method, params, session) };
         pages.set(name, page);
         for (const domain of ["Page", "Runtime", "Network"]) await page.send(domain + ".enable");
         await page.send("Fetch.enable", { patterns: [callback, ...(catches ? [catches] : []), ...(without ? [without] : [])].map(start => ({ urlPattern: start + "*" })) });
@@ -148,6 +160,7 @@ const actions = {
         const page = pages.get(name);
         page.landed = undefined;
         page.trouble = [];
+        await count(page);
         await page.send("Page.navigate", { url });
         return {};
     },
@@ -165,6 +178,7 @@ const actions = {
     // Fills fields, then presses. Marks the page first, so that "the same page again" is noticed.
     async press({ name, fields = {}, selector, text }) {
         const page = pages.get(name);
+        await count(page);
         await read(page, `(() => {
             for (const [field, value] of Object.entries(${JSON.stringify(fields)})) document.querySelector(field).value = value;
             const wanted = [...document.querySelectorAll(${JSON.stringify(selector)})].find(e => !${JSON.stringify(text ?? "")} || e.textContent.includes(${JSON.stringify(text ?? "")}));
