@@ -70,6 +70,7 @@ def main():
 
         # The trial must stop itself. Let the outsider in on purpose, then watch.
         if turn == 2:
+            trial.user_services("stop", trial.PROBE)  # The regular reads could notice it first.
             callers = trial.load("callers.json")
             callers["readers"].append(json.loads(people)[trial.OUTSIDER])
             trial.private(trial.STATE / "callers.json", json.dumps(callers))
