@@ -4,7 +4,7 @@
 | --- | --- |
 | Internal document revision | rev.25 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-24T19:07:16+00:00 |
+| Last edited | 2026-12-24T20:00:35+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -186,6 +186,8 @@ One Mesh run asks for online checks as fast as it can. The busy caller is held b
 `tools/open_sync_fixture.py` runs Open Sync's own gateway at a pinned revision. Synthetic people use several devices in one Space. It shows that one person's devices share changes and nobody else sees them, that a valid sign-in is refused on a wrong, unknown or removed device, and that read and write stay separate. A revoked token, a sign-out, a disabled account or app, or a withdrawn signing key stops the next call. Open Sync has no shared secret, and a key that Identity does not know refuses every call.
 
 It then runs the program a family would use: Open Sync's launcher, gateway program and operator commands with a disposable PostgreSQL, over the HTTP interface that devices use. One command approves a device while the program runs, and removing one ends the program and keeps that device out after the restart. If Identity does not know the program's key, nobody gets in. Each change of the approved devices needs a sign-in of the operator, and a lock-out lasts until the operator ends it. One device is approved the way a person does it: with Open Sync's own page, this engine's sign-in page and a new browser. Open Sync then ends that session. A person who withdrew consent deletes what the server still holds for one app; another person's data stays. GoreeShield's own Privacy Center runs beside it: nothing syncs until a person signs in there and agrees, a withdrawal stops the next request, and everyone is refused while GoreeShield is down.
+
+`tools/dav_devices_fixture.py` runs DAV's own server at a pinned revision. Synthetic people sign in, make a password for a device and use a calendar with it. Each person sees and withdraws only their own. Someone without an account in DAV is refused, and so is every token that is not a person's token for this scope. A revoked token, a sign-out or a disabled account stops the next call. If Identity does not know DAV's key, nobody can manage devices, while calendars keep working. One limit is by design: a device password belongs to DAV, so it still works after the person's account here was disabled. DAV's administrator withdraws it there.
 
 ## Not covered yet
 
