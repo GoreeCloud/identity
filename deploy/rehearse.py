@@ -283,9 +283,15 @@ class MyAccount:
         return self.shows(name, wants, page)
 
     def shows(self, name, wants, page=None):
-        end = time.monotonic() + 20
-        while wants not in (text := self.on.ask("wait", name, selector="main:not([aria-busy]) h1").get("text", "")):
-            assert time.monotonic() < end, (name, wants, text[:600])
+        end, again = time.monotonic() + 20, False
+        while wants not in (text := (found := self.on.ask("wait", name, selector="main:not([aria-busy]) h1")).get("text", "")):
+            if "Try again" in text and not again and any("ERR_NETWORK_CHANGED" in what for what in found.get("trouble", [])):
+                # This machine's network changed while the page loaded. The page says so, and a person tries again.
+                print(f"     {name}: tried again after", found["trouble"], flush=True)
+                self.on.press(name, ".slow a")
+                end, again = time.monotonic() + 20, True
+                continue
+            assert time.monotonic() < end, (name, wants, text[:600], found.get("trouble"))
             time.sleep(0.2)
         self.seen(name, page)
         return text
@@ -332,6 +338,20 @@ def check_account(web, on, other, word, codes, signed_in):
     text = mine.open("casey phone", "Report a security problem", "settings", "/account/#settings")
     assert "casey@example.invalid" in text and "One you. Every app." in text and "no AI feature" in text, text
     passed("a person sees the own sign-in methods, devices and only the apps that the owner allows")
+
+    # Its script does not arrive. The page still offers a way out, and that works.
+    on.ask("open", "casey in a tunnel", like="casey phone", without=f"https://{HOST}/account/app.js")
+    on.visit("casey in a tunnel", "/account/")
+    assert "This takes longer than usual" not in on.on("casey in a tunnel", ".slow")
+    time.sleep(9)
+    assert "This takes longer than usual" in on.on("casey in a tunnel", ".slow")
+    on.press("casey in a tunnel", ".slow a")
+    mine.shows("casey in a tunnel", "Hello, Casey")
+    mine.press("casey in a tunnel", "Sign out")
+    on.on("casey in a tunnel", "#kc-logout")
+    on.press("casey in a tunnel", "#kc-logout")
+    on.on("casey in a tunnel", 'a[href="/"]')
+    passed("a page whose script did not arrive offers another try, and that works")
 
     # A second device, added from the page itself.
     on.ask("open", "casey tablet", device=True)

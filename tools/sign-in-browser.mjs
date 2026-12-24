@@ -54,7 +54,18 @@ function received({ data }) {
     if (!page) return;
     // The engine asks for a name for the new passkey. Each name can be used once per person.
     if (message.method === "Page.javascriptDialogOpening") page.send("Page.handleJavaScriptDialog", { accept: true, promptText: page.name });
+    // What did not arrive. The address goes without its question, which can hold parts of a sign-in.
+    const { requestId, response, errorText, canceled } = message.params ?? {};
+    if (message.method === "Network.requestWillBeSent") page.asked.set(requestId, message.params.request.url.split("?")[0]);
+    if (message.method === "Network.responseReceived" && response.status >= 400) page.trouble.push(`${response.status} ${response.url.split("?")[0]}`);
+    if (message.method === "Network.loadingFailed" && !canceled) page.trouble.push(`${errorText} ${page.asked.get(requestId)}`);
     if (message.method === "Fetch.requestPaused") {
+        if (page.without && message.params.request.url.startsWith(page.without)) {
+            page.without = undefined;
+            page.send("Fetch.failRequest", { requestId: message.params.requestId, errorReason: "ConnectionReset" });
+            return;
+        }
+        if (message.params.request.url.includes("/account/app.js")) return void page.send("Fetch.continueRequest", { requestId: message.params.requestId });
         // The browser also asks for the address's icon, at any moment afterwards.
         if (message.params.resourceType === "Document") page.landed = message.params.request.url;
         page.send("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200, body: "" });
@@ -95,15 +106,16 @@ const actions = {
     // no fingerprint, face or PIN, "verified", or "copied", which is verified but with an old
     // use counter. Only the server is left to refuse.
     // catches: another address whose visits this browser only reports.
+    // without: a file that does not arrive the first time, as when a phone changes its network.
     // silent: the first request for a new passkey gets no answer at all, as with some password apps.
-    async open({ name, device = false, like, altered, silent = false, catches }) {
+    async open({ name, device = false, like, altered, silent = false, catches, without }) {
         const { browserContextId } = await send("Target.createBrowserContext");
         const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
         const { sessionId: session } = await send("Target.attachToTarget", { targetId, flatten: true });
-        const page = { name, session, send: (method, params) => send(method, params, session) };
+        const page = { name, session, without, asked: new Map(), trouble: [], send: (method, params) => send(method, params, session) };
         pages.set(name, page);
-        for (const domain of ["Page", "Runtime"]) await page.send(domain + ".enable");
-        await page.send("Fetch.enable", { patterns: [callback, ...(catches ? [catches] : [])].map(start => ({ urlPattern: start + "*" })) });
+        for (const domain of ["Page", "Runtime", "Network"]) await page.send(domain + ".enable");
+        await page.send("Fetch.enable", { patterns: [callback, ...(catches ? [catches] : []), ...(without ? [without] : [])].map(start => ({ urlPattern: start + "*" })) });
         if (device || like) {
             await page.send("WebAuthn.enable");
             page.device = (await page.send("WebAuthn.addVirtualAuthenticator", { options: {
@@ -135,6 +147,7 @@ const actions = {
     async go({ name, url }) {
         const page = pages.get(name);
         page.landed = undefined;
+        page.trouble = [];
         await page.send("Page.navigate", { url });
         return {};
     },
@@ -145,7 +158,7 @@ const actions = {
         try {
             await until(async () => page.landed || selector && await read(page, ready).catch(() => false), "", seconds * 1000);
         } catch {
-            return { timeout: true, ...await see(page) };
+            return { timeout: true, trouble: page.trouble.slice(-5), ...await see(page) };
         }
         return see(page);
     },

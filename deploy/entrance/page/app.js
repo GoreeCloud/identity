@@ -75,7 +75,7 @@ async function leave(more = {}, then = "") {
         state, code_challenge: challenge, code_challenge_method: "S256", ...more }));
 }
 async function trade(form) {
-    const answer = await fetch(`${space}/protocol/openid-connect/token`, { method: "POST", credentials: "omit", cache: "no-store", redirect: "error", body: new URLSearchParams({ client_id: CLIENT, ...form }) });
+    const answer = await fetch(`${space}/protocol/openid-connect/token`, { method: "POST", credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000), body: new URLSearchParams({ client_id: CLIENT, ...form }) });
     if (answer.status >= 500 || answer.status === 429) throw Error("unavailable");
     if (!answer.ok) throw Error("sign-in");
     const got = await answer.json();
@@ -86,7 +86,7 @@ async function ask(action, given) {
     if (Date.now() > tokens.until) await trade({ grant_type: "refresh_token", refresh_token: tokens.renew });
     const headers = { Authorization: "Bearer " + tokens.access };
     if (given) headers["Content-Type"] = "application/json";
-    const answer = await fetch(HOME + "api/" + action, { method: given ? "POST" : "GET", credentials: "omit", cache: "no-store", redirect: "error", headers, body: given && JSON.stringify(given) });
+    const answer = await fetch(HOME + "api/" + action, { method: given ? "POST" : "GET", credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000), headers, body: given && JSON.stringify(given) });
     if (answer.status === 204) return null;
     const got = await answer.json().catch(() => ({}));
     if (!answer.ok) throw Error(got.error ?? "unavailable");

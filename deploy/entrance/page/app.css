@@ -75,9 +75,13 @@ summary::after { content: ""; width: .6rem; height: .6rem; margin: -.3rem .15rem
 [open] > summary::after { margin-top: .3rem; rotate: 225deg; }
 details p { padding-bottom: 1rem; }
 .about { display: flex; align-items: center; gap: 1rem; margin-top: 2.75rem; }
-.wait { display: grid; place-items: center; min-height: 80vh; }
+.wait { display: grid; place-items: center; align-content: center; min-height: 80vh; }
 .wait .print { width: 8rem; margin: 0; }
 noscript { display: block; margin-top: 2rem; }
+/* Without its script, the page cannot say anything itself. So these words come by themselves after a while. */
+.slow { margin-top: 2rem; padding: 0 1.5rem; color: var(--soft); text-align: center; animation: late 0s 8s both; }
+.slow a { color: var(--ink); font-weight: 600; text-underline-offset: .25em; }
+@keyframes late { from { visibility: hidden; } to { visibility: visible; } }
 
 @media (min-width: 60rem) {
     main { display: grid; grid-template-columns: minmax(20rem, 25rem) minmax(0, 1fr); max-width: none; padding: 0; }
