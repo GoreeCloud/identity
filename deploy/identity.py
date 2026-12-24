@@ -447,7 +447,8 @@ def unlike(record, live):
     def mappers(entry):
         return sorted((m["name"], m["protocolMapper"], sorted(set_only(m["config"]).items())) for m in entry.get("protocolMappers") or [])
 
-    found = [n for n, v in record.items() if n not in ("attributes", "protocolMappers") and plain(live.get(n)) != plain(v)]
+    # A missing title changes nothing about what a client may do.
+    found = [n for n, v in record.items() if n not in ("attributes", "protocolMappers") and plain(live.get(n)) != plain(v) and (n != "name" or live.get(n))]
     if set_only(record["attributes"]) != set_only(live.get("attributes")):
         found.append("attributes")
     if mappers(record) != mappers(live):
@@ -477,6 +478,19 @@ def app_state(admin, name):
     return host, found + [f"{scope}: {', '.join(wrong)}" for scope in scopes if (wrong := unlike(scopes[scope], held.get(scope, {})))]
 
 
+def is_sender(app, live):
+    """Whether this client is a program that may only send to the app. The app's own installer adds and disables these."""
+    library()
+    from service_access import build_service_client
+    # The engine adds its own scope for a program that signs in as itself.
+    live = {**live, "defaultClientScopes": [s for s in live.get("defaultClientScopes") or [] if s != "service_account"]}
+    try:
+        keys = json.loads(live["attributes"].get("jwks.string") or "null")
+        return not unlike({**build_service_client(live["clientId"], [app["senders"]], public_keys=keys), "enabled": live["enabled"]}, live)
+    except ValueError:
+        return False
+
+
 def chosen_app(name):
     apps = approved_apps()
     if name not in apps:
@@ -488,6 +502,8 @@ def connect(args):
     app, at = chosen_app(args.app), "/" + SPACE
     if not state("ready").exists():
         fail("not started yet")
+    if how := app.get("registers_itself"):
+        fail(f"{app['title']} registers itself with {how}")
     try:
         if bool(args.keys) != bool(with_keys(app)):
             fail("--keys is needed" if with_keys(app) else "this app has no keys. Leave --keys out")
@@ -571,6 +587,8 @@ def disallow(args):
 
 def disconnect(args):
     app, at = chosen_app(args.app), "/" + SPACE
+    if how := app.get("registers_itself"):
+        fail(f"{app['title']} removes itself with its own installer")
     clients = operator().get("/clients")
     if not any(c["clientId"] in app["clients"] for c in clients):
         fail(f"{app['title']} is not connected")
@@ -794,7 +812,8 @@ def check(_=None):
     problems = ["changed rule: " + name for name in differences(admin)]
     if not admin.get("")["enabled"]:
         problems.append("the Space is closed")
-    clients = {c["clientId"]: c["enabled"] for c in admin.get("/clients")}
+    records = admin.get("/clients")
+    clients = {c["clientId"]: c["enabled"] for c in records}
     problems += [f"{name} is open" for name in UNUSED_CLIENTS if clients.get(name)]
     joined = {part: set(run("docker", "inspect", f"{PROJECT}-{part}-1", "--format", "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}").split()) for part in PARTS}
     for part in PARTS:
@@ -812,7 +831,9 @@ def check(_=None):
     apps, known = [], {PAGE, OPERATOR, "account", "broker", "realm-management", *UNUSED_CLIENTS}
     for name, app in approved_apps().items():
         if found := app_state(admin, name):
-            apps.append(f"{app['title']} {place(app, found[0])}")
+            senders = [c for c in records if c["clientId"] not in app["clients"] and "senders" in app and is_sender(app, c)]
+            apps.append(f"{app['title']} {place(app, found[0])}" + (f" (senders: {', '.join(sorted((c.get('name') or c['clientId']) + ('' if c['enabled'] else ', off') for c in senders))})" if senders else ""))
+            known |= {c["clientId"] for c in senders}
             problems += [f"{app['title']} is not as approved: {wrong}" for wrong in found[1]]
             known |= set(app["clients"])
     if others := sorted(set(clients) - known):
