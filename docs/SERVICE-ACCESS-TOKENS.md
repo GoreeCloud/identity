@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.24 |
+| Internal document revision | rev.25 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-24T14:07:31+00:00 |
+| Last edited | 2026-12-24T19:07:16+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -97,6 +97,8 @@ Open Sync owns a third, approved by the founder on December 23, 2026 and also re
 GoreeCloud Database owns two more, approved by the founder on December 22, 2026 and received by `database-api`: `database.rows.read` and `database.rows.write`. They cover rows that an app stores, which can be personal, so both always need introspection. A person's app or a registered service may use them, and only for the projects that list it. A service gets no person's rows unless a table's own rules allow it. [Database's own test](https://github.com/GoreeCloud/database/blob/main/scripts/identity-test.sh) runs its API with records from this generator against upstream Keycloak 26.8.4, not against the engine built here.
 
 GoreeCloud Database's administration has a service name of its own, so that a token for one never works at the other. `databaseadmin-api` receives `databaseadmin.projects.read` and `databaseadmin.projects.write`, approved by the founder on December 23, 2026. Both always need introspection. Only people whom the founder named may use them, through one named app, and a change also needs a sign-in within the last five minutes. A service account is refused. The [design](https://github.com/GoreeCloud/database/blob/main/docs/ADMIN-API.md) keeps every action that could reach stored data off this service.
+
+GoreeCloud DAV owns one, approved by the founder on December 24, 2026 and received by `dav-api`: `dav.devices.manage`. Calendar and contacts apps can only send a name and a password, so DAV gives each device a password of its own. This scope lets a person list, create and withdraw the device passwords of their own account, and nothing else: it opens no calendar or contact. It always needs introspection. Creating one also needs a sign-in within the last five minutes, because it lasts longer than the sign-in. Withdrawing one does not, so that a lost phone can be shut out quickly. Only people whom an administrator linked to an account in DAV may use it. A service account is refused. No client is registered for it yet.
 
 New scopes are proposed by the service that owns the resource and approved by the founder with the client registration. A scope is always optional on a client, so an ordinary sign-in reaches no service.
 
