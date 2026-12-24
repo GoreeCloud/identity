@@ -24,5 +24,24 @@
         ]
       }
     }
+  },
+  "drive": {
+    "title": "GoreeCloud Drive",
+    "may": [
+      "show the person's name, account name and email address",
+      "open that person's own files in Drive, and nothing else",
+      "be used only by people whom the owner allows"
+    ],
+    "scopes": [],
+    "roles": {
+      "user": "driveUser",
+      "admin": "driveAdmin"
+    },
+    "clients": {
+      "goreecloud-drive": {
+        "kind": "browser",
+        "callback": "/explorer.html"
+      }
+    }
   }
 }

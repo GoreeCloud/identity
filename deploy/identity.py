@@ -380,8 +380,9 @@ def new_key(_=None):
 # --- Apps ---------------------------------------------------------------------
 
 HOST_NAME = re.compile(r"(?=.{4,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
-# What the engine notes about a client by itself.
-NOTED = ("client.secret.creation.time",)
+# What the engine notes about a client by itself. The second one only matters
+# together with a sign-out address, which would be noticed.
+NOTED = ("client.secret.creation.time", "backchannel.logout.session.required")
 
 
 def approved_apps():
@@ -392,7 +393,7 @@ def approved_apps():
 def app_records(app, host, keys):
     """The exact records for an approved app at this address. Raises ValueError."""
     library()
-    from service_access import build_api, build_person_client, build_scope
+    from service_access import build_api, build_browser_app, build_person_client, build_scope
     if not HOST_NAME.fullmatch(host):
         raise ValueError("--host is a full host name in small letters, such as app.example.org")
     if None in keys.values():  # Never fall back to a shared secret.
@@ -401,12 +402,25 @@ def app_records(app, host, keys):
     for client, how in app["clients"].items():
         if how["kind"] == "api":
             record = build_api(how["service"], public_keys=keys[client])
+        elif how["kind"] == "browser":
+            record = build_browser_app(client, f"https://{host}{how['callback']}", list(app["roles"].values()))
         else:
             record = build_person_client(client, "web", f"https://{host}{how['callback']}", how["scopes"], account_name=how["account_name"], public_keys=keys[client])
         if record["clientId"] != client:
             raise ValueError(f"{client} has another name in the list")
         clients[client] = {**record, "name": app["title"], "enabled": True}
     return {scope: build_scope(scope) for scope in app["scopes"]}, clients
+
+
+def with_keys(app):
+    """Clients that run on a server and sign in with a key. A page in a browser cannot keep one."""
+    return [client for client, how in app["clients"].items() if how["kind"] != "browser"]
+
+
+def people_client(app):
+    """The one client that people sign in to."""
+    client, = [client for client, how in app["clients"].items() if how["kind"] in ("web", "browser")]
+    return client
 
 
 def unlike(record, live):
@@ -437,13 +451,15 @@ def app_state(admin, name):
         return None
     if missing := set(app["clients"]) - set(live):
         return None, [f"{client} is missing" for client in sorted(missing)]
-    web, = [client for client, how in app["clients"].items() if how["kind"] == "web"]
+    web = people_client(app)
     host = urllib.parse.urlsplit((live[web]["redirectUris"] or [""])[0]).netloc
     try:
-        scopes, clients = app_records(app, host, {client: json.loads(live[client]["attributes"].get("jwks.string", "null")) or {} for client in live})
+        scopes, clients = app_records(app, host, {client: json.loads(live[client]["attributes"].get("jwks.string", "null")) or {} for client in with_keys(app)})
     except ValueError as exc:
         return host, [str(exc)]
     found = [f"{client}: {', '.join(wrong)}" for client in clients if (wrong := unlike(clients[client], live[client]))]
+    if "roles" in app and (names := sorted(r["name"] for r in admin.get(f"/clients/{live[web]['id']}/roles"))) != sorted(app["roles"].values()):
+        found.append(f"{web}: roles {', '.join(names) or 'none'}")
     held = {s["name"]: s for s in admin.get("/client-scopes")}
     return host, found + [f"{scope}: {', '.join(wrong)}" for scope in scopes if (wrong := unlike(scopes[scope], held.get(scope, {})))]
 
@@ -460,14 +476,16 @@ def connect(args):
     if not state("ready").exists():
         fail("not started yet")
     try:
-        keys = {client: json.loads((Path(args.keys) / (client + ".json")).read_text(encoding="utf-8")) for client in app["clients"]}
+        if bool(args.keys) != bool(with_keys(app)):
+            fail("--keys is needed" if with_keys(app) else "this app has no keys. Leave --keys out")
+        keys = {client: json.loads((Path(args.keys) / (client + ".json")).read_text(encoding="utf-8")) for client in with_keys(app)}
         scopes, clients = app_records(app, args.host, keys)
     except OSError:
-        fail(f"--keys is the folder with the app's public keys: {', '.join(client + '.json' for client in app['clients'])}")
+        fail(f"--keys is the folder with the app's public keys: {', '.join(client + '.json' for client in with_keys(app))}")
     except ValueError as exc:
         fail("the public keys are not JSON" if isinstance(exc, json.JSONDecodeError) else str(exc))
     print(f"{app['title']} at https://{args.host} may:")
-    print("".join(f"- {what}\n" for what in app["may"]) + "".join(f"Key of {client}: {', '.join(k['kid'] for k in keys[client]['keys'])}\n" for client in clients), end="")
+    print("".join(f"- {what}\n" for what in app["may"]) + "".join(f"Key of {client}: {', '.join(k['kid'] for k in keys[client]['keys'])}\n" for client in keys), end="")
     if not args.yes:
         print("Nothing has changed. Repeat this with --yes to connect it. Identity restarts then, and nobody can sign in for about a minute.")
         return
@@ -488,10 +506,54 @@ def connect(args):
                     continue
                 admin(mine, method="DELETE", expected=(204,))
             admin(at + "/clients", payload=record, expected=(201,))
+        if "roles" in app:
+            mine = f"/clients/{admin.get('/clients?clientId=' + people_client(app))[0]['id']}/roles"
+            present = {role["name"] for role in admin.get(mine)}
+            for role in app["roles"].values():
+                if role not in present:
+                    admin(at + mine, payload={"name": role}, expected=(201,))
     host, wrong = app_state(operator(), args.app)
     if wrong or host != args.host:
         fail("PROBLEM: it is not as approved: " + "; ".join(wrong))
-    print("Connected.")
+    print("Connected." + (f" Nobody can use it until you allow it: allow NAME {args.app}" if "roles" in app else ""))
+
+
+def roles_of(admin, app, at):
+    """Where this person's roles in this app are kept, and the roles that the app has. None when it is not connected."""
+    if not (found := admin.get("/clients?clientId=" + people_client(app))):
+        return None
+    return f"{at}/role-mappings/clients/{found[0]['id']}", {r["name"]: r for r in admin.get(f"/clients/{found[0]['id']}/roles")}
+
+
+def allow(args, wanted=None):
+    """Say who may use an app, and as what. The person signs in again afterwards."""
+    app, admin = chosen_app(args.app), operator()
+    if "roles" not in app:
+        fail(f"everyone with an account can use {app['title']}")
+    _, at = find(admin, args.name)
+    if not (found := roles_of(admin, app, at)):
+        fail(f"{app['title']} is not connected")
+    mine, roles = found
+    wanted = {app["roles"]["admin" if args.admin else "user"]} if wanted is None else wanted
+    held = {r["name"] for r in json.loads(admin(mine))}
+    if held == wanted:
+        print("Nothing to change.")
+        return
+    # Take away first, so that nobody holds more than intended if this stops halfway.
+    if old := held - wanted:
+        admin(mine, method="DELETE", payload=[roles[name] for name in sorted(old)], expected=(204,))
+        admin(at + "/logout", method="POST", expected=(204,))
+    if new := wanted - held:
+        admin(mine, payload=[roles[name] for name in sorted(new)], expected=(204,))
+    if {r["name"] for r in json.loads(admin(mine))} != wanted:
+        fail("PROBLEM: the change was not kept")
+    print(f"{args.name} may use {app['title']}{' and administer it' if args.admin and wanted else ''}." if wanted else
+          f"{args.name} may not use {app['title']} any more. The person is signed out everywhere. An open page stops within 5 minutes.")
+
+
+def disallow(args):
+    args.admin = False
+    allow(args, set())
 
 
 def disconnect(args):
@@ -568,12 +630,18 @@ def methods(admin, at):
 
 def people(_=None):
     admin, first = operator(), 0
+    limited = {app["title"]: (app, live[0]["id"]) for app in approved_apps().values() if "roles" in app and (live := admin.get("/clients?clientId=" + people_client(app)))}
     while batch := admin.get(f"/users?first={first}&max=100"):
         first += len(batch)
         for person in batch:
             _, passkeys, codes = methods(admin, f"/{SPACE}/users/{person['id']}")
             notes = ["paused"] * json.loads(admin(pause_of(person)))["disabled"] + ["still setting up"] * bool(person["requiredActions"])
-            print(f"{person['username']}: {''.join(n + '; ' for n in notes)}passkeys: {', '.join(passkeys.values()) or 'none'}; recovery codes left: {codes}")
+            print(f"{person['username']}: {''.join(n + '; ' for n in notes)}passkeys: {', '.join(passkeys.values()) or 'none'}; recovery codes left: {codes}", end="")
+            for title, (app, client) in limited.items():
+                held = {r["name"] for r in json.loads(admin(f"/{SPACE}/users/{person['id']}/role-mappings/clients/{client}"))}
+                as_what = [what for what, role in app["roles"].items() if role in held]
+                print(f"; {title}: {', '.join(as_what) or 'no'}", end="")
+            print()
 
 
 def remove_device(args):
@@ -758,11 +826,17 @@ def main():
     connecting = commands.add_parser("connect", help="let an approved app sign people in, or give it new keys. Restarts Identity")
     connecting.add_argument("app")
     connecting.add_argument("--host", required=True, help="host name of the app")
-    connecting.add_argument("--keys", required=True, metavar="FOLDER", help="folder with the app's public keys")
+    connecting.add_argument("--keys", metavar="FOLDER", help="folder with the public keys of an app that has any")
     leaving = commands.add_parser("disconnect", help="end an app's access. Restarts Identity")
     leaving.add_argument("app")
     for item in (connecting, leaving):
         item.add_argument("--yes", action="store_true", help="really do it; without this, only show what would happen")
+    allowing = commands.add_parser("allow", help="let a person use an app that is not for everyone")
+    refusing = commands.add_parser("disallow", help="end that, and sign the person out")
+    for item in (allowing, refusing):
+        item.add_argument("name")
+        item.add_argument("app")
+    allowing.add_argument("--admin", action="store_true", help="also let the person administer the app")
     adding = commands.add_parser("add", help="create a person's account")
     for name in ("name", "email", "first", "last"):
         adding.add_argument(name)
@@ -777,7 +851,7 @@ def main():
     commands.add_parser("new-key", help="replace this machine's key")
     commands.add_parser("remove", help="delete everything except backups").add_argument("--confirm", required=True, metavar="HOST")
     args = parser.parse_args()
-    {"install": install, "start": start, "check": check, "update-rules": update_rules, "stop": stop, "connect": connect, "disconnect": disconnect, "add": add, "people": people, "remove-device": remove_device,
+    {"install": install, "start": start, "check": check, "update-rules": update_rules, "stop": stop, "connect": connect, "disconnect": disconnect, "allow": allow, "disallow": disallow, "add": add, "people": people, "remove-device": remove_device,
      "unpause": unpause, "start-over": start_over, "backup": backup, "restore": restore, "new-key": new_key, "remove": remove}[args.command](args)
 
 

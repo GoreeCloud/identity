@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from service_access import api_id, build_api, build_operator_client, build_person_client, build_scope, build_service_client
+from service_access import api_id, build_api, build_browser_app, build_operator_client, build_person_client, build_scope, build_service_client
 
 SCOPE = "mesh.status.read"
 CALLBACK = "http://127.0.0.1:18772/callback"
@@ -201,6 +201,26 @@ class ServiceAccessTests(unittest.TestCase):
                          build_person_client("mesh-desktop", "native", CALLBACK, [SCOPE], account_name=True))
         bad = run("scope", "--scope", "mesh.*.read")
         self.assertEqual((bad.returncode, bad.stdout), (2, ""))
+
+
+class BrowserApp(unittest.TestCase):
+    def test_the_record(self):
+        app = build_browser_app("files-app", "https://files.example.org/open.html", ["filesUser"])
+        self.assertTrue(app["publicClient"] and not app["fullScopeAllowed"] and not app["enabled"])
+        self.assertEqual((app["redirectUris"], app["webOrigins"], app["attributes"]["post.logout.redirect.uris"]),
+                         (["https://files.example.org/open.html"], ["https://files.example.org"], "https://files.example.org/open.html"))
+        self.assertEqual((app["defaultClientScopes"], app["optionalClientScopes"], app["attributes"]["pkce.code.challenge.method"], app["attributes"]["access.token.lifespan"]),
+                         (["basic"], [], "S256", "300"))
+        # Whoever holds the access token learns the roles, but neither a name nor an email address.
+        self.assertEqual({m["name"] for m in app["protocolMappers"] if m["config"].get("access.token.claim") == "true"}, {"client-id", "own-audience", "own-roles"})
+
+    def test_refusals(self):
+        for address in ("http://127.0.0.1:8080/x", "http://files.example.org/x", "https://*.example.org/x", "https://files.example.org", None):
+            with self.subTest(address), self.assertRaises(ValueError):
+                build_browser_app("files-app", address, ["filesUser"])
+        for roles in ([], ["filesUser"] * 2, ["files user"], "filesUser", [None], ["*"]):
+            with self.subTest(roles), self.assertRaises(ValueError):
+                build_browser_app("files-app", "https://files.example.org/open.html", roles)
 
 
 if __name__ == "__main__":

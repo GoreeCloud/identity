@@ -18,10 +18,11 @@ def key(letter):
 class Live:
     """Answers the way the engine does, with its own additions."""
 
-    def __init__(self, scopes, clients):
+    def __init__(self, scopes, clients, roles=None):
         self.answers = {"/clients": [{**copy.deepcopy(c), "id": n, "attributes": {**c["attributes"], "realm_client": "false", "client.secret.creation.time": "1"},
                                       "authenticationFlowBindingOverrides": {}} for n, c in clients.items()],
-                        "/client-scopes": [{**copy.deepcopy(s), "id": n} for n, s in scopes.items()]}
+                        "/client-scopes": [{**copy.deepcopy(s), "id": n} for n, s in scopes.items()],
+                        **{f"/clients/{n}/roles": [{"name": role} for role in (roles or {}).values()] for n in clients}}
 
     def get(self, path):
         return copy.deepcopy(self.answers[path])
@@ -33,7 +34,7 @@ class Apps(unittest.TestCase):
 
     def live(self, name, host="app.example.org"):
         app = self.apps[name]
-        return Live(*identity.app_records(app, host, {c: {"keys": [key(chr(65 + n))]} for n, c in enumerate(app["clients"])}))
+        return Live(*identity.app_records(app, host, {c: {"keys": [key(chr(65 + n))]} for n, c in enumerate(identity.with_keys(app))}), app.get("roles"))
 
     def test_every_app_in_the_list_can_be_built(self):
         for name, app in self.apps.items():
@@ -75,6 +76,29 @@ class Apps(unittest.TestCase):
             change(live)
             with self.subTest(name):
                 self.assertTrue(identity.app_state(live, "goreeshield")[1])
+
+    def test_every_change_to_an_app_in_the_browser_is_noticed(self):
+        def client(**new):
+            return lambda live: live.answers["/clients"][0].update(new)
+
+        def mapper(name, **new):
+            return lambda live: next(m for m in live.answers["/clients"][0]["protocolMappers"] if m["name"] == name)["config"].update({n.replace("_", "."): v for n, v in new.items()})
+
+        changes = {
+            "another page may ask": client(webOrigins=["https://app.example.org", "https://other.example"]), "any page may ask": client(webOrigins=["*"]),
+            "another address": client(redirectUris=["https://other.example/explorer.html"]), "more about the person": client(defaultClientScopes=["basic", "profile"]),
+            "sessions that never end": client(optionalClientScopes=["offline_access"]), "every right": client(fullScopeAllowed=True),
+            "a token for another service": mapper("own-audience", included_client_audience="notify-api"),
+            "the email address in the token": mapper("email-address", access_token_claim="true"),
+            "roles from another app": lambda live: next(m for m in live.answers["/clients"][0]["protocolMappers"] if m["name"] == "own-roles")["config"].update({"usermodel.clientRoleMapping.clientId": "realm-management"}),
+            "another role": lambda live: live.answers["/clients/goreecloud-drive/roles"].append({"name": "driveSpaceAdmin"}),
+            "a missing role": lambda live: live.answers["/clients/goreecloud-drive/roles"].pop(),
+        }
+        for name, change in changes.items():
+            live = self.live("drive")
+            change(live)
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "drive")[1])
 
     def test_only_public_keys_and_full_host_names(self):
         app = self.apps["goreeshield"]
