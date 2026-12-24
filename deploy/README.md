@@ -127,6 +127,15 @@ Connect Drive's backend to `goreecloud-identity-services`, and set in its `.env`
 
 **Drive knows a person by the ID that the sign-in service gives.** After a change from another service, everyone starts with an empty Drive, even with the same email address. The earlier accounts keep their files and open again if you change back. Move files before the change, or change while Drive is still empty.
 
+## An app that cannot sign people in itself
+
+The [sign-in gate](../gate/README.md) does it in front of such an app. GoreeCloud Search is the first. The gate has a key, and learns only the fixed ID of the account.
+
+```sh
+python3 identity.py connect search --host search.example.org --keys FOLDER --yes
+python3 identity.py people --ids               # shows the ID that the app knows a person by
+```
+
 ## Back up and restore
 
 `backup` writes to `~/.local/share/goreecloud/identity-backups`. **Those files can open every account. Copy them only into encrypted backups.** Nothing schedules or copies them yet.

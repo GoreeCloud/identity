@@ -177,6 +177,22 @@ def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, 
     return client
 
 
+def build_gate_client(client_id, redirect_uri, logout_uri, public_keys):
+    """An app that does not sign people in itself. The gate in front of it does.
+
+    The gate learns the fixed ID of the account and nothing else about the
+    person. No service accepts the token.
+    """
+    if public_keys is None:
+        raise ValueError("The gate signs in with a key")
+    if isinstance(client_id, str) and client_id.endswith("-api"):
+        raise ValueError("The -api suffix is reserved for receiving services")
+    client = _sign_in_with_key(build_client(client_id, "web", redirect_uri, logout_uri), public_keys)
+    _token_policy(client)
+    client["protocolMappers"] = [_client_id_claim(client_id)]
+    return client
+
+
 def _on_phone(package, callback):
     """A web address for the general rules, and the app's real one."""
     if not isinstance(package, str) or not PACKAGE.fullmatch(package) or not isinstance(callback, str) or not CALLBACK.fullmatch(callback):

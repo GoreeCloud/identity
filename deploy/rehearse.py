@@ -458,7 +458,7 @@ class Shield:
 
     def connects(self, folder):
         connect = ["connect", "goreeshield", "--host", APP_HOST, "--keys", self.keys]
-        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: drive, goreeshield, notify")
+        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: drive, goreeshield, notify, search")
         tool("connect", "goreeshield", "--host", "https://" + APP_HOST, "--keys", self.keys, refused="--host is a full host name")
         tool("connect", "goreeshield", "--host", APP_HOST, "--keys", folder, refused="public keys: shield-api.json, shield-web.json")
         wrong = folder / "wrong-keys"

@@ -395,7 +395,7 @@ def approved_apps():
 def app_records(app, host, keys):
     """The exact records for an approved app at this address. Raises ValueError."""
     library()
-    from service_access import build_api, build_browser_app, build_person_client, build_phone_app, build_phone_part, build_scope
+    from service_access import build_api, build_browser_app, build_gate_client, build_person_client, build_phone_app, build_phone_part, build_scope
     if on_phone(app):
         if host:
             raise ValueError("this app runs on a phone. Leave --host out")
@@ -409,6 +409,8 @@ def app_records(app, host, keys):
             record = build_api(how["service"], public_keys=keys[client])
         elif how["kind"] == "browser":
             record = build_browser_app(client, f"https://{host}{how['callback']}", list(app["roles"].values()))
+        elif how["kind"] == "gate":
+            record = build_gate_client(client, f"https://{host}{how['callback']}", f"https://{host}{how['left']}", keys[client])
         elif how["kind"] == "phone part":
             record = build_phone_part(client, how["package"], how["callback"], how["of"])
         elif how["kind"] == "phone":
@@ -428,7 +430,7 @@ def with_keys(app):
 
 def people_client(app):
     """The one client that people sign in to."""
-    client, = [client for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone")]
+    client, = [client for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone", "gate")]
     return client
 
 
@@ -676,7 +678,7 @@ def methods(admin, at):
     return held, passkeys, codes
 
 
-def people(_=None):
+def people(args=None):
     admin, first = operator(), 0
     limited = {app["title"]: (app, live[0]["id"]) for app in approved_apps().values() if "roles" in app and (live := admin.get("/clients?clientId=" + people_client(app)))}
     while batch := admin.get(f"/users?first={first}&max=100"):
@@ -689,7 +691,7 @@ def people(_=None):
                 held = {r["name"] for r in json.loads(admin(f"/{SPACE}/users/{person['id']}/role-mappings/clients/{client}"))}
                 as_what = [what for what, role in app["roles"].items() if role in held]
                 print(f"; {title}: {', '.join(as_what) or 'no'}", end="")
-            print()
+            print(f"; ID: {person['id']}" if args and args.ids else "")
 
 
 def remove_device(args):
@@ -914,7 +916,7 @@ def main():
     adding = commands.add_parser("add", help="create a person's account")
     for name in ("name", "email", "first", "last"):
         adding.add_argument(name)
-    commands.add_parser("people", help="list accounts and their sign-in methods")
+    commands.add_parser("people", help="list accounts and their sign-in methods").add_argument("--ids", action="store_true", help="also show the fixed ID that apps know an account by")
     device = commands.add_parser("remove-device", help="remove a lost device's passkey and end all sessions")
     device.add_argument("name")
     device.add_argument("device")

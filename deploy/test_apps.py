@@ -101,6 +101,30 @@ class Apps(unittest.TestCase):
             with self.subTest(name):
                 self.assertFalse(identity.is_sender(app, live(**new)))
 
+    def test_an_app_behind_the_gate(self):
+        def client(**new):
+            return lambda record: record.update(new)
+
+        def attribute(name, value):
+            return lambda record: record["attributes"].update({name: value})
+
+        _, clients = identity.app_records(self.apps["search"], "app.example.org", {"search-web": {"keys": [key("A")]}})
+        record = clients["search-web"]
+        self.assertEqual((record["defaultClientScopes"], record["optionalClientScopes"], record["publicClient"]), (["basic"], [], False))
+        self.assertEqual([m["name"] for m in record["protocolMappers"]], ["client-id"])
+        for name, change in {
+            "another address": client(redirectUris=["https://other.example/sign-in/callback"]), "a public client": client(publicClient=True), "the name and email address": client(defaultClientScopes=["basic", "profile"]),
+            "sessions that never end": client(optionalClientScopes=["offline_access"]), "a shared secret": client(clientAuthenticatorType="client-secret"), "every right": client(fullScopeAllowed=True),
+            "another page after signing out": attribute("post.logout.redirect.uris", "https://other.example/"), "a longer token": attribute("access.token.lifespan", "86400"), "no proof key": attribute("pkce.code.challenge.method", ""),
+        }.items():
+            live = self.live("search")
+            change(live.answers["/clients"][0])
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "search")[1])
+        for host, keys in ((None, {"search-web": {"keys": [key("A")]}}), ("app.example.org", {"search-web": None}), ("app.example.org", {"search-web": {"keys": []}})):
+            with self.subTest(keys), self.assertRaises(ValueError):
+                identity.app_records(self.apps["search"], host, keys)
+
     def test_an_app_on_a_phone(self):
         for name, new in {"another app": {"redirectUris": ["com.goreecloud.notify:/signed-in", "com.example.other:/signed-in"]}, "a web address": {"redirectUris": ["https://app.example.org/signed-in"]},
                           "more permissions": {"optionalClientScopes": [*self.apps["notify"]["scopes"], "offline_access"]}, "a page may ask": {"webOrigins": ["https://app.example.org"]}}.items():

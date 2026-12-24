@@ -85,5 +85,20 @@
     },
     "registers_itself": "notify.py register",
     "senders": "notify.events.publish"
+  },
+  "search": {
+    "title": "GoreeCloud Search",
+    "may": [
+      "know which account signed in, and nothing else about the person",
+      "be used only by people on Search's own list"
+    ],
+    "scopes": [],
+    "clients": {
+      "search-web": {
+        "kind": "gate",
+        "callback": "/sign-in/callback",
+        "left": "/sign-in/left"
+      }
+    }
   }
 }
