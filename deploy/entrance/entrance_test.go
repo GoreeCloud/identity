@@ -89,6 +89,31 @@ func TestOnlySigningInGetsThrough(t *testing.T) {
 	}
 }
 
+// Removing a sign-in method is possible only through My account.
+func TestOnlyKnownStepsAtASignIn(t *testing.T) {
+	r := newRig(t)
+	const auth = "/realms/personal/protocol/openid-connect/auth"
+	for query, want := range map[string]int{
+		"client_id=x": 200, "client_id=x&kc_action=UPDATE_PASSWORD": 200, "kc_action=webauthn-register-passwordless": 200, "kc_action=CONFIGURE_RECOVERY_AUTHN_CODES": 200,
+		"kc_action=delete_credential": 404, "kc_action=delete_credential:abc": 404, "kc%5Faction=delete%5Fcredential%3Aabc": 404, "kc_action=UPDATE_PASSWORD:abc": 404, "kc_action=": 404,
+		"kc_action=UPDATE_PASSWORD&kc_action=delete_credential:abc": 404, "kc_action=delete_account": 404, "a=b;kc_action=delete_credential:abc": 404, "x=%zz&kc_action=delete_credential": 404,
+		"request=e30.e30.": 404, "request_uri=urn:x": 404,
+	} {
+		if got := r.ask("GET", auth+"?"+query, me, ""); got != want {
+			t.Errorf("GET %s: %d", query, got)
+		}
+		if want == 404 {
+			want = 400
+		}
+		if got := r.ask("POST", auth, me, query); got != want {
+			t.Errorf("POST %s: %d", query, got)
+		}
+	}
+	if got := r.ask("POST", "/realms/personal/protocol/openid-connect/ext/par/request", me, "client_id=x"); got != 404 {
+		t.Error(got)
+	}
+}
+
 func TestVisitorsCannotChooseTheirAddress(t *testing.T) {
 	r := newRig(t)
 	for from, want := range map[string]int{"": 400, "nobody": 400, "203.0.113.9, ": 400, "203.0.113.9, " + me: 200} {

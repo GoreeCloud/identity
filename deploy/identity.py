@@ -28,6 +28,8 @@ PROJECT, IMAGE, ENTRANCE_IMAGE = "goreecloud-identity", "goreecloud-identity:loc
 NETWORK, INSIDE, SERVICES = "goreecloud-identity-ingress", "goreecloud-identity-inside", "goreecloud-identity-services"
 PARTS = ("database", "identity", "entrance")
 SPACE, TITLE, PAGE, OPERATOR = "personal", "GoreeCloud Identity", "identity-page", "identity-operator"
+# The page "My account". The entrance serves it.
+ACCOUNT, ACCOUNT_ROLES, REMOVING = "identity-account", ("manage-account", "view-profile"), "delete_credential"
 # How the engine's sign-in pages look. The files are in theme/.
 THEME = "goreecloud"
 # Enough to look after people. Not enough to change the account rules or add an app.
@@ -38,18 +40,20 @@ KEEP_BACKUPS = 14
 DOCUMENTS = ("identity.py", "compose.yaml", "identity.caddy", "icon.svg", "apps.json")
 LIBRARY = ("accounts/space_security.py", "oidc/service_access.py", "oidc/client_registration.py")
 
-STYLE = (":root{--ground:#fff;--ink:#0c1222;--soft:#4b5466}*{box-sizing:border-box}"
+STYLE = (":root{--ground:#fff;--ink:#0c1222;--soft:#4b5466;--lit:#0c1222;--rest:#c3cad5;--on:#fff}*{box-sizing:border-box}"
          "body{margin:0;background:var(--ground);color:var(--ink);font:1.0625rem/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}"
-         "main{max-width:28rem;margin:0 auto;padding:1.5rem 1.5rem 2rem}"
-         "div{max-width:28rem;margin:0 auto;padding:2.5rem 1.5rem 0}img{display:block;width:5.75rem}"
-         "h1{margin:0 0 .65rem;font-size:2.25rem;line-height:1.14;font-weight:650;letter-spacing:-.02em;text-wrap:balance}"
-         "p{margin:0 0 1.625rem;color:var(--soft)}"
-         "p a{display:block;margin:0 0 1rem;padding:.875rem 1rem;border:1.5px solid var(--ink);border-radius:1.125rem;color:var(--ink);font-weight:600;text-align:center;text-decoration:none}h1+p>a:only-child{margin-top:1.625rem}"
+         "main{display:flex;flex-direction:column;max-width:28rem;min-height:100vh;min-height:100dvh;margin:0 auto;padding:1.75rem 1.5rem 2rem}"
+         "header{display:flex;align-items:center;gap:.75rem;font-weight:600}header img{width:2.25rem;border-radius:24%}"
+         "svg{width:13.375rem;margin:3rem auto 0}.a{fill:none;stroke:var(--lit);stroke-width:9}.l{fill:var(--lit)}.d{fill:var(--rest)}"
+         "h1{margin:2.5rem 0 .65rem;font-size:2.25rem;line-height:1.14;font-weight:650;letter-spacing:-.02em;text-wrap:balance}"
+         "p{margin:0 0 1.5rem;color:var(--soft)}nav{margin-top:auto}"
+         "nav a{display:block;margin-top:.75rem;padding:1rem;border:1.5px solid var(--ink);border-radius:1.125rem;color:var(--ink);font-weight:600;text-align:center;text-decoration:none}"
+         "nav a:first-child{background:var(--lit);border-color:var(--lit);color:var(--on)}"
          "a:focus-visible{outline:3px solid #0b7a5c;outline-offset:3px}"
-         "@media(prefers-color-scheme:dark){:root{--ground:#0c1222;--ink:#f4f7fa;--soft:#aeb8c8}a:focus-visible{outline-color:#fff}}"
-         "@media(min-width:60rem){body{display:grid;grid-template-columns:minmax(0,47fr) minmax(0,53fr);min-height:100vh}"
-         "div{display:grid;place-items:center;width:100%;max-width:none;padding:0;background:#0c1222}img{width:min(100%,88vh)}"
-         "main{width:100%;align-self:center}h1{font-size:2.75rem}}")
+         "@media(prefers-color-scheme:dark){:root{--ground:#0c1222;--ink:#f4f7fa;--soft:#aeb8c8;--lit:#5ef2c0;--rest:#3b5964;--on:#0c1222}a:focus-visible{outline-color:#fff}header img{outline:1px solid #3b5964;outline-offset:-1px}}"
+         "@media(min-width:60rem){main{min-height:0;padding-top:9vh}nav{margin-top:1rem}}")
+ARCH = "M24.5 68v-8a39.5 39.5 0 0 1 79 0v8M40 68v-8a24 24 0 0 1 48 0v8"
+STEMS = "M20 74h9v10a4.5 4.5 0 0 1-9 0zM35.5 74h9v30a4.5 4.5 0 0 1-9 0zM59.5 74h9v32a4.5 4.5 0 0 1-9 0zM83.5 74h9v24a4.5 4.5 0 0 1-9 0zM99 74h9v18a4.5 4.5 0 0 1-9 0z"
 
 
 def fail(message):
@@ -77,7 +81,8 @@ def addresses(network):
 def compose(*args, extra=None, **kwargs):
     env = {**os.environ, "IDENTITY_UID": str(os.getuid()), "IDENTITY_GID": str(os.getgid()), "IDENTITY_STATE": str(state()),
            "IDENTITY_IMAGE": IMAGE, "ENTRANCE_IMAGE": ENTRANCE_IMAGE, "IDENTITY_NETWORK": NETWORK, "IDENTITY_INSIDE": INSIDE,
-           "IDENTITY_HOST": settings()["host"], "IDENTITY_SPACE": SPACE, "IDENTITY_PROXIES": ",".join(addresses(INSIDE)), **(extra or {})}
+           "IDENTITY_HOST": settings()["host"], "IDENTITY_SPACE": SPACE,
+           "IDENTITY_CONTACT": settings().get("contact", ""), "IDENTITY_APPS": json.dumps(shown_apps()), "IDENTITY_PROXIES": ",".join(addresses(INSIDE)), **(extra or {})}
     return run("docker", "compose", "-p", PROJECT, "-f", HOME / "compose.yaml", *args, env=env, timeout=900, **kwargs)
 
 
@@ -96,6 +101,21 @@ def settings():
     return json.loads(state("settings.json").read_text(encoding="utf-8"))
 
 
+def remember(**new):
+    private(state("settings.json"), json.dumps({**settings(), **new}, indent=2))
+
+
+def shown_apps():
+    """What My account may show. Who sees an app depends on the person's own roles and sign-ins."""
+    listed, hosts = [], settings().get("apps", {})
+    for name, app in approved_apps().items():
+        if name in hosts:
+            listed.append({"client": people_client(app), "title": app["title"].removeprefix("GoreeCloud "), "about": app["about"], "icon": name,
+                           **({"url": f"https://{hosts[name]}/"} if hosts[name] else {"phone": True}), **({"on_phone": phone_parts(app)} if phone_parts(app) else {}),
+                           **({"roles": list(app["roles"].values())} if "roles" in app else {})})
+    return listed
+
+
 def library():
     for folder in (HOME / "lib", SOURCE.parent / "integrations/accounts", SOURCE.parent / "integrations/oidc"):
         if folder.is_dir() and str(folder) not in sys.path:
@@ -105,7 +125,11 @@ def library():
 def rules():
     library()
     from space_security import build_space
-    return {**build_space(SPACE, settings()["host"], TITLE), "loginTheme": THEME}
+    record = build_space(SPACE, settings()["host"], TITLE)
+    # The engine removes a passkey only while this step is on. The entrance refuses the step
+    # itself, so My account is the only way, and that never removes the last way in.
+    removing = {"alias": REMOVING, "name": "Remove a sign-in method", "providerId": REMOVING, "enabled": True, "defaultAction": False, "priority": 50, "config": {}}
+    return {**record, "loginTheme": THEME, "requiredActions": [*record["requiredActions"], removing]}
 
 
 # --- Talking to Identity ------------------------------------------------------
@@ -198,10 +222,14 @@ def full_access():
 
 # --- Install, start, stop, remove ---------------------------------------------
 
-def page(title, *body):
+def page(title, about, *links, lit=False):
+    """One page that the web server holds itself. The first link is the main one."""
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-            f'<title>{title} - {TITLE}</title><link rel="icon" href="/icon.svg"><style>{STYLE}</style>'
-            f'<div><img src="/icon.svg" alt=""></div><main><h1>{title}</h1>{"".join(body)}</main></html>')
+            f'<title>{title} - {TITLE}</title><meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0c1222" media="(prefers-color-scheme: dark)">'
+            '<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">'
+            f'<style>{STYLE}</style><main><header><img src="/icon.svg" alt="">{TITLE}</header><svg viewBox="16 14 96 100" aria-hidden="true"><path class="a" d="{ARCH}"/>'
+            f'<path class="l" d="M59.5 68v-8a4.5 4.5 0 0 1 9 0v8z"/><path class="{"l" if lit else "d"}" d="{STEMS}"/></svg><h1>{title}</h1><p>{about}</p>'
+            f'<nav>{"".join(f'<a href="{at}">{name}</a>' for name, at in links)}</nav></main></html>')
 
 
 def web_server_part(host, services):
@@ -210,14 +238,13 @@ def web_server_part(host, services):
     values = {
         # The official icon, on one line.
         "ICON": " ".join((SOURCE / "icon.svg").read_text(encoding="utf-8").split()),
-        "READY": page("You are signed in", "<p>You can close this page and open your app.</p>"
-                      '<p><a href="/add-device">Add a passkey on this device</a><a href="/sign-out">Sign out</a></p>'
-                      "<p>Keep passkeys on at least two devices, and your recovery codes somewhere safe.</p>"),
-        "NOT_READY": page("Sign-in did not finish", '<p><a href="/">Try again</a></p>'),
-        "BUSY": page("Too many tries", "<p>Someone at your internet address has tried too many passwords. Wait ten minutes, or sign in with a passkey.</p>"
-                     '<p><a href="/">Try again</a></p>'),
-        "DOWN": page("Identity is not available", '<p>Please try again in a few minutes.</p><p><a href="/">Try again</a></p>'),
-        "SIGNED_OUT": page("You are signed out", '<p><a href="/">Sign in</a></p>'),
+        "READY": page("You are signed in", "You can close this page and open your app. Keep passkeys on at least two devices, and your recovery codes somewhere safe.",
+                      ("My account", "/account/"), ("Add a passkey on this device", "/add-device"), ("Sign out", "/sign-out"), lit=True),
+        "NOT_READY": page("Sign-in did not finish", "Nothing has changed. Start again from the beginning.", ("Try again", "/")),
+        "BUSY": page("Too many tries", "Someone at your internet address has tried too many passwords. Wait ten minutes, or sign in with a passkey.", ("Try again", "/")),
+        "DOWN": page("Identity is not available", "Please try again in a few minutes. Your account is fine.", ("Try again", "/")),
+        "SIGNED_OUT": page("You are signed out", "See you soon.", ("Sign in", "/")),
+        "NOT_FOUND": page("This page is not here", "The address may be old, or a letter is missing. Your account is fine.", ("Go to my account", "/account/"), ("Sign in", "/")),
         "AUTH": f"/realms/{SPACE}/protocol/openid-connect/auth?client_id={PAGE}&response_type=code&scope=openid"
                 f"&redirect_uri=https%3A%2F%2F{host}%2Fready&code_challenge={'A' * 43}&code_challenge_method=S256",
         "STYLE_HASH": base64.b64encode(hashlib.sha256(STYLE.encode()).digest()).decode(),
@@ -289,7 +316,7 @@ def install(args):
         # One server. Without this line the engine also opens a port for a cluster.
         "cache=local",
         # The event log names people. Identity keeps those records in its database for 30 days instead.
-        "log-level=warn,org.keycloak.events:off")) + "\n")
+        "log-level=warn,org.keycloak.events:off,org.keycloak.services.resources.account:error")) + "\n")
     private(HOME / "identity.caddy", web_server_part(args.host, addresses(SERVICES)))
     private(state("settings.json"), json.dumps({"host": args.host, "identity_zip": digest}, indent=2))
     print(f"Installed. Nothing is running yet. The web server's part is in {HOME / 'identity.caddy'}")
@@ -315,6 +342,46 @@ def register_operator(admin):
     fresh.replace(state("operator.key"))
 
 
+def account_roles(admin):
+    """The roles that My account's token may carry, by client: looking after oneself, and the person's own roles in apps."""
+    clients = {c["clientId"]: c for c in admin.get("/clients")}
+    wanted = {"account": set(ACCOUNT_ROLES), **{people_client(app): set(app["roles"].values()) for app in approved_apps().values() if "roles" in app and people_client(app) in clients}}
+    mine = clients.get(ACCOUNT)
+    held = {name: {r["name"] for r in admin.get(f"/clients/{mine['id']}/scope-mappings/clients/{c['id']}")} for name, c in clients.items()} if mine else {}
+    return clients, wanted, {name: roles for name, roles in held.items() if roles}
+
+
+def account_differences(admin):
+    library()
+    from service_access import build_account_page
+    clients, wanted, held = account_roles(admin)
+    if ACCOUNT not in clients:
+        return ["missing"]
+    found = unlike({**build_account_page(ACCOUNT, settings()["host"]), "name": "My account", "enabled": True}, clients[ACCOUNT])
+    return found + (["roles"] if wanted != held else [])
+
+
+def put_account(admin):
+    """Create My account's record, or bring it up to date."""
+    library()
+    from service_access import build_account_page
+    at, record = "/" + SPACE, {**build_account_page(ACCOUNT, settings()["host"]), "name": "My account", "enabled": True}
+    clients = {c["clientId"]: c for c in admin.get("/clients")}
+    if ACCOUNT in clients and unlike(record, clients[ACCOUNT]):
+        admin(f"{at}/clients/{clients[ACCOUNT]['id']}", method="DELETE", expected=(204,))
+        del clients[ACCOUNT]
+    if ACCOUNT not in clients:
+        admin(at + "/clients", payload=record, expected=(201,))
+    clients, wanted, held = account_roles(admin)
+    for name in {*wanted, *held}:
+        where = f"/clients/{clients[ACCOUNT]['id']}/scope-mappings/clients/{clients[name]['id']}"
+        roles = {r["name"]: r for r in admin.get(f"/clients/{clients[name]['id']}/roles")}
+        if surplus := held.get(name, set()) - wanted.get(name, set()):
+            admin(at + where, method="DELETE", payload=[roles[r] for r in sorted(surplus)], expected=(204,))
+        if missing := wanted.get(name, set()) - held.get(name, set()):
+            admin(at + where, payload=[roles[r] for r in sorted(missing)], expected=(204,))
+
+
 def create_space(admin):
     from client_registration import build_client
     host, at = settings()["host"], "/" + SPACE
@@ -328,6 +395,7 @@ def create_space(admin):
     admin(at + "/clients", expected=(201,), payload={
         **build_client(PAGE, "native", f"https://{host}/ready", f"https://{host}/signed-out"), "name": TITLE, "enabled": True})
     register_operator(admin)
+    put_account(admin)
     admin(at, method="PUT", payload={"enabled": True}, expected=(204,))
     private(state("ready"), "")
 
@@ -506,6 +574,29 @@ def is_sender(app, live):
         return False
 
 
+def connected_apps(admin):
+    return {name: found[0] for name, app in approved_apps().items() if (found := app_state(admin, name)) and (found[0] or on_phone(app))}
+
+
+def show_apps():
+    """My account shows the apps that are connected now."""
+    hosts = connected_apps(operator())
+    if hosts != settings().get("apps", {}):
+        remember(apps=hosts)
+        compose("up", "--detach", "--no-build")
+        healthy()
+
+
+def contact(args):
+    """Who gets a report from My account. Only people with an account see the address."""
+    if args.email != "none" and not re.fullmatch(r"[A-Za-z0-9._+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,63}", args.email):
+        fail("name one email address, or none")
+    remember(contact="" if args.email == "none" else args.email)
+    compose("up", "--detach", "--no-build")
+    healthy()
+    print("Changed.")
+
+
 def chosen_app(name):
     apps = approved_apps()
     if name not in apps:
@@ -560,9 +651,11 @@ def connect(args):
             for client in phone_parts(app):
                 part, main = (admin.get("/clients?clientId=" + name)[0]["id"] for name in (client, people_client(app)))
                 admin(f"{at}/clients/{part}/scope-mappings/clients/{main}", payload=roles, expected=(204,))
+            put_account(admin)
     host, wrong = app_state(operator(), args.app)
     if wrong or host != args.host:
         fail("PROBLEM: it is not as approved: " + "; ".join(wrong))
+    show_apps()
     print("Connected." + (f" Nobody can use it until you allow it: allow NAME {args.app}" if "roles" in app else ""))
 
 
@@ -623,6 +716,7 @@ def disconnect(args):
         for scope in admin.get("/client-scopes"):
             if scope["name"] in app["scopes"]:
                 admin(f"{at}/client-scopes/{scope['id']}", method="DELETE", expected=(204,))
+    show_apps()
     print("Disconnected.")
 
 
@@ -795,6 +889,7 @@ def restore(args):
     database("mariadb --user=identity identity", input=gzip.decompress((folder / "identity.sql.gz").read_bytes()))
     private(state("operator.key"), (folder / "operator.key").read_text(encoding="utf-8"))
     private(state("ready"), "")
+    remember(**{name: manifest[name] for name in ("contact", "apps") if name in manifest})
     start()
     if nothing_ended:
         print("Everybody is still signed in, because Identity has not run since this backup.")
@@ -839,19 +934,29 @@ def update_rules(_=None):
     record = rules()
     with full_access() as admin:
         wrong = differences(admin)
+        if REMOVING in wrong:  # An installation from before My account does not have this step.
+            at, step = f"/{SPACE}/authentication", next(a for a in record["requiredActions"] if a["alias"] == REMOVING)
+            if any(a["providerId"] == REMOVING for a in admin.get("/authentication/unregistered-required-actions")):
+                admin(at + "/register-required-action", payload={"providerId": REMOVING, "name": step["name"]}, expected=(204,))
+            admin(f"{at}/required-actions/{REMOVING}", method="PUT", payload=step, expected=(204,))
+            wrong = differences(admin)
         if odd := [name for name in wrong if name not in record or name in ("browserFlow", "directGrantFlow")]:
             fail("look into this by hand: " + ", ".join(odd))
         if wrong:
             admin("/" + SPACE, method="PUT", payload={**admin.get(""), **{name: record[name] for name in wrong}}, expected=(204,))
         if left := differences(admin):
             fail("still different: " + ", ".join(left))
+        if account_differences(admin):
+            put_account(admin)
+            wrong.append("My account")
+    show_apps()
     print("Updated: " + (", ".join(wrong) or "nothing was different"))
 
 
 def check(_=None):
     healthy(5)
     admin = operator()
-    problems = ["changed rule: " + name for name in differences(admin)]
+    problems = ["changed rule: " + name for name in differences(admin)] + ["My account is not as approved: " + what for what in account_differences(admin)]
     if not admin.get("")["enabled"]:
         problems.append("the Space is closed")
     records = admin.get("/clients")
@@ -870,7 +975,9 @@ def check(_=None):
             problems.append(f"the network {name} reaches the internet")
     if left := sorted(p.stem for p in state("handover").iterdir()):
         print("Temporary passwords still to hand over and delete:", ", ".join(left))
-    apps, known = [], {PAGE, OPERATOR, "account", "broker", "realm-management", *UNUSED_CLIENTS}
+    if settings().get("apps", {}) != connected_apps(admin):
+        problems.append("My account shows other apps than are connected: update-rules corrects that")
+    apps, known = [], {PAGE, ACCOUNT, OPERATOR, "account", "broker", "realm-management", *UNUSED_CLIENTS}
     for name, app in approved_apps().items():
         if found := app_state(admin, name):
             senders = [c for c in records if c["clientId"] not in app["clients"] and "senders" in app and is_sender(app, c)]
@@ -916,6 +1023,7 @@ def main():
     adding = commands.add_parser("add", help="create a person's account")
     for name in ("name", "email", "first", "last"):
         adding.add_argument(name)
+    commands.add_parser("contact", help="who gets a report from My account; none for nobody").add_argument("email")
     commands.add_parser("people", help="list accounts and their sign-in methods").add_argument("--ids", action="store_true", help="also show the fixed ID that apps know an account by")
     device = commands.add_parser("remove-device", help="remove a lost device's passkey and end all sessions")
     device.add_argument("name")
@@ -928,7 +1036,7 @@ def main():
     commands.add_parser("new-key", help="replace this machine's key")
     commands.add_parser("remove", help="delete everything except backups").add_argument("--confirm", required=True, metavar="HOST")
     args = parser.parse_args()
-    {"install": install, "start": start, "check": check, "update-rules": update_rules, "stop": stop, "connect": connect, "disconnect": disconnect, "allow": allow, "disallow": disallow, "add": add, "people": people, "remove-device": remove_device,
+    {"install": install, "start": start, "check": check, "update-rules": update_rules, "stop": stop, "connect": connect, "disconnect": disconnect, "allow": allow, "disallow": disallow, "contact": contact, "add": add, "people": people, "remove-device": remove_device,
      "unpause": unpause, "start-over": start_over, "backup": backup, "restore": restore, "new-key": new_key, "remove": remove}[args.command](args)
 
 

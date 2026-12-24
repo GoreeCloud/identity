@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T19:05:00+00:00 |
+| Last edited | 2026-12-24T19:27:00+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -20,11 +20,11 @@ This package installs Identity for a family on one Linux machine and looks after
 | --- | --- |
 | Identity | Container without a published port, read-only, no internet access |
 | MariaDB 11.8 | Container on a private network that only Identity shares |
-| Entrance | Small container in front of Identity. It passes on only what signing in needs and limits password tries |
+| Entrance | Small container in front of Identity. It passes on only what signing in needs, limits password tries, and serves the page My account |
 | Services on this machine | Apps in containers that check tokens. They join a private network of their own, and can only ask for tokens and about them |
 | Your web server | Yours already. It is open to the internet, holds the certificate and reaches only the entrance |
 
-- **Anyone can open the sign-in page, but nothing else.** Accounts exist only if you create them.
+- **Anyone can open the sign-in page and the empty page My account, but nothing else.** Accounts exist only if you create them.
 - **Nobody can reach administration from the internet.** It works only on the machine itself. The web server and the entrance each check this.
 - **One internet address gets 8 password tries, then one more every 10 minutes.** Passkeys are not limited this way. Ten wrong passwords pause an account, so one stranger cannot do that quickly.
 - **The entrance keeps no names, passwords or addresses in its log.** It remembers addresses only in memory, to count tries.
@@ -74,10 +74,31 @@ Then, in this order:
 | `unpause NAME` | Ends the pause after wrong passwords |
 | `start-over NAME` | For someone who lost everything. First make sure that you are talking to the right person |
 | `backup` | Saves the accounts and the machine's key. Keeps the last 14 |
+| `contact EMAIL` | Sets who gets a problem report from My account. `none` for nobody |
 | `new-key` | Replaces the machine's key, also when it is lost |
 | `stop` / `start` | Stops and starts without losing anything |
 
-People need no app for this. They open the host name to set up their account, and `/add-device` on it to add a passkey on another device.
+People need no app for this. They open the host name to set up their account, and `/account/` on it for everything afterwards.
+
+## My account
+
+Every person looks after their own account at `/account/`. **"One you. Every app."**
+
+| There a person can | How it is protected |
+| --- | --- |
+| See passkeys, the number of recovery codes left, signed-in devices and own apps | Only with the person's own sign-in. The page keeps it in memory for 5 minutes at a time |
+| Change the password, add a passkey, make new recovery codes | On Identity's own pages, with a recent sign-in |
+| Sign out one other device, or all of them | Works for the person's own devices only |
+| Remove a passkey | Needs a sign-in of the last 5 minutes, signs out every other device, and **never removes the last way in** |
+
+- **Names and email addresses are shown, not changed.** That stays with you.
+- **The engine's own account interface stays closed to the internet.** The entrance asks it on the person's behalf and passes on only what the page shows. Internet addresses are left out.
+- **The entrance refuses every other route to removing a sign-in method**, also for apps. An app may start only three extra steps at a sign-in: a new password, a new passkey or new codes.
+- **An app appears only for people who may use it, or who have used it.** `connect` and `disconnect` keep the list up to date.
+- `contact EMAIL` sets who gets a problem report. Only people with an account see that address. Without one, the page tells people to ask you. The report opens in the person's own mail app, and nothing is sent by itself.
+- **The icon, the home-screen icons and `/favicon.ico` open without a sign-in**, so browsers and password managers find them. `/.well-known/change-password` leads to My account.
+
+`check` compares My account's record with the approved one, and `update-rules` corrects it. **An installation from before this page needs `update-rules` once, and the newly generated `identity.caddy` in the web server.**
 
 ## Connect a service on the same machine
 
@@ -146,7 +167,7 @@ To upgrade, run `backup --for-update`, `remove --confirm HOST`, `install` with t
 
 ## Rehearse
 
-`rehearse.py` runs only on a hosted GitHub runner. It uses the real host name, the web server version that GoreeCloud runs, and Chromium with a simulated passkey device. The name leads to the test machine only for that test. It covers every command above, attempts to reach administration, a stranger who guesses passwords, changed rules, crashes, a restart of Docker, a service that checks 100 tokens a second, and a total loss followed by a restore.
+`rehearse.py` runs only on a hosted GitHub runner. It uses the real host name, the web server version that GoreeCloud runs, and Chromium with a simulated passkey device. The name leads to the test machine only for that test. It covers every command above, attempts to reach administration, a stranger who guesses passwords, My account in someone else's hands, changed rules, crashes, a restart of Docker, a service that checks 100 tokens a second, and a total loss followed by a restore.
 
 ## When the phone closes the browser
 

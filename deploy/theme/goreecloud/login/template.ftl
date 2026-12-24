@@ -13,7 +13,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <title>${heading} - ${realm.displayName!''}</title>
-    <link rel="icon" href="${url.resourcesPath}/img/favicon.ico" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0c1222" media="(prefers-color-scheme: dark)">
+    <link rel="icon" href="/favicon.ico" sizes="32x32">
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/manifest.webmanifest">
     <#list properties.styles?split(' ') as style>
         <link href="${url.resourcesPath}/${style}" rel="stylesheet" />
     </#list>
@@ -53,8 +58,9 @@
 </head>
 
 <body class="${bodyClass}" data-page-id="login-${pageId}">
-<div class="art" aria-hidden="true"><p>${realm.displayName!''}</p></div>
+<div class="art" aria-hidden="true"><p class="brand"><img src="${url.resourcesPath}/img/icon.svg" alt="">${realm.displayName!''}</p></div>
 <main>
+    <p class="brand"><img src="${url.resourcesPath}/img/icon.svg" alt="">${realm.displayName!''}</p>
     <#nested "step">
     <@print/>
     <h1 id="kc-page-title">${heading}</h1>

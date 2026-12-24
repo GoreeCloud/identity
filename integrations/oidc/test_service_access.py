@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from service_access import api_id, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_scope, build_service_client
+from service_access import api_id, build_account_page, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_scope, build_service_client
 
 SCOPE = "mesh.status.read"
 CALLBACK = "http://127.0.0.1:18772/callback"
@@ -253,6 +253,19 @@ class BrowserApp(unittest.TestCase):
         for roles in ([], ["filesUser"] * 2, ["files user"], "filesUser", [None], ["*"]):
             with self.subTest(roles), self.assertRaises(ValueError):
                 build_browser_app("files-app", "https://files.example.org/open.html", roles)
+
+
+class AccountPage(unittest.TestCase):
+    def test_the_record(self):
+        page = build_account_page("identity-account", "identity.example.org")
+        self.assertTrue(page["publicClient"] and not page["fullScopeAllowed"] and not page["enabled"] and not page["directAccessGrantsEnabled"])
+        self.assertEqual((page["redirectUris"], page["webOrigins"], page["attributes"]["post.logout.redirect.uris"]),
+                         (["https://identity.example.org/account/"], ["https://identity.example.org"], "https://identity.example.org/signed-out"))
+        self.assertEqual((page["defaultClientScopes"], page["optionalClientScopes"], page["attributes"]["pkce.code.challenge.method"], page["attributes"]["access.token.lifespan"]),
+                         (["basic"], [], "S256", "300"))
+        # The page asks Identity for the name and the email address. No token holds them.
+        self.assertEqual([m["name"] for m in page["protocolMappers"]], ["client-id", "account-audience", "roles", "sign-in-level"])
+        self.assertEqual({m["config"].get("id.token.claim") for m in page["protocolMappers"]}, {"false"})
 
 
 if __name__ == "__main__":

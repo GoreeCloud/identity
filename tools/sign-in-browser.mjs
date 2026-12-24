@@ -93,15 +93,16 @@ const actions = {
     // altered: a browser that uses that device's key directly and reports "present", which means
     // no fingerprint, face or PIN, "verified", or "copied", which is verified but with an old
     // use counter. Only the server is left to refuse.
+    // catches: another address whose visits this browser only reports.
     // silent: the first request for a new passkey gets no answer at all, as with some password apps.
-    async open({ name, device = false, like, altered, silent = false }) {
+    async open({ name, device = false, like, altered, silent = false, catches }) {
         const { browserContextId } = await send("Target.createBrowserContext");
         const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
         const { sessionId: session } = await send("Target.attachToTarget", { targetId, flatten: true });
         const page = { name, session, send: (method, params) => send(method, params, session) };
         pages.set(name, page);
         for (const domain of ["Page", "Runtime"]) await page.send(domain + ".enable");
-        await page.send("Fetch.enable", { patterns: [{ urlPattern: callback + "*" }] });
+        await page.send("Fetch.enable", { patterns: [callback, ...(catches ? [catches] : [])].map(start => ({ urlPattern: start + "*" })) });
         if (device || like) {
             await page.send("WebAuthn.enable");
             page.device = (await page.send("WebAuthn.addVirtualAuthenticator", { options: {

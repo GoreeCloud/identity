@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.6 |
+| Internal document revision | rev.7 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T21:00:00+00:00 |
+| Last edited | 2026-12-24T20:20:00+00:00 |
 | Status | Approved by the founder on December 22, 2026; one installation with a test account; not a release |
 | Owning source | GoreeCloud/identity/docs/ACCOUNT-SECURITY.md |
 
@@ -68,7 +68,7 @@ To start an account over, first make sure that you are talking to the right pers
 3. Require these actions: `UPDATE_PASSWORD`, `webauthn-register-passwordless` and `CONFIGURE_RECOVERY_AUTHN_CODES`.
 4. End all of the account's sessions.
 
-**Do not skip step 3.** The engine adds these actions only to new accounts. Without them, a password alone would be enough. For the same reason, people cannot remove their own sign-in methods.
+**Do not skip step 3.** The engine adds these actions only to new accounts. Without them, a password alone would be enough. For the same reason, people can remove a passkey only on the page My account of the [installation package](../deploy/README.md#my-account), which keeps the last way in. Without that page, leave the engine's action `delete_credential` off.
 
 Two people should be able to do this, so that a family is not locked out when the only administrator loses everything.
 

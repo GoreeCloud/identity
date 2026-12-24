@@ -15,6 +15,8 @@
 		# returns, and nobody can: no known secret belongs to this challenge.
 		redir / @AUTH@ 302
 		redir /add-device @AUTH@&kc_action=webauthn-register-passwordless 302
+		# Password managers look here for the page that changes a password.
+		redir /.well-known/change-password /account/ 302
 		redir /sign-out /realms/@SPACE@/protocol/openid-connect/logout?client_id=@PAGE@&post_logout_redirect_uri=https%3A%2F%2F@HOST@%2Fsigned-out 302
 
 		@own path /ready /signed-out
@@ -51,7 +53,7 @@
 
 		# What signing in needs, and nothing else. The entrance behind this address
 		# checks the same list again, and limits password tries.
-		@identity path /realms/@SPACE@/protocol/openid-connect/* /realms/@SPACE@/login-actions/* /realms/@SPACE@/.well-known/openid-configuration /resources/*
+		@identity path /realms/@SPACE@/protocol/openid-connect/* /realms/@SPACE@/login-actions/* /realms/@SPACE@/.well-known/openid-configuration /resources/* /account /account/* /favicon.ico /apple-touch-icon.png /manifest.webmanifest /icon-192.png /icon-512.png /icon-maskable-512.png /icon-one-color.svg
 		reverse_proxy @identity goreecloud-identity:8080 {
 			@refused status 429 502 503
 			handle_response @refused {
@@ -59,7 +61,17 @@
 			}
 		}
 
-		respond 404
+		header {
+			Content-Type "text/html; charset=utf-8"
+			Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'sha256-@STYLE_HASH@'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Referrer-Policy no-referrer
+			X-Content-Type-Options nosniff
+			Cache-Control no-store
+			Strict-Transport-Security max-age=31536000
+		}
+		respond <<HTML
+			@NOT_FOUND@
+			HTML 404
 	}
 
 	# Do not remove this part. Without it, the web server writes the whole address

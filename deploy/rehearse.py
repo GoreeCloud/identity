@@ -41,6 +41,8 @@ WEB, FAMILY, OTHERS = "identity-rehearsal-web", "identity-rehearsal-family", "id
 SUBNETS = {FAMILY: "10.213.77.0/24", OTHERS: "10.213.78.0/24"}
 AT = f"/realms/{identity.SPACE}"
 SIGNED_IN = 'a[href="/add-device"]'
+# Browsers, home screens and password managers look for these, without a sign-in.
+ICONS = {"/favicon.ico", "/icon.svg", "/apple-touch-icon.png", "/manifest.webmanifest"}
 
 
 def passed(text):
@@ -266,6 +268,195 @@ def guess(web, address, who, word):
                    {"Content-Type": "application/x-www-form-urlencoded", "Cookie": cookies}, address)
 
 
+DRIVE = "drive.goreecloud.com"
+
+
+class MyAccount:
+    """What a person does on the page My account."""
+
+    def __init__(self, web, on):
+        self.web, self.on, self.seen = web, on, lambda name, page: None
+
+    def open(self, name, wants, page=None, path="/account/"):
+        """Visit the page and wait for one text on it."""
+        self.on.visit(name, path)
+        return self.shows(name, wants, page)
+
+    def shows(self, name, wants, page=None):
+        end = time.monotonic() + 20
+        while wants not in (text := self.on.ask("wait", name, selector="main:not([aria-busy]) h1").get("text", "")):
+            assert time.monotonic() < end, (name, wants, text[:600])
+            time.sleep(0.2)
+        self.seen(name, page)
+        return text
+
+    def press(self, name, text, label=None):
+        self.on.press(name, f'button[aria-label="{label}"]' if label else "button", text=text)
+
+    def token(self, like):
+        """What the page itself would receive, for direct requests."""
+        verifier, back = secrets.token_urlsafe(48), f"https://{HOST}/account/"
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        name = like + " by hand"
+        self.on.ask("open", name, like=like, catches=back)
+        self.on.visit(name, AT + "/protocol/openid-connect/auth?" + urllib.parse.urlencode({
+            "client_id": identity.ACCOUNT, "response_type": "code", "scope": "openid", "redirect_uri": back, "code_challenge": challenge, "code_challenge_method": "S256"}))
+        code = urllib.parse.parse_qs(urllib.parse.urlsplit(self.on.ask("wait", name)["landed"]).query)["code"][0]
+        status, _, body = self.web.ask(AT + "/protocol/openid-connect/token", "POST", urllib.parse.urlencode(
+            {"client_id": identity.ACCOUNT, "grant_type": "authorization_code", "redirect_uri": back, "code_verifier": verifier, "code": code}), {"Content-Type": "application/x-www-form-urlencoded"})
+        assert status == 200, body
+        return json.loads(body)["access_token"]
+
+    def call(self, action, token, given=None):
+        headers = {"Authorization": "Bearer " + token, **({"Content-Type": "application/json"} if given is not None else {})}
+        status, _, body = self.web.ask("/account/api/" + action, "GET" if given is None else "POST", None if given is None else json.dumps(given), headers)
+        return status, json.loads(body) if body else None
+
+
+def check_account(web, on, other, word, codes, signed_in):
+    """Casey looks after an account alone. The other person's account stays out of reach."""
+    mine = MyAccount(web, on)
+    fresh_allowance()
+    text = mine.open("casey phone", "Hello, Casey", "home")
+    assert all(part in text for part in ("Your print is complete", "casey phone", "12 of 12 left", "This browser")) and "Your apps" not in text and "alex" not in text, text
+    assert re.search(r"casey phone\s+Passkey, added", text), text
+
+    said = tool("connect", "drive", "--host", DRIVE, "--yes")
+    assert "Nobody can use it until you allow it" in said
+    tool("contact", "nobody", refused="one email address")
+    tool("contact", "owner@example.invalid")
+    settle()
+    assert "Your files" not in mine.open("casey phone", "Hello, Casey")
+    tool("allow", "casey", "drive")
+    assert re.search(r"Your apps\s+Drive\s+Your files", mine.open("casey phone", "Your apps")), "the new app is missing"
+    text = mine.open("casey phone", "Report a security problem", "settings", "/account/#settings")
+    assert "casey@example.invalid" in text and "One you. Every app." in text and "no AI feature" in text, text
+    passed("a person sees the own sign-in methods, devices and only the apps that the owner allows")
+
+    # A second device, added from the page itself.
+    on.ask("open", "casey tablet", device=True)
+    on.visit("casey tablet", "/account/")
+    on.use_code("casey tablet", "casey", word, codes)
+    mine.shows("casey tablet", "Hello, Casey")
+    mine.press("casey tablet", "Add a passkey on this device")
+    on.on("casey tablet", NEW_PASSKEY)
+    on.press("casey tablet", NEW_PASSKEY)
+    assert "11 of 12 left" in mine.shows("casey tablet", "Your new passkey works from now on.", "added")
+    # Another browser, without a passkey. The phone signs it out.
+    on.ask("open", "casey library")
+    on.visit("casey library", "/account/")
+    on.use_code("casey library", "casey", word, codes)
+    mine.shows("casey library", "Hello, Casey")
+    before = mine.open("casey phone", "10 of 12 left", "two devices")
+    others = before.count("Last used") + before.count("Used just now")
+    assert others == 2, before
+    mine.press("casey tablet", "Sign out")
+    on.on("casey tablet", "#kc-logout")
+    on.press("casey tablet", "#kc-logout")
+    assert "You are signed out" in on.on("casey tablet", 'a[href="/"]')
+    text = mine.open("casey phone", "10 of 12 left")
+    assert text.count("Last used") + text.count("Used just now") == 1, text
+    on.press("casey phone", "li button[aria-label^='Sign out ']")
+    text = mine.shows("casey phone", "Signed out: ")
+    assert "Sign out everywhere else" not in text, text
+    on.visit("casey library", "/account/")
+    on.on("casey library", FORM)
+    passed("a passkey can be added there, and another device can be signed out")
+
+    # Removing a passkey needs a sign-in of the last five minutes.
+    mine.open("casey phone", "casey tablet")
+    time.sleep(max(0, signed_in + 305 - time.monotonic()))
+    mine.press("casey phone", "Remove", "Remove casey tablet")
+    assert "10 recovery codes" in mine.shows("casey phone", "Remove “casey tablet”?", "remove")
+    since = time.time()
+    mine.press("casey phone", "Remove it")
+    assert "Show that it is you" in on.on("casey phone", PASSKEY_BUTTON)
+    on.press("casey phone", PASSKEY_BUTTON)
+    mine.shows("casey phone", "Remove “casey tablet”?")
+    # It asks again, with the proof that it is still the same person.
+    events = identity.operator().get("/events?type=LOGIN&max=20")
+    assert any(e["time"] / 1000 >= since - 2 and e.get("clientId") == identity.ACCOUNT for e in events), events
+    mine.press("casey phone", "Remove it")
+    text = mine.shows("casey phone", "Removed: casey tablet.")
+    assert "Remove casey" not in text and "casey: passkeys: casey phone; recovery codes left: 10" in tool("people"), (text, tool("people"))
+    on.visit("casey tablet", "/account/")
+    on.on("casey tablet", FORM)
+    assert on.ask("wait", "casey tablet", selector="main .side", seconds=3).get("timeout"), "a removed device still signs in"
+    on.leave("casey tablet")
+    for how in ("kc_action=delete_credential:x", "request=x", "request_uri=x"):
+        assert web.ask(f"{AT}/protocol/openid-connect/auth?client_id={identity.PAGE}&{how}", address=web.others)[0] == 404, how
+    passed("removing a lost passkey asks for a new sign-in first, and ends every other session")
+
+    # With the person's own valid token, but around the page.
+    token, theirs = mine.token("casey phone"), mine.token(other)
+    status, me = mine.call("me", token)
+    _, them = mine.call("me", theirs)
+    assert status == 200 and me["username"] == "casey" and them["username"] == "alex" and me["contact"] == "owner@example.invalid"
+    held = json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
+    assert held["aud"] == "account" and held["azp"] == identity.ACCOUNT and held["exp"] - held["iat"] <= 300, held
+    # The engine's manage-account includes manage-account-links. Identity knows no other sign-in service to link.
+    assert {n: sorted(r["roles"]) for n, r in held["resource_access"].items()} == {"account": ["manage-account", "manage-account-links", "view-profile"], "goreecloud-drive": ["driveUser"]}, held["resource_access"]
+    assert not {"name", "email", "preferred_username", "realm_access"} & {*held}, sorted(held)
+    key, there = them["ways"]["passkeys"][0]["id"], them["sessions"][0]["id"]
+    assert mine.call("remove-passkey", token, {"id": key})[0] == 404
+    mine.call("sign-out", token, {"id": there})
+    mine.call("sign-out-others", token, {})
+    status, now = mine.call("me", theirs)
+    assert status == 200 and [k["id"] for k in now["ways"]["passkeys"]] == [k["id"] for k in them["ways"]["passkeys"]] and there in [s["id"] for s in now["sessions"]], now
+    for path in ("/account", "/account/credentials", "/account/sessions"):
+        assert web.ask(AT + path, headers={"Authorization": "Bearer " + token, "Accept": "application/json"})[0] == 404, path
+    for wrong in (token[:-6] + "AAAAAA", token.split(".")[0] + "." + theirs.split(".")[1] + "." + token.split(".")[2]):
+        for action, given in (("me", None), ("sign-out-others", {}), ("remove-passkey", {"id": key})):
+            assert mine.call(action, wrong, given)[0] == 401, action
+    passed("nobody can read or change another person's account, even with a valid sign-in of their own")
+
+    # New codes and a new password, on Identity's own pages.
+    mine.open("casey phone", "10 of 12 left")
+    mine.press("casey phone", "Make new codes")
+    fresh = ONE_CODE.findall(on.on("casey phone", NEW_CODES))
+    on.press("casey phone", "#kcRecoveryCodesConfirmationCheck")
+    on.press("casey phone", "#saveRecoveryAuthnCodesBtn")
+    assert "12 of 12 left" in mine.shows("casey phone", "Your new codes are ready.") and len(fresh) == 12
+    mine.press("casey phone", "Change", "Change password")
+    on.on("casey phone", NEW_PASSWORD)
+    chosen = secrets.token_urlsafe(24)
+    on.press("casey phone", NEW_PASSWORD + " [type=submit]", {"[name=password-new]": chosen, "[name=password-confirm]": chosen})
+    mine.shows("casey phone", "Your password is changed.")
+    on.ask("open", "casey desk")
+    on.visit("casey desk", "/account/")
+    on.use_code("casey desk", "casey", chosen, fresh)
+    mine.shows("casey desk", "Hello, Casey")
+    passed("new codes and a new password can be made there, and both work")
+
+    # With no codes, the only passkey must stay.
+    admin = identity.operator()
+    _, casey = identity.find(admin, "casey")
+    admin(f"{casey}/credentials/{next(c['id'] for c in identity.methods(admin, casey)[0] if c['type'] == identity.CODES)}", method="DELETE", expected=(204,))
+    mine.open("casey phone", "Almost there, Casey", "no codes")
+    mine.press("casey phone", "Remove", "Remove casey phone")
+    assert "Remove it" not in mine.shows("casey phone", "“casey phone” is your last way in", "last way in")
+    token = mine.token("casey phone")
+    assert mine.call("remove-passkey", token, {"id": mine.call("me", token)[1]["ways"]["passkeys"][0]["id"]}) == (409, {"error": "last-way-in"})
+    passed("the last way in cannot be removed")
+
+    # A changed record must be noticed and corrected.
+    with identity.full_access() as full:
+        full(f"/{identity.SPACE}/authentication/required-actions/{identity.REMOVING}", method="DELETE", expected=(204,))
+        record, = full.get("/clients?clientId=" + identity.ACCOUNT)
+        full(f"/{identity.SPACE}/clients/{record['id']}", method="PUT", payload={**record, "redirectUris": ["https://other.example.org/"]}, expected=(204,))
+    tool("check", refused="My account is not as approved: redirectUris")
+    assert "My account" in tool("update-rules")
+    tool("check")
+    tool("disconnect", "drive", "--yes")
+    settle()
+    assert "Your files" not in mine.open("casey phone", "Almost there, Casey")
+    mine.press("casey phone", "Sign out")
+    on.on("casey phone", "#kc-logout")
+    on.press("casey phone", "#kc-logout")
+    assert "You are signed out" in on.on("casey phone", 'a[href="/"]')
+    passed("the check notices a changed record of My account, and update-rules corrects it")
+
+
 def check_guessing(web, on):
     """A stranger who knows a username must not lock out the family."""
     fresh_allowance()
@@ -307,7 +498,7 @@ def check_entrance(web):
     body = web.ask(web.ask("/")[1]["Location"])[2]
     linked = [html.unescape(at) for at in re.findall(r'<(?:link|script|img)[^>]+?(?:href|src)="([^"]+)"', body)]
     style, = [at for at in linked if at.endswith(".css")]
-    assert f"/login/{identity.THEME}/css/identity.css" in style and all(at.startswith("/resources/") for at in linked), linked
+    assert f"/login/{identity.THEME}/css/identity.css" in style and all(at.startswith("/resources/") or at in ICONS for at in linked) and ICONS <= {*linked}, linked
     for at in (*linked, style.replace("css/identity.css", "img/print.svg")):
         assert web.ask(at, address=web.others)[0] == 200, at
     assert body.index('id="authenticateWebAuthnButton"') < body.index('id="kc-form-login"'), "the passkey must come first"
@@ -350,6 +541,18 @@ def check_entrance(web):
         assert headers["Content-Type"].startswith("text/html") and "default-src 'none'" in headers["Content-Security-Policy"] and headers["Referrer-Policy"] == "no-referrer"
     status, headers, body = web.ask("/icon.svg", address=web.others)
     assert status == 200 and headers["Content-Type"] == "image/svg+xml" and body.split() == (HERE / "icon.svg").read_text().split(), (status, body[:200])
+    manifest = json.loads(web.ask("/manifest.webmanifest", address=web.others)[2])
+    for path in ICONS | {icon["src"] for icon in manifest["icons"]}:
+        status, headers, _ = web.ask(path, address=web.others)
+        assert status == 200 and headers["X-Content-Type-Options"] == "nosniff" and headers["Content-Type"].startswith(("image/", "application/manifest+json")), (path, status, headers)
+    status, headers, body = web.ask("/no-such-page", address=web.others)
+    assert status == 404 and "This page is not here" in body and "default-src 'none'" in headers["Content-Security-Policy"], (status, body[:200])
+    assert web.ask("/.well-known/change-password")[1]["Location"] == "/account/"
+    status, headers, body = web.ask("/account/", address=web.others)
+    assert status == 200 and "unsafe" not in headers["Content-Security-Policy"] and "example" not in body, (status, headers)
+    for action in ("me", "sign-out", "sign-out-others", "remove-passkey", "anything"):
+        assert web.ask("/account/api/" + action, "POST", "{}", {"Content-Type": "application/json"}, web.others)[0] == 401
+        assert ask_entrance("/account/api/" + action, port=8081) == 404
     assert web.ask(asset + "token", "POST", "x" * 200_000, {"Content-Type": "application/x-www-form-urlencoded"})[0] in (400, 413)
 
     # A visitor cannot choose the address that Identity records.
@@ -747,7 +950,7 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
 
 
 def check_logs(word, codes):
-    secret = {"a name": "alex", "an email address": "example.invalid", "a password": word, "the database password": identity.state("database-secrets/password").read_text(),
+    secret = {"a name": "alex", "another name": "casey", "an email address": "example.invalid", "a password": word, "the database password": identity.state("database-secrets/password").read_text(),
               "a token": "eyJ", "part of a sign-in": "session_code", "a code": "code=", **{f"recovery code {n}": code for n, code in enumerate(codes)}}
     for name in (WEB, "goreecloud-goreeshield-web-1", *(f"{identity.PROJECT}-{part}-1" for part in identity.PARTS)):
         done = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
@@ -762,6 +965,9 @@ def people(web, on, install, restart_docker, shield):
     word, codes = on.enroll("home", "alex")
     on.passkey_works("later", "home")
     passed(f"a new person sets a password, passkey and codes at https://{HOST}/ and then needs only the passkey")
+
+    tool("add", "casey", "casey@example.invalid", "Casey", "Made-Up")
+    casey, casey_signed_in = on.enroll("casey phone", "casey"), time.monotonic()
 
     use_app = check_app(on)
     shield.new_keys()
@@ -822,6 +1028,7 @@ def people(web, on, install, restart_docker, shield):
     passed("when a passkey app never answers, the page says so and offers another try")
     passed("signing out and starting an account over work, and an account is never left with only a password")
 
+    check_account(web, on, "new phone", *casey, casey_signed_in)
     check_rules()
     old = identity.state("operator.key").read_text()
     tool("new-key")

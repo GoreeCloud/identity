@@ -42,7 +42,8 @@ class Apps(unittest.TestCase):
 
     def test_every_app_in_the_list_can_be_built(self):
         for name, app in self.apps.items():
-            self.assertTrue(app["title"] and app["may"])
+            self.assertTrue(app["title"] and app["may"] and app["about"])
+            self.assertTrue((identity.SOURCE / f"entrance/page/icons/{name}.svg").is_file(), "My account shows this app's icon")
             self.assertEqual(identity.app_state(self.live(name), name), (None if name == "notify" else "app.example.org", []))
             for scope in app["scopes"]:
                 self.assertTrue(any(how.get("service") == scope.split(".")[0] for how in app["clients"].values()), scope)
@@ -50,7 +51,7 @@ class Apps(unittest.TestCase):
     def test_apps_do_not_share_names(self):
         names = [n for app in self.apps.values() for n in (*app["clients"], *app["scopes"])]
         self.assertEqual(len(names), len(set(names)))
-        self.assertFalse(set(names) & {identity.PAGE, identity.OPERATOR, *identity.UNUSED_CLIENTS, "account", "broker", "realm-management"})
+        self.assertFalse(set(names) & {identity.PAGE, identity.ACCOUNT, identity.OPERATOR, *identity.UNUSED_CLIENTS, "account", "broker", "realm-management"})
 
     def test_not_connected(self):
         self.assertIsNone(identity.app_state(Live({}, {}), "goreeshield"))
