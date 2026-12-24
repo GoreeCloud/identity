@@ -3,6 +3,7 @@
 Synthetic people sign in there and decide whether their app data may be
 synchronized. Used only by open_sync_fixture.py.
 """
+import datetime
 import http.cookiejar
 import json
 import os
@@ -15,11 +16,12 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integrations/oidc"))
-from service_access import build_api, build_person_client, build_scope
+from service_access import build_api, build_person_client, build_scope, build_service_client
 
 ORIGIN, CLIENT = "https://127.0.0.1:18774", "shield-web"
 CHOICES = ("shield.choices.read", "shield.choices.write")
 CONSENT, PURPOSE = "shield.consent.read", "demo-app-sync"
+WITHDRAWALS, CLEANER = "shield.withdrawals.read", "opensync-cleanup"
 
 
 class PrivacyCenter:
@@ -33,7 +35,12 @@ class PrivacyCenter:
             admin(realm, "/client-scopes", expected=201, payload=build_scope(scope))
         admin(realm, "/clients", expected=201, payload={**build_person_client(
             CLIENT, "web", ORIGIN + "/callback", list(CHOICES), public_keys=make_key("shield-web")), "enabled": True})
+        # The program that deletes after a withdrawal signs in as itself, with its own key.
+        admin(realm, "/client-scopes", expected=201, payload=build_scope(WITHDRAWALS))
+        admin(realm, "/clients", expected=201, payload={**build_service_client(
+            CLEANER, [WITHDRAWALS], public_keys=make_key(CLEANER)), "enabled": True})
         folder = Path(folder)
+        self.choices = folder / "choices"
         (folder / "page" / "assets").mkdir(parents=True)
         (folder / "page" / "index.html").write_text("<!doctype html><title>Fixture</title>")
         self.settings = folder / "shield.json"
@@ -41,8 +48,8 @@ class PrivacyCenter:
             "public_url": ORIGIN, "listen": ORIGIN.removeprefix("https://"), "tls_certificate": str(cert), "tls_key": str(key),
             "issuer": base + "/realms/" + realm, "issuer_ca": str(cert), "client_id": CLIENT,
             "client_key_file": str(folder / "shield-web.key"), "api_key_file": str(folder / "shield-api.key"),
-            "instance": "fixture-home", "data_directory": str(folder / "choices"), "assets": str(folder / "page"),
-            "services": {"opensync-api": [PURPOSE]}}))
+            "instance": "fixture-home", "data_directory": str(self.choices), "assets": str(folder / "page"),
+            "services": {"opensync-api": [PURPOSE]}, "deleters": {CLEANER: [PURPOSE]}}))
         self.settings.chmod(0o600)
 
     def __enter__(self):
@@ -56,6 +63,20 @@ class PrivacyCenter:
         self.process.terminate()
         self.process.wait(timeout=15)
         self.process.stdout.close()
+
+    def backdate(self, days):
+        """Moves the one withdrawal in the stopped service's files into the past."""
+        assert self.process.poll() is not None
+        moved = 0
+        for path in self.choices.glob("instance-*.json"):
+            state = json.loads(path.read_text())
+            choice = state["choices"].get(PURPOSE)
+            if choice and not choice["granted"]:
+                then = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
+                choice["changed_at"] = then.strftime("%Y-%m-%dT%H:%M:%SZ")
+                path.write_text(json.dumps(state))
+                moved += 1
+        assert moved == 1
 
     def decide(self, name, agree):
         """One person signs in, reads what it means and decides."""
@@ -88,7 +109,7 @@ class PrivacyCenter:
         page = site("/api/v1/session")
         assert page["mode"] == "signed-in"
         token = page["token"]
-        choice = {"purpose": PURPOSE, "notice_version": "1", "grant": agree, "acknowledged": True, "revision": "0"}
+        choice = {"purpose": PURPOSE, "notice_version": "2", "grant": agree, "acknowledged": True, "revision": "0"}
         choice["impact"] = site("/api/v1/impact", {"purpose": PURPOSE, "grant": agree})["digest"]
         after = site("/api/v1/choices", choice)
         assert [p["allowed"] for p in after["purposes"] if p["id"] == PURPOSE] == [agree]

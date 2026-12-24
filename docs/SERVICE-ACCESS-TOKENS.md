@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.24 |
+| Internal document revision | rev.25 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-24T14:07:31+00:00 |
+| Last edited | 2026-12-24T19:53:30+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -89,6 +89,8 @@ An exchange is one extra request to Identity per call, and fails if Identity is 
 GoreeShield owns two more, approved by the founder on December 22, 2026 and received by `shield-api`: `shield.choices.read` and `shield.choices.write`. They cover a person's own privacy choices, so both always need introspection, and only a person's app may use them. A service account is refused.
 
 GoreeShield owns a third, approved by the founder on December 23, 2026 and also received by `shield-api`: `shield.consent.read`. It lets a service that the owner listed ask whether the person it is serving allowed one purpose, and nothing else. It always needs introspection. Only an intermediary with an [exchanged token](#calling-another-service-for-a-caller) may use it, never an app or a service account. Open Sync (`opensync-api`) is the first one registered to forward it, and asks before every read and write. See [how a service asks](https://github.com/GoreeCloud/goreeshield/blob/main/docs/identity-connection.md#how-a-service-asks).
+
+GoreeShield owns a fourth, approved by the founder on December 24, 2026 and also received by `shield-api`: `shield.withdrawals.read`. It lets a program that the owner listed ask since when one person has turned off one purpose, so that it can delete what it still holds. Nobody is signed in then, so this is the one GoreeShield scope for a service account, and the only thing that account may do. It always needs introspection. The first program is `opensync-cleanup`, with a key of its own. It is separate from `opensync-api`, which can never obtain a token for itself. See [how a program learns that it must delete](https://github.com/GoreeCloud/goreeshield/blob/main/docs/identity-connection.md#how-a-program-learns-that-it-must-delete).
 
 Open Sync owns two more, approved by the founder on December 22, 2026 and received by `opensync-api`: `opensync.state.read` and `opensync.state.write`. They cover a person's synchronized app data, so both always need introspection, and only a person's app may use them. Open Sync also requires the calling device's own secret. Its [Rust verifier](https://github.com/GoreeCloud/open-sync/blob/main/adapters/identity/README.md) signs in with a key and is [tested against the engine](#reference-check-and-tests).
 
@@ -183,7 +185,7 @@ One Mesh run asks for online checks as fast as it can. The busy caller is held b
 
 `tools/open_sync_fixture.py` runs Open Sync's own gateway at a pinned revision. Synthetic people use several devices in one Space. It shows that one person's devices share changes and nobody else sees them, that a valid sign-in is refused on a wrong, unknown or removed device, and that read and write stay separate. A revoked token, a sign-out, a disabled account or app, or a withdrawn signing key stops the next call. Open Sync has no shared secret, and a key that Identity does not know refuses every call.
 
-It then runs the program a family would use: Open Sync's launcher, gateway program and operator commands with a disposable PostgreSQL, over the HTTP interface that devices use. One command approves a device while the program runs, and removing one ends the program and keeps that device out after the restart. If Identity does not know the program's key, nobody gets in. Each change of the approved devices needs a sign-in of the operator, and a lock-out lasts until the operator ends it. One device is approved the way a person does it: with Open Sync's own page, this engine's sign-in page and a new browser. Open Sync then ends that session. A person who withdrew consent deletes what the server still holds for one app; another person's data stays. GoreeShield's own Privacy Center runs beside it: nothing syncs until a person signs in there and agrees, a withdrawal stops the next request, and everyone is refused while GoreeShield is down.
+It then runs the program a family would use: Open Sync's launcher, gateway program and operator commands with a disposable PostgreSQL, over the HTTP interface that devices use. One command approves a device while the program runs, and removing one ends the program and keeps that device out after the restart. If Identity does not know the program's key, nobody gets in. Each change of the approved devices needs a sign-in of the operator, and a lock-out lasts until the operator ends it. One device is approved the way a person does it: with Open Sync's own page, this engine's sign-in page and a new browser. Open Sync then ends that session. A person who withdrew consent deletes what the server still holds for one app; another person's data stays. After a withdrawal that is 30 days old the program deletes the data by itself, with a sign-in of its own; after 29 days it does not. The fixture moves the date in GoreeShield's stored choice. GoreeShield's own Privacy Center runs beside it: nothing syncs until a person signs in there and agrees, a withdrawal stops the next request, and everyone is refused while GoreeShield is down.
 
 ## Not covered yet
 
