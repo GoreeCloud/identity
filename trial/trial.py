@@ -269,7 +269,8 @@ def install(args):
     private(STATE / "database-secrets/root-password", words["root"])
     private(STATE / "identity/identity.conf", "\n".join((
         "db-url=jdbc:mariadb://database:3306/identity?sslMode=disable", "db-username=identity", "db-password=" + words["database"],
-        "hostname=" + BASE, "http-enabled=false", "https-port=18843",
+        # One server. Without the cache line the engine looks for others, and can lock itself out after a restart.
+        "hostname=" + BASE, "cache=local", "http-enabled=false", "https-port=18843",
         "https-certificate-file=/run/trial/tls.crt", "https-certificate-key-file=/run/trial/tls.key",
         "bootstrap-admin-username=" + ADMIN, "bootstrap-admin-password=" + words["admin"],
         # Identity's event log names people. The trial keeps no names.
