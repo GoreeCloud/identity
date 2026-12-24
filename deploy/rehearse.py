@@ -4,6 +4,8 @@
 Made-up people only. The name leads to this machine for the test's own browser,
 so no visitor, public address or public certificate is involved.
 """
+import base64
+import hashlib
 import html
 from concurrent.futures import ThreadPoolExecutor
 import http.client
@@ -12,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import signal
 import socket
 import ssl
@@ -548,6 +551,78 @@ def check_phone_app(keys):
     passed("an app that registers itself is checked, with its senders, and a sender that may do more is reported")
 
 
+def check_update(web, on, install, device, who, word, codes):
+    """An update keeps phones and browsers signed in. An ordinary restore signs everybody out."""
+    from service_access import build_person_client, build_scope
+    back, verifier, space = "https://unused.invalid/phone", secrets.token_urlsafe(48), "/" + identity.SPACE
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    phone = build_person_client("a-phone", "native", back, ["phone.inbox.read"])
+    phone.update({"enabled": True, "optionalClientScopes": ["phone.inbox.read", "offline_access"]})
+    with identity.full_access() as admin:
+        admin(space + "/client-scopes", payload={**build_scope("phone.inbox.read"), "protocolMappers": []}, expected=(201,))
+        admin(space + "/clients", payload=phone, expected=(201,))
+    fresh_allowance()
+
+    def tokens(**form):
+        status, _, body = web.ask(AT + "/protocol/openid-connect/token", "POST", urllib.parse.urlencode({"client_id": "a-phone", **form}), {"Content-Type": "application/x-www-form-urlencoded"})
+        return status, json.loads(body)
+
+    on.ask("open", "app on a phone", like=device)
+    on.visit("app on a phone", AT + "/protocol/openid-connect/auth?" + urllib.parse.urlencode({
+        "client_id": "a-phone", "response_type": "code", "scope": "openid offline_access", "redirect_uri": back, "code_challenge": challenge, "code_challenge_method": "S256"}))
+    landed = on.ask("wait", "app on a phone")["landed"]
+    status, held = tokens(grant_type="authorization_code", redirect_uri=back, code_verifier=verifier, code=urllib.parse.parse_qs(urllib.parse.urlsplit(landed).query)["code"][0])
+    assert status == 200 and "refresh_token" in held, (status, list(held))
+    # No passkey device here, so only the session itself can keep it signed in.
+    on.ask("open", "browser in between")
+    on.visit("browser in between")
+    on.use_code("browser in between", who, word, codes)
+    on.on("browser in between", SIGNED_IN)
+
+    def renew():
+        nonlocal held
+        status, answer = tokens(grant_type="refresh_token", refresh_token=held["refresh_token"])
+        held = answer if status == 200 else held
+        return status
+
+    def again(*options):
+        tool("backup", *options)
+        saved = identity.saved()[-1]
+        if options:
+            assert web.ask("/realms/" + identity.SPACE + "/.well-known/openid-configuration")[0] == 502, "Identity still answers"
+        tool("remove", "--confirm", HOST)
+        tool(*install, source=True)
+        said = tool("restore", saved)
+        settle()
+        return saved, "still signed in" in said
+
+    assert renew() == 200
+    saved, kept = again("--for-update")
+    assert kept and renew() == 200 and renew() == 200, "the update signed the phone out"
+    on.visit("browser in between")
+    on.on("browser in between", SIGNED_IN)
+    # Identity has run since, so the same backup is an ordinary one now.
+    tool("remove", "--confirm", HOST)
+    tool(*install, source=True)
+    assert "still signed in" not in tool("restore", saved) and renew() == 400, "a session that could have ended came back"
+    on.visit("browser in between")
+    on.on("browser in between", FORM)
+    # A stopped update that is given up counts as running again, too.
+    tool("backup", "--for-update")
+    given_up = identity.saved()[-1]
+    tool("start")
+    tool("remove", "--confirm", HOST)
+    tool(*install, source=True)
+    assert "still signed in" not in tool("restore", given_up)
+    with identity.full_access() as admin:
+        for kind, name, key in (("clients", "a-phone", "clientId"), ("client-scopes", "phone.inbox.read", "name")):
+            found, = [e["id"] for e in admin.get("/" + kind) if e[key] == name]
+            admin(f"{space}/{kind}/{found}", method="DELETE", expected=(204,))
+    settle()
+    tool("check")
+    passed("an update keeps a phone and a browser signed in; every other restore signs everybody out")
+
+
 def check_rights():
     """The key on this machine looks after people. It cannot loosen the rules or give itself more."""
     admin, space = identity.operator(), "/" + identity.SPACE
@@ -759,6 +834,10 @@ def people(web, on, install, restart_docker, shield):
         identity.healthy()
         on.comes_back("after Docker restarted", "new phone")
     passed("everything comes back by itself after a crash" + (" and after Docker restarts" if restart_docker else ""))
+
+    check_update(web, on, install, "new phone", "alex", word, codes)
+    for old in identity.saved():
+        shutil.rmtree(old)
 
     # Lose the machine. A signed-in browser must not stay signed in afterwards.
     fresh_allowance()
