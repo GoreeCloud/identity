@@ -78,6 +78,26 @@ class Apps(unittest.TestCase):
             with self.subTest(name):
                 self.assertTrue(identity.app_state(live, "goreeshield")[1])
 
+    def test_a_sender_may_only_send(self):
+        identity.library()
+        from service_access import build_service_client
+        app = self.apps["notify"]
+
+        def live(**new):
+            record = {**build_service_client("a-server", [app["senders"]]), "id": "x", "enabled": True, "name": "A server", "defaultClientScopes": ["service_account", "basic"]}
+            record["attributes"].update({"realm_client": "false", "backchannel.logout.session.required": "true", "client.secret.creation.time": "1"})
+            return {**record, **new}
+
+        self.assertTrue(identity.is_sender(app, live()))
+        self.assertTrue(identity.is_sender(app, live(enabled=False)))
+        for name, new in {"reads too": {"optionalClientScopes": ["notify.events.publish", "notify.inbox.read"]}, "another permission": {"optionalClientScopes": ["shield.choices.read"]},
+                          "people sign in": {"standardFlowEnabled": True, "redirectUris": ["https://app.example.org/x"]}, "every right": {"fullScopeAllowed": True},
+                          "administration": {"defaultClientScopes": ["basic", "roles", "kc-admin-api"]}, "no secret": {"publicClient": True}, "a password in the app": {"directAccessGrantsEnabled": True},
+                          "a longer token": {"attributes": {**live()["attributes"], "access.token.lifespan": "86400"}}, "broken keys": {"attributes": {**live()["attributes"], "jwks.string": "{"}},
+                          "more in the token": {"protocolMappers": [{"name": "x", "protocolMapper": "y", "config": {"a": "b"}}]}}.items():
+            with self.subTest(name):
+                self.assertFalse(identity.is_sender(app, live(**new)))
+
     def test_an_app_on_a_phone(self):
         for name, new in {"another app": {"redirectUris": ["com.goreecloud.notify:/signed-in", "com.example.other:/signed-in"]}, "a web address": {"redirectUris": ["https://app.example.org/signed-in"]},
                           "more permissions": {"optionalClientScopes": [*self.apps["notify"]["scopes"], "offline_access"]}, "a page may ask": {"webOrigins": ["https://app.example.org"]}}.items():
