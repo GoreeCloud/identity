@@ -1,0 +1,13 @@
+module github.com/GoreeCloud/identity/gate
+
+go 1.26.0
+
+require (
+	github.com/GoreeCloud/identity/integrations/oidc/accesstoken v0.0.0
+	github.com/coreos/go-oidc/v3 v3.22.0
+	golang.org/x/oauth2 v0.38.0
+)
+
+require github.com/go-jose/go-jose/v4 v4.1.9
+
+replace github.com/GoreeCloud/identity/integrations/oidc/accesstoken => ../integrations/oidc/accesstoken

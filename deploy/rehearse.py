@@ -458,7 +458,7 @@ class Shield:
 
     def connects(self, folder):
         connect = ["connect", "goreeshield", "--host", APP_HOST, "--keys", self.keys]
-        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: drive, goreeshield, notify")
+        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: drive, goreeshield, notify, search")
         tool("connect", "goreeshield", "--host", "https://" + APP_HOST, "--keys", self.keys, refused="--host is a full host name")
         tool("connect", "goreeshield", "--host", APP_HOST, "--keys", folder, refused="public keys: shield-api.json, shield-web.json")
         wrong = folder / "wrong-keys"
@@ -623,6 +623,23 @@ def check_update(web, on, install, device, who, word, codes):
     passed("an update keeps a phone and a browser signed in; every other restore signs everybody out")
 
 
+def check_phone_part():
+    """Drive's page and its phone app are two records of one app. The engine must keep what the phone's token shows."""
+    tool("connect", "drive", "--host", APP_HOST, "--yes")
+    assert f"Apps: GoreeCloud Drive at https://{APP_HOST}" in tool("check")
+    with identity.full_access() as admin:
+        part, main = (admin.get("/clients?clientId=" + name)[0]["id"] for name in ("drive-android", "goreecloud-drive"))
+        shown = admin.get(f"/clients/{part}/scope-mappings/clients/{main}")
+        assert sorted(role["name"] for role in shown) == ["driveAdmin", "driveUser"]
+        admin(f"/{identity.SPACE}/clients/{part}/scope-mappings/clients/{main}", method="DELETE", payload=shown[:1], expected=(204,))
+    tool("check", refused="drive-android: shows other roles")
+    tool("connect", "drive", "--host", APP_HOST, "--yes")
+    assert "as approved" in tool("check")
+    tool("disconnect", "drive", "--yes")
+    assert "Apps: none" in tool("check")
+    passed("an app with a page and a phone part can be connected, a change to the phone part is reported, and connecting again repairs it")
+
+
 def check_rights():
     """The key on this machine looks after people. It cannot loosen the rules or give itself more."""
     admin, space = identity.operator(), "/" + identity.SPACE
@@ -717,6 +734,7 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
             assert "Apps: none" in tool("check")
             passed("an app can be disconnected")
             check_phone_app(shield.keys)
+            check_phone_part()
     finally:
         WebServer.remove()
     shield.remove()
