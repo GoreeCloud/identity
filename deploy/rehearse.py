@@ -517,23 +517,35 @@ def check_app(on):
     return sign_in
 
 
-def check_phone_app(keys, folder):
-    """Notify runs on a phone. One of its records was first made by hand, without a name."""
-    (folder / "notify").mkdir()
-    (folder / "notify/notify-api.json").write_text((Path(keys) / "shield-api.json").read_text())
-    tool("connect", "notify", "--host", APP_HOST, "--keys", folder / "notify", refused="Leave --host out")
-    tool("connect", "notify", "--keys", folder / "notify", "--yes")
-    at = "Apps: GoreeCloud Notify on the phone, as com.goreecloud.notify"
-    assert at in tool("check")
+def check_phone_app(keys):
+    """Notify registers itself and its senders. Here the rehearsal does it, with the same records."""
+    tool("connect", "notify", "--yes", refused="registers itself")
+    tool("disconnect", "notify", "--yes", refused="its own installer")
+    from service_access import build_service_client
+    public = json.loads((Path(keys) / "shield-api.json").read_text())
+    scopes, clients = identity.app_records(identity.approved_apps()["notify"], None, {"notify-api": public})
+    del clients["notify-api"]["name"]
+    sender = {**build_service_client("a-server", ["notify.events.publish"]), "name": "A server", "enabled": True}
+    space = "/" + identity.SPACE
     with identity.full_access() as admin:
-        api, = admin.get("/clients?clientId=notify-api")
-        admin(f"/{identity.SPACE}/clients/{api['id']}", method="PUT", payload={**api, "name": ""}, expected=(204,))
-    tool("check", refused="notify-api: name")
-    before = {c["clientId"]: c["id"] for c in identity.operator().get("/clients")}
-    tool("connect", "notify", "--keys", folder / "notify", "--yes")
-    assert at in tool("check") and before == {c["clientId"]: c["id"] for c in identity.operator().get("/clients")}, "a client was replaced"
-    tool("disconnect", "notify", "--yes")
-    passed("an app on a phone can be connected, and older records are brought up to date in place")
+        for record in scopes.values():
+            admin(space + "/client-scopes", payload=record, expected=(201,))
+        for record in (*clients.values(), sender):
+            admin(space + "/clients", payload=record, expected=(201,))
+        assert "Apps: GoreeCloud Notify on the phone, as com.goreecloud.notify (senders: A server)" in tool("check")
+        # A sender that could also read is not a sender any more.
+        own, = admin.get("/clients?clientId=a-server")
+        reading, = [s["id"] for s in admin.get("/client-scopes") if s["name"] == "notify.inbox.read"]
+        admin(f"{space}/clients/{own['id']}/optional-client-scopes/{reading}", method="PUT", expected=(204,))
+        tool("check", refused="not in the reviewed list: a-server")
+        for client in admin.get("/clients"):
+            if client["clientId"] in ("a-server", *clients):
+                admin(f"{space}/clients/{client['id']}", method="DELETE", expected=(204,))
+        for scope in admin.get("/client-scopes"):
+            if scope["name"] in scopes:
+                admin(f"{space}/client-scopes/{scope['id']}", method="DELETE", expected=(204,))
+    assert "Apps: none" in tool("check")
+    passed("an app that registers itself is checked, with its senders, and a sender that may do more is reported")
 
 
 def check_rights():
@@ -629,7 +641,7 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
             tool("disconnect", "goreeshield", "--yes")
             assert "Apps: none" in tool("check")
             passed("an app can be disconnected")
-            check_phone_app(shield.keys, Path(folder))
+            check_phone_app(shield.keys)
     finally:
         WebServer.remove()
     shield.remove()

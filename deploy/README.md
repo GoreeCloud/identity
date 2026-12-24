@@ -91,15 +91,12 @@ Connect its container to `goreecloud-identity-services`. It then reaches Identit
 - **Services on that network can reach each other's open ports, and every site on your web server.** Connect only services that you trust with that.
 - A program that runs directly on the machine, not in a container, still uses the public address and a visitor's limit.
 
-## An app on a phone
+## GoreeCloud Notify
 
-GoreeCloud Notify has no address of its own. The answer to a sign-in goes to the installed app, by its package name. Its server part has a key.
+Notify registers itself, its phone app and its senders with its own installer. Identity never changes those records. `check` compares them with the reviewed list:
 
-```sh
-python3 identity.py connect notify --keys FOLDER --yes    # FOLDER holds notify-api.json
-```
-
-Repeating this brings older records up to date without signing anybody out.
+- **The phone app and the server part** must be exactly as reviewed.
+- **A sender** is a program that may only send notifications. `check` names each one. A sender that may do anything else is reported as a problem.
 
 ## An app for the people you choose
 
