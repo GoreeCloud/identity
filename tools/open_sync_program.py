@@ -273,6 +273,31 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, cen
             assert {h["operator"] for h in history if h["action"] in ("approve", "remove", "release")} == {subjects["alex"]}
             say("a lock-out survives a restart until the operator ends it, and the ledger names the operator.")
 
+            # Alex withdraws, and then deletes what is still there.
+            child, epoch = serve()
+            forget = {"forget": {"app": SETTINGS["app"]}}
+            assert phone.read() == ["from-phone", "from-laptop", "later"]
+            center.decide("alex", False)
+            assert phone.read() == {"error": "consent_required"}
+            for person, error in ((blair.token, "unauthenticated"), (reader.token, "insufficient_scope")):
+                assert phone.ask(forget, token=person) == {"error": error}
+            assert phone.ask(forget) == {"ok": {}}
+            center.decide("alex", True)
+            assert phone.write("from-phone", epoch) == {"error": "catch_up_first"}
+            assert phone.read() == [] and blair.read() == ["from-blair"]
+            until = time.monotonic() + 20
+            while [d["account"] for d in operator("devices", None)["deletions"]] != ["alex"]:
+                assert time.monotonic() < until
+                time.sleep(.5)
+            child.terminate()
+            child.wait(timeout=20)
+            child, epoch = serve()
+            assert phone.read() == [] and "ok" in phone.write("from-phone", epoch)
+            assert phone.read() == ["from-phone"] and blair.read() == ["from-blair"]
+            child.terminate()
+            child.wait(timeout=20)
+            say("one request deletes what a person's app kept, also after a withdrawal, and nobody else's.")
+
             # Identity does not know this key, so nobody can be checked and nobody gets in.
             configure(keys / "unregistered.key")
             serve()
