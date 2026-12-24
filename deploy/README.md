@@ -130,7 +130,7 @@ Connect Drive's backend to `goreecloud-identity-services`, and set in its `.env`
 
 To restore, install again with the same host name, then run `restore FOLDER` instead of `start`. It refuses to touch an installation that already has accounts. Afterwards everyone signs in again. **Repeat every `remove-device` and `start-over` made since that backup**, because the old passkeys are back.
 
-To upgrade, run `backup`, `remove --confirm HOST`, `install` with the new ZIP, `restore`, and `update-rules`. To go back, do the same with the old ZIP and the same backup. Keep the old ZIP until you are sure. The web server can stay connected. People cannot sign in for a few minutes.
+To upgrade, run `backup --for-update`, `remove --confirm HOST`, `install` with the new ZIP, `restore`, and `update-rules`. To go back, do the same with the old ZIP and the same backup. Keep the old ZIP until you are sure. **`--for-update` stops Identity before it saves, so that nothing can change in between. Only a restore of exactly that backup, before Identity has run again, keeps phones and browsers signed in.** Every other restore signs everybody out, because sessions that ended after the backup must not come back. The web server can stay connected. People cannot sign in for a few minutes.
 
 ## Rehearse
 
