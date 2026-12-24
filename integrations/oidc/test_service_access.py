@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from service_access import api_id, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_scope, build_service_client
+from service_access import api_id, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_scope, build_service_client
 
 SCOPE = "mesh.status.read"
 CALLBACK = "http://127.0.0.1:18772/callback"
@@ -215,6 +215,24 @@ class PhoneApp(unittest.TestCase):
                                   ("org.example.notes", "signed-in"), ("org.example.notes", "/*"), ("org.example.notes", "//host/x"), (None, "/signed-in"), ("org.example.notes", None)):
             with self.subTest((package, callback)), self.assertRaises(ValueError):
                 build_phone_app("notes-android", package, callback, ["notes.pages.read"])
+
+
+class PhonePart(unittest.TestCase):
+    def test_the_record(self):
+        page, phone = build_browser_app("files-app", "https://files.example.org/open.html", ["filesUser"]), build_phone_part("files-android", "org.example.files", "/signed-in", "files-app")
+        self.assertEqual((phone["redirectUris"], phone["webOrigins"], phone["optionalClientScopes"], phone["attributes"]["post.logout.redirect.uris"]),
+                         (["org.example.files:/signed-in"], [], ["offline_access"], "-"))
+        self.assertTrue(phone["publicClient"] and not phone["enabled"] and not phone["fullScopeAllowed"])
+        # Same token as the page, except for who asked. Only the phone may stay signed in.
+        self.assertEqual(phone["protocolMappers"][1:], page["protocolMappers"][1:])
+        self.assertEqual(phone["protocolMappers"][0]["config"]["claim.value"], "files-android")
+        self.assertEqual(page["optionalClientScopes"], [])
+
+    def test_refusals(self):
+        for package, callback, app in (("https", "/x", "files-app"), ("org.example.files", "//host/x", "files-app"), ("org.example.files", "/signed-in", "files-android"),
+                                       ("org.example.files", "/signed-in", None), ("org.example.files", "/signed-in", "Files*")):
+            with self.subTest((package, callback, app)), self.assertRaises(ValueError):
+                build_phone_part("files-android", package, callback, app)
 
 
 class BrowserApp(unittest.TestCase):

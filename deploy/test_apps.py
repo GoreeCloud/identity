@@ -19,10 +19,13 @@ class Live:
     """Answers the way the engine does, with its own additions."""
 
     def __init__(self, scopes, clients, roles=None):
+        parts = {n: next(m["config"]["usermodel.clientRoleMapping.clientId"] for m in c["protocolMappers"] if m["name"] == "own-roles")
+                 for n, c in clients.items() if roles and any(m["name"] == "own-roles" for m in c["protocolMappers"])}
         self.answers = {"/clients": [{**copy.deepcopy(c), "id": n, "attributes": {**c["attributes"], "realm_client": "false", "client.secret.creation.time": "1"},
                                       "authenticationFlowBindingOverrides": {}} for n, c in clients.items()],
                         "/client-scopes": [{**copy.deepcopy(s), "id": n} for n, s in scopes.items()],
-                        **{f"/clients/{n}/roles": [{"name": role} for role in (roles or {}).values()] for n in clients}}
+                        **{f"/clients/{n}/roles": [{"name": role} for role in (roles or {}).values()] for n in clients},
+                        **{f"/clients/{n}/scope-mappings": {"clientMappings": {of: {"mappings": [{"name": role} for role in roles.values()]}}} for n, of in parts.items() if n != of}}
 
     def get(self, path):
         return copy.deepcopy(self.answers[path])
@@ -126,6 +129,32 @@ class Apps(unittest.TestCase):
             "roles from another app": lambda live: next(m for m in live.answers["/clients"][0]["protocolMappers"] if m["name"] == "own-roles")["config"].update({"usermodel.clientRoleMapping.clientId": "realm-management"}),
             "another role": lambda live: live.answers["/clients/goreecloud-drive/roles"].append({"name": "driveSpaceAdmin"}),
             "a missing role": lambda live: live.answers["/clients/goreecloud-drive/roles"].pop(),
+        }
+        for name, change in changes.items():
+            live = self.live("drive")
+            change(live)
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "drive")[1])
+
+    def test_the_phone_part_of_an_app(self):
+        def client(**new):
+            return lambda live: live.answers["/clients"][1].update(new)
+
+        def shown(**roles):
+            return lambda live: live.answers.update({"/clients/drive-android/scope-mappings": {"clientMappings": {n.replace("_", "-"): {"mappings": [{"name": r} for r in names]} for n, names in roles.items()}}})
+
+        both = ["driveUser", "driveAdmin"]
+        live = self.live("drive")
+        self.assertEqual([c["clientId"] for c in live.answers["/clients"]], ["goreecloud-drive", "drive-android"])
+        shown(goreecloud_drive=both)(live)
+        self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
+        changes = {
+            "another app": client(redirectUris=["com.goreecloud.drive:/signed-in", "com.example.other:/signed-in"]), "a web address": client(redirectUris=["https://app.example.org/signed-in"]),
+            "a page may ask": client(webOrigins=["https://app.example.org"]), "more permissions": client(optionalClientScopes=["offline_access", "notify.inbox.read"]),
+            "every right": client(fullScopeAllowed=True), "a password in the app": client(directAccessGrantsEnabled=True),
+            "a token for another service": lambda live: next(m for m in live.answers["/clients"][1]["protocolMappers"] if m["name"] == "own-audience")["config"].update({"included.client.audience": "notify-api"}),
+            "a role less": shown(goreecloud_drive=["driveUser"]), "roles of another client": shown(goreecloud_drive=both, realm_management=["realm-admin"]), "no roles": shown(),
+            "a missing phone part": lambda live: live.answers["/clients"].pop(1),
         }
         for name, change in changes.items():
             live = self.live("drive")

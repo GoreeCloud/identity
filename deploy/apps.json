@@ -30,6 +30,7 @@
     "may": [
       "show the person's name, account name and email address",
       "open that person's own files in Drive, and nothing else",
+      "stay signed in on the phone, until 30 days without use",
       "be used only by people whom the owner allows"
     ],
     "scopes": [],
@@ -41,6 +42,12 @@
       "goreecloud-drive": {
         "kind": "browser",
         "callback": "/explorer.html"
+      },
+      "drive-android": {
+        "kind": "phone part",
+        "package": "com.goreecloud.drive",
+        "callback": "/signed-in",
+        "of": "goreecloud-drive"
       }
     }
   },
