@@ -85,11 +85,47 @@ This is for an app in a container that checks tokens with Identity, such as an A
 
 Connect its container to `goreecloud-identity-services`. It then reaches Identity at the normal address, with the normal certificate, without using the internet.
 
-- **It can only** read Identity's settings and signing keys, ask for tokens, ask about them, and revoke them. It cannot open a sign-in page or administration.
+- **It can only** read Identity's settings and signing keys, ask for tokens, ask about them, revoke them, and with a person's token ask who that is. It cannot open a sign-in page or administration.
 - **It may ask 200 times a second**, and 1,000 times at once. Visitors keep their own, lower limit, and neither uses up the other's.
 - **The web server decides by network.** That network has no published port and no internet access, so nobody outside can pretend to be a service.
 - **Services on that network can reach each other's open ports, and every site on your web server.** Connect only services that you trust with that.
 - A program that runs directly on the machine, not in a container, still uses the public address and a visitor's limit.
+
+## An app on a phone
+
+GoreeCloud Notify has no address of its own. The answer to a sign-in goes to the installed app, by its package name. Its server part has a key.
+
+```sh
+python3 identity.py connect notify --keys FOLDER --yes    # FOLDER holds notify-api.json
+```
+
+Repeating this brings older records up to date without signing anybody out.
+
+## An app for the people you choose
+
+Some apps, such as GoreeCloud Drive, are not for everyone with an account. Identity puts the person's role in the token, and the app turns away everyone without one.
+
+```sh
+python3 identity.py connect drive --host drive.example.org --yes
+python3 identity.py allow alex drive          # --admin also lets the person administer it
+python3 identity.py disallow alex drive       # also signs the person out everywhere
+python3 identity.py people                    # shows who may use what
+```
+
+- **Drive's page runs in the browser**, so it has no key. Only its own address may finish a sign-in or ask for a token.
+- **The token** names only Drive, lasts 5 minutes and holds the role. It holds no name or email address. Drive asks Identity for those over the network for services, which also shows whether the person is still signed in.
+- **After `disallow`, an open page stops within 5 minutes.** The person's files stay in Drive.
+
+Connect Drive's backend to `goreecloud-identity-services`, and set in its `.env`:
+
+| Setting | Value |
+| --- | --- |
+| `DRIVE_OIDC_ISSUER` | `https://identity.example.org/realms/personal` |
+| `DRIVE_OIDC_AUDIENCE` | `goreecloud-drive` |
+| `DRIVE_OIDC_ROLE_CLAIM` | `roles` |
+| `DRIVE_OIDC_WEB_SCOPES` | `openid` |
+
+**Drive knows a person by the ID that the sign-in service gives.** After a change from another service, everyone starts with an empty Drive, even with the same email address. The earlier accounts keep their files and open again if you change back. Move files before the change, or change while Drive is still empty.
 
 ## Back up and restore
 
@@ -106,6 +142,10 @@ To upgrade, run `backup`, `remove --confirm HOST`, `install` with the new ZIP, `
 ## When the phone closes the browser
 
 Android may close a browser in the background, for example while its owner opens a password app. Cookies without a lifetime are then gone. The entrance therefore lets the two cookies of a sign-in that is under way live for 30 minutes, the time after which Identity forgets it anyway. The cookie that keeps a person signed in is unchanged, so after such a restart one tap on the passkey may be needed. **On a shared computer, finish or cancel a first sign-in before leaving:** within those 30 minutes, someone else could go on with it.
+
+## When a passkey app does not answer
+
+Some password apps save a new passkey but never tell the browser. The page would then wait in silence. After 12 seconds without an answer, while nothing else has the screen, it says so and offers another try. It cannot repair the app.
 
 ## Not covered yet
 

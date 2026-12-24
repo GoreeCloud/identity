@@ -23,6 +23,7 @@ jobs:
       - run: python3 integrations/oidc/test_service_access.py
       - run: python3 integrations/accounts/test_space_security.py
       - run: python3 integrations/web/test_sign_in.py
+      - run: python3 deploy/test_apps.py
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/gc-ui
@@ -147,7 +148,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/goreeshield
-          ref: 17df6f2da29126056451d61a30a487bf3cdbc029
+          ref: 39845331be265dca2ede23fcd7aac2d14e4c219a
           path: .goreeshield-review
           persist-credentials: false
       - name: Build the pinned GoreeShield test services
@@ -158,10 +159,13 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 17df6f2da29126056451d61a30a487bf3cdbc029
+          test "$(git rev-parse HEAD)" = 39845331be265dca2ede23fcd7aac2d14e4c219a
           go mod verify
           go build -trimpath -o "$RUNNER_TEMP/goreeshield-identity-check" ./cmd/goreeshield-identity-check
-          go build -trimpath -o "$RUNNER_TEMP/goreeshield-web" ./cmd/goreeshield-web
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/goreeshield-web" ./cmd/goreeshield-web
+          npm --prefix web ci --ignore-scripts --no-audit --no-fund
+          npm --prefix web audit --omit=dev --audit-level=high
+          npm --prefix web run build
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/notify
@@ -268,6 +272,8 @@ jobs:
         env:
           IDENTITY_CLIENT_KEY: ${{ runner.temp }}/signed-client/client-key
           IDENTITY_ENTRANCE: ${{ runner.temp }}/identity-entrance
+          IDENTITY_SHIELD: ${{ github.workspace }}/.goreeshield-review
+          IDENTITY_SHIELD_WEB: ${{ runner.temp }}/goreeshield-web
         run: python3 deploy/rehearse.py
       - name: Distribution inventory and vulnerability qualification
         run: bash tools/scan-distribution.sh

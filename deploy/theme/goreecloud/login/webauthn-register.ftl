@@ -1,5 +1,5 @@
 <#-- Adapted from Keycloak 26.8.4, theme/keycloak.v2/login/webauthn-register.ftl (Apache-2.0).
-     Changed: the words, and a first suggestion for the device's name. -->
+     Changed: the words, a first suggestion for the device's name, and help when nothing answers. -->
 <#import "template.ftl" as layout>
 <#import "password-commons.ftl" as passwordCommons>
 <#import "buttons.ftl" as buttons>
@@ -22,6 +22,12 @@
             <#if isAppInitiatedAction?has_content><@passwordCommons.logoutOtherSessions/></#if>
         </form>
         <button id="registerWebAuthn" type="button" class="main passkey"><@passkeys.glyph/>${msg("doRegisterSecurityKey")}</button>
+        <div role="status">
+            <div id="noAnswer" class="again" hidden>
+                <p>${msg("passkeyNoAnswer")}</p>
+                <button id="askAgain" type="button" class="main">${msg("doTryAgain")}</button>
+            </div>
+        </div>
         <#if !isSetRetry?has_content && isAppInitiatedAction?has_content>
             <form action="${url.loginAction}" id="kc-webauthn-settings-form" method="post">
                 <button type="submit" class="quiet" id="cancelWebAuthnAIA" name="cancel-aia" value="true">${msg("doCancel")}</button>
@@ -32,7 +38,23 @@
             import { registerByWebAuthn } from "${url.resourcesPath}/js/webauthnRegister.js";
             const kinds = ["iPhone", "iPad", "Android", "Windows", "CrOS", "Mac", "Linux"];
             const kind = kinds.find((name) => navigator.userAgent.includes(name));
+            // Some password apps save the passkey but never tell the browser. The engine would wait in silence.
+            // While the person is busy in such an app, this page has no focus, and the time starts again.
+            const watch = () => {
+                let quiet = 0;
+                const timer = setInterval(() => {
+                    quiet = document.hasFocus() ? quiet + 1 : 0;
+                    if (quiet < 12) return;
+                    clearInterval(timer);
+                    // The first button works only once. An answer that still comes is used all the same.
+                    document.getElementById("registerWebAuthn").hidden = true;
+                    document.getElementById("noAnswer").hidden = false;
+                }, 1000);
+                document.getElementById("register").addEventListener("submit", () => clearInterval(timer));
+            };
+            document.getElementById("askAgain").addEventListener("click", () => location.reload());
             document.getElementById("registerWebAuthn").addEventListener("click", () => {
+                watch();
                 registerByWebAuthn({
                     challenge : ${challenge?c},
                     userid : ${userid?c},

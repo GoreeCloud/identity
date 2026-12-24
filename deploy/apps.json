@@ -1,0 +1,80 @@
+{
+  "goreeshield": {
+    "title": "GoreeShield",
+    "may": [
+      "show the person's account name",
+      "see and change that person's own privacy choices in GoreeShield, and nothing else"
+    ],
+    "scopes": [
+      "shield.choices.read",
+      "shield.choices.write"
+    ],
+    "clients": {
+      "shield-api": {
+        "kind": "api",
+        "service": "shield"
+      },
+      "shield-web": {
+        "kind": "web",
+        "callback": "/callback",
+        "account_name": true,
+        "scopes": [
+          "shield.choices.read",
+          "shield.choices.write"
+        ]
+      }
+    }
+  },
+  "drive": {
+    "title": "GoreeCloud Drive",
+    "may": [
+      "show the person's name, account name and email address",
+      "open that person's own files in Drive, and nothing else",
+      "be used only by people whom the owner allows"
+    ],
+    "scopes": [],
+    "roles": {
+      "user": "driveUser",
+      "admin": "driveAdmin"
+    },
+    "clients": {
+      "goreecloud-drive": {
+        "kind": "browser",
+        "callback": "/explorer.html"
+      }
+    }
+  },
+  "notify": {
+    "title": "GoreeCloud Notify",
+    "may": [
+      "show the person's account name",
+      "read and delete that person's own notifications, and manage that person's own devices and choices",
+      "stay signed in on the phone"
+    ],
+    "scopes": [
+      "notify.inbox.read",
+      "notify.inbox.delete",
+      "notify.devices.use",
+      "notify.consents.manage",
+      "notify.events.publish"
+    ],
+    "clients": {
+      "notify-api": {
+        "kind": "api",
+        "service": "notify"
+      },
+      "notify-android": {
+        "kind": "phone",
+        "package": "com.goreecloud.notify",
+        "callback": "/signed-in",
+        "account_name": true,
+        "scopes": [
+          "notify.inbox.read",
+          "notify.inbox.delete",
+          "notify.devices.use",
+          "notify.consents.manage"
+        ]
+      }
+    }
+  }
+}
