@@ -151,6 +151,10 @@ class Browsers:
     def visit(self, name, path="/"):
         self.ask("go", name, url=f"https://{HOST}{path}")
 
+    def leave(self, name):
+        """The simulated device offers a refused passkey again and again. That would use up what one address may ask."""
+        self.ask("go", name, url="about:blank")
+
     def password(self, name, who, word):
         self.on(name, FORM)
         self.press(name, "#kc-login", {"#username": who, "#password": word})
@@ -677,6 +681,7 @@ def people(web, on, install, restart_docker, shield):
     on.visit("tablet lost")
     on.on("tablet lost", FORM)
     assert on.ask("wait", "tablet lost", selector=SIGNED_IN, seconds=3).get("timeout"), "a removed device still signs in"
+    on.leave("tablet lost")
     on.passkey_works("home still", "home")
     passed("a second device can be added, and a lost one can be removed")
 
@@ -706,6 +711,8 @@ def people(web, on, install, restart_docker, shield):
     on.visit("home")
     on.on("home", FORM)
     assert on.ask("wait", "home", selector=SIGNED_IN, seconds=3).get("timeout"), "the old passkey or session still works"
+    on.leave("home")
+    fresh_allowance()
     word, codes = on.enroll("new phone", "alex", silent=True)
     passed("when a passkey app never answers, the page says so and offers another try")
     passed("signing out and starting an account over work, and an account is never left with only a password")
