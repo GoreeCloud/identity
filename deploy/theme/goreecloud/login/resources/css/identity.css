@@ -76,6 +76,7 @@ form + form, .main + form, .main + .quiet { margin-top: 1rem; }
 #kc-select-try-another-way-form { margin-top: 1.75rem; }
 #register:not(:has(.check)) { display: none; }
 #register { margin-bottom: 1rem; }
+.again .main { margin-top: 1.25rem; }
 
 .choices { list-style: none; margin: 1.5rem 0 0; padding: 0; border-top: 1px solid var(--line); }
 .choices li { border-bottom: 1px solid var(--line); }

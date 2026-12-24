@@ -14,11 +14,15 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from client_registration import CLIENT_ID, RESERVED, build_client
+from urllib.parse import urlsplit
 
 SERVICE = re.compile(r"[a-z][a-z0-9]{1,31}\Z")
 SCOPE = re.compile(r"[a-z][a-z0-9]{1,31}(?:\.[a-z][a-z0-9]{1,31}){2}\Z")
 MAX_LIFETIME_SECONDS = 300
 MAX_ASSERTION_SECONDS = 60
+PACKAGE = re.compile(r"[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*){2,}\Z")
+CALLBACK = re.compile(r"/[a-z][a-z-]{1,31}\Z")
+ROLE = re.compile(r"[a-z][A-Za-z]{2,31}\Z")
 COORDINATE = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 # The engine's built-in service_account scope writes these into each token.
 CALLER_NETWORK_CLAIMS = frozenset({"clientHost", "clientAddress"})
@@ -170,6 +174,59 @@ def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, 
     client["optionalClientScopes"] = _scopes(scopes)
     _token_policy(client)
     client["protocolMappers"] = [_client_id_claim(client_id)] + ([_account_name()] if account_name else [])
+    return client
+
+
+def build_phone_app(client_id, package, callback, scopes, account_name=False):
+    """An app that is installed on a phone. It has no key, and it stays signed in.
+
+    Only the app with this package name receives the answer, if the phone keeps
+    to that. PKCE protects the answer when another app claims the same name.
+    """
+    if not isinstance(package, str) or not PACKAGE.fullmatch(package) or not isinstance(callback, str) or not CALLBACK.fullmatch(callback):
+        raise ValueError("Name the app's package and one plain callback path")
+    client = build_person_client(client_id, "native", "https://phone.invalid" + callback, scopes, account_name=account_name)
+    client["redirectUris"] = [f"{package}:{callback}"]
+    client["optionalClientScopes"].append("offline_access")
+    return client
+
+
+def build_browser_app(client_id, redirect_uri, roles):
+    """An app whose page runs in the browser and whose own server checks the token.
+
+    The page cannot keep a key, so this is a public client. The token names the
+    app itself, and no other service accepts it. Roles say who may use the app.
+    The person's name and email address are not in the access token: the app's
+    server asks Identity for them, which also shows that the session still exists.
+    """
+    if not isinstance(roles, (list, tuple)) or not roles or len(set(roles)) != len(roles) \
+            or not all(isinstance(r, str) and ROLE.fullmatch(r) for r in roles):
+        raise ValueError("Name at least one distinct role")
+    address = urlsplit(redirect_uri) if isinstance(redirect_uri, str) else None
+    # The same page receives the sign-in and the sign-out.
+    client = build_client(client_id, "native", redirect_uri, redirect_uri)
+    if address.scheme != "https":
+        raise ValueError("An app in the browser needs HTTPS")
+    client["webOrigins"] = [f"https://{address.netloc}"]
+    _token_policy(client)
+
+    def shown(mapper, name, access=False, **config):
+        return {"name": name, "protocol": "openid-connect", "protocolMapper": mapper,
+                "config": {**config, "id.token.claim": "false" if access else "true", "userinfo.token.claim": "true",
+                           "access.token.claim": "true" if access else "false", "introspection.token.claim": "false"}}
+
+    client["protocolMappers"] = [
+        _client_id_claim(client_id),
+        {"name": "own-audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+         "config": {"included.client.audience": client_id, "access.token.claim": "true",
+                    "introspection.token.claim": "true", "id.token.claim": "false"}},
+        shown("oidc-usermodel-client-role-mapper", "own-roles", access=True, **{
+            "claim.name": "roles", "jsonType.label": "String", "multivalued": "true", "usermodel.clientRoleMapping.clientId": client_id}),
+        shown("oidc-usermodel-attribute-mapper", "account-name", **{
+            "user.attribute": "username", "claim.name": "preferred_username", "jsonType.label": "String"}),
+        shown("oidc-usermodel-attribute-mapper", "email-address", **{
+            "user.attribute": "email", "claim.name": "email", "jsonType.label": "String"}),
+        shown("oidc-full-name-mapper", "full-name")]
     return client
 
 

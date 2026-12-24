@@ -15,7 +15,7 @@ const (
 
 func TestServicesReachOnlyTokens(t *testing.T) {
 	r := newRigAt(t, newServiceDoor)
-	allowed := map[string]string{discovery: "GET", protocol + "certs": "GET", protocol + "token": "POST", introspect: "POST", protocol + "revoke": "POST"}
+	allowed := map[string]string{discovery: "GET", protocol + "certs": "GET", protocol + "userinfo": "GET", protocol + "token": "POST", introspect: "POST", protocol + "revoke": "POST"}
 	for target, method := range allowed {
 		body := ""
 		if method == "POST" {
@@ -26,7 +26,7 @@ func TestServicesReachOnlyTokens(t *testing.T) {
 		}
 	}
 	passed := len(r.seen)
-	for _, target := range []string{"/", form, protocol + "auth", protocol + "logout", protocol + "userinfo", protocol + "registrations", protocol + "ext/x", protocol + "token/",
+	for _, target := range []string{"/", form, protocol + "auth", protocol + "logout", protocol + "userinfo/", protocol + "registrations", protocol + "ext/x", protocol + "token/",
 		protocol + "token/introspect/x", protocol + "certs;x", protocol + "%63erts", protocol + "../../account", "/resources/abc/x.css", "/admin/realms", "/realms/personal",
 		"/realms/personal/account", "/realms/personal/clients-registrations/default", "/realms/master/protocol/openid-connect/token",
 		"/realms/personal2/protocol/openid-connect/certs", "/metrics"} {
