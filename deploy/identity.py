@@ -174,6 +174,7 @@ def full_access():
     The access is random, never stored, and deleted again before this returns.
     """
     name, word = "temporary-" + secrets.token_hex(8), secrets.token_urlsafe(48)
+    runs_again()
     compose("stop", "identity")
     compose("up", "--detach", "--wait", "database")
     compose("run", "--rm", "--no-deps", "-T", "--env", "TEMPORARY_NAME", "--env", "TEMPORARY_WORD", "identity",
@@ -333,6 +334,7 @@ def create_space(admin):
 
 def start(_=None):
     settings()
+    runs_again()
     library()
     if not state("ready").exists():
         with full_access() as admin:
@@ -735,10 +737,26 @@ def saved():
     return sorted(p for p in BACKUPS.glob("*Z") if p.is_dir())
 
 
-def backup(_=None):
+def untouched():
+    """Names the backup after which Identity has not run again. Only that one still holds every sign-in as it is."""
+    return BACKUPS / "nothing-ran-since"
+
+
+def runs_again():
+    """Call this before Identity starts, by whatever way."""
+    untouched().unlink(missing_ok=True)
+
+
+def backup(args):
     if not state("ready").exists():
         fail("nothing to back up yet")
     os.umask(0o077)
+    if args.for_update:
+        # Nobody can sign in, sign out or renew a sign-in from here on.
+        compose("stop", "entrance", "identity")
+        compose("up", "--detach", "--wait", "database")
+    # Otherwise a backup is made while Identity runs, and sessions can end right after it.
+    runs_again()
     name = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     part = BACKUPS / (name + ".part")
     part.mkdir(parents=True)
@@ -753,6 +771,9 @@ def backup(_=None):
     for old in saved()[:-KEEP_BACKUPS]:
         shutil.rmtree(old)
     print(f"Backup saved in {BACKUPS / name}")
+    if args.for_update:
+        private(untouched(), name)
+        print("Identity is stopped now. Go on with remove, install and restore. To give up the update, use start.")
 
 
 def restore(args):
@@ -767,11 +788,15 @@ def restore(args):
     for name in ("identity.sql.gz", "operator.key"):
         if hashlib.sha256((folder / name).read_bytes()).hexdigest() != manifest["sha256"].get(name):
             fail(f"{name} is damaged")
+    nothing_ended = untouched().exists() and untouched().read_text(encoding="utf-8") == folder.resolve().name and folder.resolve().parent == BACKUPS.resolve()
     compose("up", "--detach", "--wait", "database")
     database("mariadb --user=identity identity", input=gzip.decompress((folder / "identity.sql.gz").read_bytes()))
     private(state("operator.key"), (folder / "operator.key").read_text(encoding="utf-8"))
     private(state("ready"), "")
     start()
+    if nothing_ended:
+        print("Everybody is still signed in, because Identity has not run since this backup.")
+        return
     # Sessions that ended after the backup must not come back.
     operator()(f"/{SPACE}/logout-all", method="POST", expected=(200, 204))
     print(f"Accounts are as they were at {manifest['made']}. Repeat every remove-device and start-over made since then.")
@@ -895,7 +920,8 @@ def main():
     device.add_argument("device")
     commands.add_parser("unpause", help="end the pause after wrong passwords").add_argument("name")
     commands.add_parser("start-over", help="for someone who lost everything").add_argument("name")
-    commands.add_parser("backup", help="save the accounts and this machine's key")
+    saving = commands.add_parser("backup", help="save the accounts and this machine's key")
+    saving.add_argument("--for-update", action="store_true", help="stop Identity first, so that a restore of this backup keeps everybody signed in")
     commands.add_parser("restore", help="only into a fresh installation").add_argument("folder")
     commands.add_parser("new-key", help="replace this machine's key")
     commands.add_parser("remove", help="delete everything except backups").add_argument("--confirm", required=True, metavar="HOST")
