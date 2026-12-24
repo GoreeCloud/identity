@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.25 |
+| Internal document revision | rev.26 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-24T19:53:30+00:00 |
+| Last edited | 2026-12-24T23:30:49+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -100,6 +100,8 @@ GoreeCloud Database owns two more, approved by the founder on December 22, 2026 
 
 GoreeCloud Database's administration has a service name of its own, so that a token for one never works at the other. `databaseadmin-api` receives `databaseadmin.projects.read` and `databaseadmin.projects.write`, approved by the founder on December 23, 2026. Both always need introspection. Only people whom the founder named may use them, through one named app, and a change also needs a sign-in within the last five minutes. A service account is refused. The [design](https://github.com/GoreeCloud/database/blob/main/docs/ADMIN-API.md) keeps every action that could reach stored data off this service.
 
+GoreeCloud DAV owns one, approved by the founder on December 24, 2026 and received by `dav-api`: `dav.devices.manage`. Calendar and contacts apps can only send a name and a password, so DAV gives each device a password of its own. This scope lets a person list, create and withdraw the device passwords of their own account, and nothing else: it opens no calendar or contact. It always needs introspection. Creating one also needs a sign-in within the last five minutes, because it lasts longer than the sign-in. Withdrawing one does not, so that a lost phone can be shut out quickly. Only people whom an administrator linked to an account in DAV may use it. A service account is refused. No client is registered for it yet.
+
 New scopes are proposed by the service that owns the resource and approved by the founder with the client registration. A scope is always optional on a client, so an ordinary sign-in reaches no service.
 
 ## Registering a service and its callers
@@ -186,6 +188,8 @@ One Mesh run asks for online checks as fast as it can. The busy caller is held b
 `tools/open_sync_fixture.py` runs Open Sync's own gateway at a pinned revision. Synthetic people use several devices in one Space. It shows that one person's devices share changes and nobody else sees them, that a valid sign-in is refused on a wrong, unknown or removed device, and that read and write stay separate. A revoked token, a sign-out, a disabled account or app, or a withdrawn signing key stops the next call. Open Sync has no shared secret, and a key that Identity does not know refuses every call.
 
 It then runs the program a family would use: Open Sync's launcher, gateway program and operator commands with a disposable PostgreSQL, over the HTTP interface that devices use. One command approves a device while the program runs, and removing one ends the program and keeps that device out after the restart. If Identity does not know the program's key, nobody gets in. Each change of the approved devices needs a sign-in of the operator, and a lock-out lasts until the operator ends it. One device is approved the way a person does it: with Open Sync's own page, this engine's sign-in page and a new browser. Open Sync then ends that session. A person who withdrew consent deletes what the server still holds for one app; another person's data stays. After a withdrawal that is 30 days old the program deletes the data by itself, with a sign-in of its own; after 29 days it does not. The fixture moves the date in GoreeShield's stored choice. GoreeShield's own Privacy Center runs beside it: nothing syncs until a person signs in there and agrees, a withdrawal stops the next request, and everyone is refused while GoreeShield is down.
+
+`tools/dav_devices_fixture.py` runs DAV's own server at a pinned revision. Synthetic people sign in, make a password for a device and use a calendar with it. Each person sees and withdraws only their own. Someone without an account in DAV is refused, and so is every token that is not a person's token for this scope. A revoked token, a sign-out or a disabled account stops the next call. If Identity does not know DAV's key, nobody can manage devices, while calendars keep working. One limit is by design: a device password belongs to DAV, so it still works after the person's account here was disabled. DAV's administrator withdraws it there.
 
 ## Not covered yet
 

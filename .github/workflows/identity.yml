@@ -225,6 +225,26 @@ jobs:
           cp "$CARGO_TARGET_DIR/debug/examples/identity_check" "$RUNNER_TEMP/open-sync-identity-check"
           cp "$CARGO_TARGET_DIR/debug/open-sync-fence" "$CARGO_TARGET_DIR/debug/open-sync-gateway" "$CARGO_TARGET_DIR/debug/open-sync-operator" "$RUNNER_TEMP/open-sync/"
           docker pull --quiet "$POSTGRES"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/dav
+          ref: 1a8f030e81d7a82de9741f4454b43a8721d8c402
+          path: .dav-review
+          persist-credentials: false
+      # DAV needs this version. The other steps keep the runner's own Python.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        id: dav-python
+        with:
+          python-version: '3.12'
+          update-environment: false
+      - name: Prepare the pinned DAV server
+        working-directory: .dav-review
+        env:
+          PYTHON: ${{ steps.dav-python.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 1a8f030e81d7a82de9741f4454b43a8721d8c402
+          PATH="$(dirname "$PYTHON"):$PATH" ci/setup.sh "$RUNNER_TEMP/dav"
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -244,6 +264,8 @@ jobs:
           IDENTITY_CI_OPEN_SYNC: ${{ runner.temp }}/open-sync-identity-check
           IDENTITY_CI_OPEN_SYNC_CHECKOUT: ${{ github.workspace }}/.open-sync-review
           IDENTITY_CI_OPEN_SYNC_PROGRAMS: ${{ runner.temp }}/open-sync
+          IDENTITY_CI_DAV_CHECKOUT: ${{ github.workspace }}/.dav-review
+          IDENTITY_CI_DAV_PYTHON: ${{ runner.temp }}/dav/test/bin/python
         run: python3 tools/smoke.py
       - name: MariaDB authentication, persistence and isolated recovery
         env:
@@ -258,6 +280,8 @@ jobs:
           IDENTITY_CI_OPEN_SYNC: ${{ runner.temp }}/open-sync-identity-check
           IDENTITY_CI_OPEN_SYNC_CHECKOUT: ${{ github.workspace }}/.open-sync-review
           IDENTITY_CI_OPEN_SYNC_PROGRAMS: ${{ runner.temp }}/open-sync
+          IDENTITY_CI_DAV_CHECKOUT: ${{ github.workspace }}/.dav-review
+          IDENTITY_CI_DAV_PYTHON: ${{ runner.temp }}/dav/test/bin/python
         run: python3 tools/smoke-mariadb.py
       - name: Rehearse the private trial
         env:
