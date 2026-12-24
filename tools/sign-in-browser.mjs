@@ -55,7 +55,8 @@ function received({ data }) {
     // The engine asks for a name for the new passkey. Each name can be used once per person.
     if (message.method === "Page.javascriptDialogOpening") page.send("Page.handleJavaScriptDialog", { accept: true, promptText: page.name });
     if (message.method === "Fetch.requestPaused") {
-        page.landed = message.params.request.url;
+        // The browser also asks for the address's icon, at any moment afterwards.
+        if (message.params.resourceType === "Document") page.landed = message.params.request.url;
         page.send("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 200, body: "" });
     }
 }

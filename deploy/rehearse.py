@@ -774,7 +774,9 @@ def check_update(web, on, install, device, who, word, codes):
     on.visit("app on a phone", AT + "/protocol/openid-connect/auth?" + urllib.parse.urlencode({
         "client_id": "a-phone", "response_type": "code", "scope": "openid offline_access", "redirect_uri": back, "code_challenge": challenge, "code_challenge_method": "S256"}))
     landed = on.ask("wait", "app on a phone")["landed"]
-    status, held = tokens(grant_type="authorization_code", redirect_uri=back, code_verifier=verifier, code=urllib.parse.parse_qs(urllib.parse.urlsplit(landed).query)["code"][0])
+    returned = urllib.parse.parse_qs(urllib.parse.urlsplit(landed).query)
+    assert "code" in returned, ("the phone got no code", urllib.parse.urlsplit(landed).path, {n: returned[n] for n in ("error", "error_description") if n in returned})
+    status, held = tokens(grant_type="authorization_code", redirect_uri=back, code_verifier=verifier, code=returned["code"][0])
     assert status == 200 and "refresh_token" in held, (status, list(held))
     # No passkey device here, so only the session itself can keep it signed in.
     on.ask("open", "browser in between")
