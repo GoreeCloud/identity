@@ -109,9 +109,10 @@ def shown_apps():
     """What My account may show. Who sees an app depends on the person's own roles and sign-ins."""
     listed, hosts = [], settings().get("apps", {})
     for name, app in approved_apps().items():
-        if name in hosts:
+        # An app that registers itself can come and go without this program. Only people who use it see it.
+        if name in hosts or "registers_itself" in app:
             listed.append({"client": people_client(app), "title": app["title"].removeprefix("GoreeCloud "), "about": app["about"], "icon": name,
-                           **({"url": f"https://{hosts[name]}/"} if hosts[name] else {"phone": True}), **({"on_phone": phone_parts(app)} if phone_parts(app) else {}),
+                           **({"url": f"https://{hosts[name]}/"} if hosts.get(name) else {"phone": True}), **({"on_phone": phone_parts(app)} if phone_parts(app) else {}),
                            **({"roles": list(app["roles"].values())} if "roles" in app else {})})
     return listed
 
@@ -575,7 +576,8 @@ def is_sender(app, live):
 
 
 def connected_apps(admin):
-    return {name: found[0] for name, app in approved_apps().items() if (found := app_state(admin, name)) and (found[0] or on_phone(app))}
+    """The apps that this program connected, with their addresses."""
+    return {name: found[0] for name, app in approved_apps().items() if "registers_itself" not in app and (found := app_state(admin, name)) and (found[0] or on_phone(app))}
 
 
 def show_apps():
