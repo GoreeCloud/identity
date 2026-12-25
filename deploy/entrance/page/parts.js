@@ -53,6 +53,35 @@ export function show(title, side, ...body) {
     announce(shown ? title : "");
     shown = true;
 }
+// One page of a setup guide. On a phone a small picture stands beside "Step 1 of 3"; on a
+// computer the large one fills the side.
+export function guide({ name, title, step, picture, heading, words, leave, notice, body, does }) {
+    show(title, [named(name), picture()],
+        step && make("div", { class: "step" }, picture(), make("span", {}, `Step ${step} of 3`), leave),
+        make("h1", {}, heading), words.filter(Boolean).map(lead), make("p", { class: "notice" }, notice), body ?? [], make("p", { class: "problem", role: "alert" }), does && make("div", { class: "does" }, does));
+    root.className = step ? "guide steps" : "guide";
+    announce([step && `Step ${step} of 3`, notice || heading].filter(Boolean).join(". "));
+}
+// A tip is a part of the page. Its arch reaches up to the thing that it explains.
+export function tip({ at, n, of, heading, words, next, stop, focus }) {
+    const last = n === of, box = make("aside", { "aria-label": `Tip ${n} of ${of}`, tabindex: "-1" },
+        draw("svg", { viewBox: "0 0 44 19", class: "reach", "aria-hidden": "true" }, draw("path", { d: "M0 19a22 19 0 0 1 44 0z" }), draw("path", { d: "M13 19a9 9 0 0 1 18 0" })),
+        make("strong", {}, heading), make("p", {}, words),
+        make("div", { class: "tip-does" }, button(last ? "Done" : "Next tip", next, "text on"), !last && button("No more tips", stop, "text"), make("span", {}, `${n} of ${of}`)));
+    const row = at.closest("li"), place = make(row ? "li" : "div", { class: "tip" }, box);
+    (row ?? at).after(place);
+    const reach = () => {
+        const it = at.getBoundingClientRect(), left = place.getBoundingClientRect().left;
+        place.style.setProperty("--at", `${it.left - left + Math.min(it.width / 2, at.dataset.reach ?? 999)}px`);
+    };
+    reach();
+    new ResizeObserver(reach).observe(place);
+    if (focus) {
+        place.scrollIntoView({ block: "center" });
+        box.focus({ preventScroll: true });
+    }
+}
+
 // A screen reader speaks a change in a place that was there before. The page itself is built anew each time.
 let shown = false, soon;
 export function announce(text) {

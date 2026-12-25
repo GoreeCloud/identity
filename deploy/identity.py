@@ -3,10 +3,11 @@
 import argparse
 import base64
 import calendar
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 import gzip
 import hashlib
 import http.client
+import io
 import ipaddress
 import json
 import os
@@ -17,7 +18,9 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import zipfile
 
 SOURCE = Path(__file__).resolve().parent
@@ -116,6 +119,8 @@ def settings():
 
 def remember(**new):
     private(state("settings.json"), json.dumps({**settings(), **new}, indent=2))
+    # The admin app reads this file, so a new address needs no restart, which would sign its administrator out.
+    private(state("admin/contact"), settings().get("contact", ""))
 
 
 def shown_apps():
@@ -959,6 +964,7 @@ def add(args):
         "username": args.name, "enabled": True, "email": args.email, "emailVerified": True,
         "firstName": args.first, "lastName": args.last, "credentials": [credential]}))
     by_hand(find(admin, args.name)[0], "created")
+    tip("browser", "The admin app does this in the browser too: identity.py admin HOST --network NETWORK")
 
 
 def methods(admin, at):
@@ -1156,7 +1162,7 @@ def start_over(args):
 # --- Backup and restore -------------------------------------------------------
 
 # The admin app's key and its record of changes, by their names in a backup.
-ADMIN_FILES = {"admin.key": "admin-key/admin.key", "changes.jsonl": "admin/changes.jsonl", "known.json": "admin/known.json"}
+ADMIN_FILES = {"admin.key": "admin-key/admin.key", "changes.jsonl": "admin/changes.jsonl", "known.json": "admin/known.json", "guides.json": "admin/guides.json"}
 
 
 def database(command, **kwargs):
@@ -1356,6 +1362,184 @@ def check(_=None):
     if problems:
         fail("PROBLEM: " + "; ".join(problems))
     print("OK. The account rules and the apps are as approved.")
+    tip("backup", f"Copy {BACKUPS} to a second, encrypted place. Without that, a lost machine takes every account with it.")
+
+
+# --- Setup in the terminal ----------------------------------------------------
+
+STEPS = ("Programs", "Address", "Your account", "Web server")
+LOGO = (" \u2584\u2584\u2584\u2584\u2584 ", "\u2588 \u2584\u2584\u2584 \u2588", "\u2588 \u2588 \u2588 \u2588", "\u2580 \u2588 \u2588 \u2580")
+MINT, SOFT, STRONG = "38;2;94;242;192", "2", "1"
+
+
+def colored(text, code):
+    plain = not sys.stdout.isatty() or os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb"
+    return text if plain else f"\x1b[{code}m{text}\x1b[0m"
+
+
+def tips_seen():
+    try:
+        return json.loads(state("tips.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def tip(name, text):
+    """One hint after a command, once, and only for a person at a terminal."""
+    if not sys.stdout.isatty() or not state().exists() or {name, "off"} & set(tips_seen()):
+        return
+    print(f"\n{colored('Tip', MINT)}  {text}\n     {colored('No more tips: setup --no-tips', SOFT)}")
+    private(state("tips.json"), json.dumps([*tips_seen(), name]))
+
+
+def asks(question, wanted=None, wrong="", suggestion=""):
+    """Ask until the answer is usable. Ctrl+C leaves everything as it is."""
+    while True:
+        given = input(f"  {question:<13}{colored(f'[{suggestion}] ', SOFT) if suggestion else ''}").strip() or suggestion
+        if given and (wanted is None or wanted(given)):
+            return given
+        print(colored(f"  {wrong or 'Please type something here.'}", SOFT))
+
+
+def yes(question):
+    return input(f"\n{question} {colored('[Y/n]', STRONG)} ").strip().lower() in ("", "y", "yes")
+
+
+def missing_programs():
+    """What this machine still needs, in words. It changes nothing."""
+    found = []
+    if sys.version_info < (3, 11):
+        found.append("Python 3.11 or newer")
+    for command, name in ((("docker", "info"), "Docker, and this account's right to use it"), (("docker", "compose", "version"), "Docker Compose")):
+        try:
+            if subprocess.run(command, capture_output=True, timeout=60).returncode:
+                found.append(name)
+        except (OSError, subprocess.TimeoutExpired):
+            found.append(name)
+    at = next(folder for folder in (HOME, *HOME.parents) if folder.exists())
+    if shutil.disk_usage(at).free < 6 * 1024 ** 3:
+        found.append(f"6 GB of free space at {at}")
+    try:
+        clock = subprocess.run(["timedatectl", "show", "--property=NTPSynchronized", "--value"], capture_output=True, text=True, timeout=20).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        clock = ""
+    if clock == "no":
+        found.append("a clock that sets itself. Sign-ins fail when it is wrong")
+    return found
+
+
+def progress(done, now, notes):
+    for n, name in enumerate(STEPS, 1):
+        mark = colored("\u25cf", MINT) if n <= done else colored("\u25b8", MINT) if n == now else colored("\u25cb", SOFT)
+        line = f"{n}  {name:<16}"
+        print(mark, colored(line, STRONG) if n <= max(done, now) else colored(line, SOFT), notes.get(n, ""))
+
+
+def answers(host):
+    """Whether this address shows Identity, as anybody on the internet would see it."""
+    try:
+        with urllib.request.urlopen(f"https://{host}/realms/{SPACE}/.well-known/openid-configuration", timeout=10) as page:
+            return json.loads(page.read(1 << 20)).get("issuer") == f"https://{host}/realms/{SPACE}"
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+
+
+def setup_state():
+    """How far this machine is. It looks at the machine itself, so that a stop in the middle does no harm."""
+    if not state("settings.json").exists():
+        return 0, {}
+    notes = {1: "Fine", 2: settings()["host"]}
+    if not state("ready").exists():
+        return 1, notes
+    names = [p["username"] for p in everyone(operator())]
+    if not names:
+        return 2, notes
+    return (4 if settings().get("guided") else 3), {**notes, 3: names[0] if len(names) == 1 else f"{len(names)} accounts"}
+
+
+def setup(args):
+    """Everything from an empty machine to the first sign-in. Every step can be stopped and goes on later."""
+    if args.no_tips or args.again:
+        if not state().exists():
+            fail("not installed yet: run setup")
+        private(state("tips.json"), json.dumps(["off"] if args.no_tips else []))
+        if args.no_tips:
+            return print("No more tips. setup --again brings them back.")
+    if not sys.stdin.isatty():
+        fail("setup asks questions, so it needs a terminal. install, start and add do the same without questions")
+    try:
+        guided(args)
+    except (KeyboardInterrupt, EOFError):
+        print("\nStopped. Run setup again to go on where you were.")
+        sys.exit(130)
+
+
+def guided(args):
+    print()
+    for n, line in enumerate(LOGO):
+        print("  " + colored(line, MINT if n < 3 else SOFT), {1: "  " + colored(TITLE, STRONG), 2: "  One you. Every app."}.get(n, ""))
+    print("\nThis sets up Identity on this server in 4 steps. You can stop at any time\nwith Ctrl+C and go on later. Nothing is open to the internet before step 4.\n")
+    done, notes = setup_state()
+    progress(done, done + 1, notes)
+    if done == 4 and not args.again:
+        print(f"\nEverything is set up: https://{settings()['host']}/\n" + colored("Look at it once more: setup --again", SOFT))
+        return
+
+    if done < 1:
+        print("\n" + colored("Step 1 of 4: programs", STRONG))
+        if wrong := missing_programs():
+            print("This machine still needs:\n" + "".join(f"  - {what}\n" for what in wrong) + "Add that, then run setup again.")
+            sys.exit(1)
+        print("Docker, disk space and clock are fine. Now the three files of this version.")
+        is_file = lambda name: Path(name).expanduser().is_file()  # noqa: E731
+        for option, question in (("identity_zip", "Server ZIP"), ("client_key", "client-key"), ("entrance", "entrance")):
+            if not getattr(args, option):
+                setattr(args, option, asks(question, is_file, "There is no such file."))
+            setattr(args, option, Path(getattr(args, option)).expanduser())
+
+        print("\n" + colored("Step 2 of 4: address", STRONG))
+        print("People open this address to sign in. Choose it for good: every passkey belongs\nto it, and stops working when it changes.\n")
+        args.host = args.host or asks("Address", lambda host: re.fullmatch(r"(?=.{4,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+", host), "Only the name, such as identity.example.org.")
+        print("\nInstalling. This takes a few minutes.")
+        with redirect_stdout(io.StringIO()):
+            install(args)
+        done = 1
+    if done < 2:
+        print("Starting Identity for the first time.")
+        with redirect_stdout(io.StringIO()):
+            start()
+    if done < 3:
+        print("\n" + colored("Step 3 of 4: your account", STRONG))
+        print("You are the administrator. Everybody else is added by you.\n")
+        library()
+        from client_registration import CLIENT_ID
+        args.first, args.last = asks("First name"), asks("Last name")
+        args.name = asks("Username", CLIENT_ID.fullmatch, "3 or more lowercase letters, digits or hyphens. It begins with a letter.")
+        args.email = asks("Email", lambda given: re.fullmatch(r"[A-Za-z0-9._+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,63}", given), "One email address, please.")
+        with redirect_stdout(io.StringIO()):
+            add(args)
+            contact(argparse.Namespace(email=args.email))
+        print(f"\nYour first password is in a private file, not on this screen:\n  {colored(str(state('handover', args.name + '.txt')), STRONG)}\n"
+              + colored(f"It ends after {FIRST_PASSWORD_DAYS} days. You choose your own when you sign in.", SOFT))
+        print(f"\n{colored('Tip', MINT)}  To see later whether everything is in order: {colored('identity.py check', STRONG)}\n     "
+              + colored("Hide tips: setup --no-tips     Show this guide again: setup --again", SOFT))
+        if not yes("Go on with step 4?"):
+            return print("Run setup again to go on.")
+
+    host = settings()["host"]
+    print("\n" + colored("Step 4 of 4: web server", STRONG))
+    print("From here on, the sign-in page is open to the internet. Accounts exist only if\nyou create them, and administration stays closed.\n")
+    print(f"  1. Make {host} lead to this server's public address.\n  2. Connect your web server's container, here called WEB-SERVER:\n"
+          f"     docker network connect {NETWORK} WEB-SERVER\n     docker network connect --alias {host} {SERVICES} WEB-SERVER\n"
+          f"  3. Add this file to its Caddyfile, check it, and reload:\n     {HOME / 'identity.caddy'}")
+    while yes("Is that done? Then this looks whether it works."):
+        if answers(host):
+            remember(guided=True)
+            print(f"\n{colored(chr(0x25cf), MINT)} {colored('It works.', STRONG)} Open https://{host}/ and sign in with your first password.")
+            tip("browser", "The admin app looks after people in the browser: identity.py admin HOST --network NETWORK")
+            return
+        print(f"https://{host}/ does not show Identity yet. A new address can take a while to be known everywhere.")
+    print("Run setup again to go on.")
 
 
 def main():
@@ -1366,6 +1550,11 @@ def main():
     installing.add_argument("--identity-zip", required=True, help="the built server")
     installing.add_argument("--client-key", required=True, help="the built client-key program")
     installing.add_argument("--entrance", required=True, help="the built entrance program")
+    guiding = commands.add_parser("setup", help="set everything up, step by step, with questions")
+    for name, about in (("--host", "address, instead of a question"), ("--identity-zip", "the built server"), ("--client-key", "the built client-key program"), ("--entrance", "the built entrance program")):
+        guiding.add_argument(name, help=about)
+    guiding.add_argument("--again", action="store_true", help="show the guide and the tips once more; changes nothing by itself")
+    guiding.add_argument("--no-tips", action="store_true", help="no more tips after a command")
     commands.add_parser("start", help="start; the first time, also create the Space")
     commands.add_parser("check", help="compare the running settings with the approved rules")
     commands.add_parser("update-rules", help="after an upgrade: take over changed rules. Restarts Identity")
@@ -1409,7 +1598,7 @@ def main():
     commands.add_parser("new-key", help="replace this machine's key")
     commands.add_parser("remove", help="delete everything except backups").add_argument("--confirm", required=True, metavar="HOST")
     args = parser.parse_args()
-    {"install": install, "start": start, "check": check, "update-rules": update_rules, "stop": stop, "connect": connect, "disconnect": disconnect, "allow": allow, "disallow": disallow, "contact": contact, "add": add, "people": people, "remove-device": remove_device,
+    {"install": install, "setup": setup, "start": start, "check": check, "update-rules": update_rules, "stop": stop, "connect": connect, "disconnect": disconnect, "allow": allow, "disallow": disallow, "contact": contact, "add": add, "people": people, "remove-device": remove_device,
      "unpause": unpause, "start-over": start_over, "backup": backup, "restore": restore, "expire": expire, "admin": admin_app, "administrator": administrator, "wishes": wishes, "new-key": new_key, "remove": remove}[args.command](args)
 
 

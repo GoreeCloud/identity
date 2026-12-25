@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.6 |
+| Internal document revision | rev.7 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-25T02:20:00+00:00 |
+| Last edited | 2026-12-25T21:50:00+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -40,6 +40,16 @@ The files are in `theme/`. **They change how pages look, never how signing in wo
 ## Install
 
 You need Linux with Python 3.11 or newer, Docker Compose, the built server ZIP, and the built `client-key` and `entrance` programs. The web server must see the real address of each visitor.
+
+**With questions, step by step:**
+
+```sh
+python3 deploy/identity.py setup
+```
+
+`setup` checks the machine, asks for the address, installs, makes your own account, and shows what the web server needs. Stop it at any time with Ctrl+C; the next `setup` looks at the machine and goes on there. Nothing is open to the internet before its last step. `setup --again` shows it once more, and `setup --no-tips` ends the short tips after a few commands. Scripts never get tips.
+
+**Without questions**, the same in single commands:
 
 ```sh
 python3 deploy/identity.py install --host identity.example.org \
@@ -83,6 +93,14 @@ Then, in this order:
 
 People need no app for this. They open the host name to set up their account, and `/account/` on it for everything afterwards.
 
+## The first sign-in
+
+A new person sees a welcome, then three steps: a password, a passkey, recovery codes. **The lines of the print light up for what already protects the account**, by the same rule as in My account, and the words say the same.
+
+- **After a break** the page says how much is left and goes on there. Only the browser tab remembers that somebody is in the middle of it.
+- **At the end** My account shows that everything is ready and opens the app the person came from. The entrance does that only for Identity's own page and for apps in its list. An app on a phone waits for its own answer and gets it directly.
+- Without JavaScript, the steps show without the welcome.
+
 ## My account
 
 Every person looks after their own account at `/account/`. **"One you. Every app."**
@@ -94,6 +112,7 @@ Every person looks after their own account at `/account/`. **"One you. Every app
 | Sign out one other device, or all of them | Works for the person's own devices only |
 | Remove a passkey | Needs a sign-in of the last 5 minutes, signs out every other device, and **never removes the last way in** |
 
+- **Three tips** show at the things that they explain, once nothing is missing any more. "No more tips" ends them. Settings, Support shows them again, and also the steps of the first sign-in. The browser remembers which tip came last, under a name that says nothing about the person.
 - **Names and email addresses are shown, not changed.** That stays with you.
 - **The engine's own account interface stays closed to the internet.** The entrance asks it on the person's behalf and passes on only what the page shows. Internet addresses are left out.
 - **The entrance refuses every other route to removing a sign-in method**, also for apps. An app may start only three extra steps at a sign-in: a new password, a new passkey or new codes.
@@ -114,6 +133,7 @@ identity.py administrator NAME
 
 Then make the name lead to this server on your private network, add the generated `identity-admin.caddy` to the web server's Caddyfile, check the file, and reload it.
 
+- **The first time, it leads through a short setup:** who gets reports, the backup, the first person. Every step can be skipped. Three tips follow. The server keeps for each administrator that this was seen, so it does not begin again on another device. Settings, Support shows both again.
 - **It never opens to the internet.** `admin` accepts only private networks. The web server and the app both check the visitor's address. Everybody else sees one page that says so.
 - **Only administrators get in, and only with a passkey.** A password with a code is not enough. Only the command above makes somebody an administrator; the app cannot. Before each change it asks Identity again whether the sign-in, the role and the account still count.
 - **Heavy steps need the passkey again** if its last use was more than 10 minutes ago: adding a person, starting over, removing a passkey, changing apps, and changing who gets reports.

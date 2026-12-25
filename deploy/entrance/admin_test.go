@@ -601,6 +601,17 @@ func TestOldEntriesAndAddressesGo(t *testing.T) {
 	}
 }
 
+func TestTheAddressForReportsNeedsNoRestart(t *testing.T) {
+	d := newDesk(t)
+	d.signIn(alex)
+	for _, one := range []string{"", "owner@example.org", "other@example.org"} {
+		if one != "" {
+			os.WriteFile(filepath.Join(d.admin.folder, "contact"), []byte(one), 0o600)
+		}
+		d.want(200, `"contact":"`+one+`"`, d.ask("GET", "/api/everything", "", nil))
+	}
+}
+
 func TestWishesNameOnlyWhatTheServerKnows(t *testing.T) {
 	d := newDesk(t)
 	d.signIn(alex)

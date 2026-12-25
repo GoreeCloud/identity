@@ -169,8 +169,8 @@ func (a *admin) everything(ctx context.Context, s *sittingHere) (any, error) {
 	if text, err := os.ReadFile(filepath.Join(a.folder, "health.json")); err == nil && json.Valid(text) {
 		health = text
 	}
-	return map[string]any{"people": list, "changes": a.record.all(), "apps": here, "health": health, "contact": a.contact, "identity": a.engine.host,
-		"days": a.days, "allCodes": totalCodes, "now": a.now().UnixMilli()}, nil
+	return map[string]any{"people": list, "changes": a.record.all(), "apps": here, "health": health, "contact": a.contact(), "identity": a.engine.host,
+		"days": a.days, "allCodes": totalCodes, "now": a.now().UnixMilli(), "guides": a.guides.of(a.folder, s.person)}, nil
 }
 
 // person adds where somebody is signed in.
@@ -554,6 +554,15 @@ func (a *admin) want(name, text string) (any, error) {
 		return nil, errNoRecord
 	}
 	return map[string]any{"asked": a.now().UnixMilli()}, nil
+}
+
+// contact is who gets a report from My account. The machine itself writes this file. See identity.py.
+func (a *admin) contact() string {
+	text, err := os.ReadFile(filepath.Join(a.folder, "contact"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(text))
 }
 
 func (a *admin) setContact(_ context.Context, _ *sittingHere, w wish) (any, error) {

@@ -2,10 +2,8 @@
      Changed: the words, a shorter script, and an answer after "Copy". -->
 <#import "template.ftl" as layout>
 <#import "password-commons.ftl" as passwordCommons>
-<@layout.registrationLayout bodyClass="plain" displayMessage=(message?has_content && message.type != 'warning'); section>
-    <#if section = "step">
-        <#if !isAppInitiatedAction??><p class="step">${msg("setupStep", "3")}</p></#if>
-    <#elseif section = "header">
+<@layout.registrationLayout step=(isAppInitiatedAction??)?then(0, 3) bodyClass="plain" displayMessage=(message?has_content && message.type != 'warning'); section>
+    <#if section = "header">
         ${msg("recovery-code-config-header")}
     <#elseif section = "form">
         <p class="lead">${msg("recovery-code-config-warning-message")}</p>
@@ -36,6 +34,7 @@
             const confirmed = byId("kcRecoveryCodesConfirmationCheck"), save = byId("saveRecoveryAuthnCodesBtn");
             const update = () => { save.disabled = !confirmed.checked; };
             confirmed.addEventListener("change", update);
+            byId("kc-recovery-codes-settings-form").addEventListener("submit", () => { try { sessionStorage.removeItem("identity-setup"); } catch { } });
             update();
 
             const codes = [...byId("kc-recovery-codes-list").children].map((item, i) => (i + 1) + ": " + item.textContent.trim());

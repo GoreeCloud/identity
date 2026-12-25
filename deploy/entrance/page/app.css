@@ -85,6 +85,51 @@ noscript { display: block; margin-top: 2rem; }
 .slow a { color: var(--ink); font-weight: 600; text-underline-offset: .25em; }
 @keyframes late { from { visibility: hidden; } to { visibility: visible; } }
 
+/* Setup: one page after another, never boxes. */
+.guide { display: flex; flex-direction: column; }
+.guide .side, .guide .body { display: flex; flex-direction: column; }
+.guide .side { flex: 1; }
+.guide .side > svg { width: min(14.75rem, 60vw); height: auto; margin: auto; padding-block: 1.5rem; }
+.guide h1 { margin-top: 1.5rem; font-size: 2.375rem; }
+.guide .body > .apps { margin-top: 1.375rem; }
+.steps .side { display: none; }
+.steps .body { flex: 1; }
+.steps h1 { font-size: 2.125rem; }
+.step { display: flex; align-items: center; gap: .875rem; min-height: 3rem; color: var(--soft); font-weight: 600; }
+.step span { flex: 1; white-space: nowrap; }
+.step svg { width: 2.5rem; height: auto; margin: 0; flex-shrink: 0; }
+.step .done { color: var(--ink); }
+.does { margin-top: auto; padding-top: 1.875rem; }
+a.main, a.quiet { color: inherit; font-weight: 600; text-decoration: none; }
+a.main { color: var(--on-main); }
+.after { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 3.25rem; margin-top: .25rem; color: inherit; font-size: 1.0625rem; font-weight: 600; text-decoration: none; }
+.problem { color: var(--problem); font-weight: 600; }
+.problem:not(:empty) { margin-top: 1rem; }
+/* The lines that somebody has just earned light up one after another. */
+.lights .print path:nth-child(n+3) { animation: light .6s ease-out; }
+.lights .print path:nth-child(4) { animation-duration: .9s; }
+.lights .print path:nth-child(5) { animation-duration: 1.2s; }
+.lights .print path:nth-child(6) { animation-duration: 1.5s; }
+.lights .print path:nth-child(7) { animation-duration: 1.8s; }
+@keyframes light { from { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .lights .print path { animation: none !important; } }
+
+/* A tip: a band across the page. Its color reaches both edges without making the page wider. */
+.tip { position: relative; display: block; padding: 1.25rem 0 .5rem; border: 0; border-image: linear-gradient(#11403f 0 0) fill 0 / 0 / 0 100vmax; background: #11403f; color: #fff; }
+li:has(+ .tip) { border-color: transparent; }
+.main:has(+ .tip) { margin-bottom: 1.875rem; }
+.tip aside { display: block; }
+.tip aside:focus { outline: none; }
+.tip strong { display: block; font-size: 1.125rem; line-height: 1.45; font-weight: 650; }
+.tip p { max-width: 35rem; margin-top: .125rem; color: #d3e3e1; font-size: 1rem; }
+.tip-does { display: flex; align-items: center; gap: 1.625rem; margin-top: .375rem; }
+.tip-does .on { color: #5ef2c0; }
+.tip-does span { margin-inline-start: auto; color: #d3e3e1; font-size: .9375rem; }
+.tip :focus-visible { outline-color: #fff; }
+.reach { position: absolute; top: -1.125rem; left: calc(var(--at, 2.5rem) - 1.375rem); width: 2.75rem; height: 1.1875rem; }
+.reach path { fill: #11403f; }
+.reach path + path { fill: none; stroke: #5ef2c0; stroke-width: 4; }
+
 @media (min-width: 60rem) {
     main { display: grid; grid-template-columns: minmax(20rem, 25rem) minmax(0, 1fr); max-width: none; padding: 0; }
     .side { --lit: #5ef2c0; --rest: #3b5964; --soft: #aeb8c8; --main: #5ef2c0; --on-main: #0c1222; --glyph: #0c1222; --focus: #fff;
@@ -105,6 +150,19 @@ noscript { display: block; margin-top: 2rem; }
     .short .body > button { max-width: none; }
     .fit { width: auto; }
     .wait { grid-column: 1 / -1; }
+    .side { z-index: 1; } /* A tip ends where the side begins. */
+    .guide { display: grid; grid-template-columns: minmax(22rem, 40.6%) minmax(0, 1fr); }
+    .guide .side { display: flex; }
+    .guide .side > svg { width: min(82%, 27rem); max-height: 70vh; padding: 0; }
+    .guide .body { max-width: 45rem; min-height: 100vh; justify-content: center; padding: 2.75rem clamp(2rem, 7.8vw, 6.25rem) 3.25rem; }
+    .guide h1 { margin-top: 0; font-size: 2.75rem; }
+    .steps .body { justify-content: flex-start; }
+    .steps h1 { margin-top: 1.5rem; font-size: 2.625rem; }
+    .step svg { display: none; }
+    .guide .does { display: flex; align-items: center; gap: 1.75rem; margin-top: 0; }
+    .steps .does { margin-top: auto; }
+    .does .main { width: auto; min-width: 16.25rem; }
+    .after { width: auto; margin: 0; }
 }
-@media (forced-colors: active) { .main { border: 1.5px solid ButtonText; } .arch, .glyph { stroke: CanvasText; } .lit, .ink { fill: CanvasText; } .dim { fill: GrayText; } }
-@media print { nav, button { display: none; } }
+@media (forced-colors: active) { .tip { border-block: 2px solid CanvasText; } .reach path { fill: Canvas; stroke: CanvasText; } .main { border: 1.5px solid ButtonText; } .arch, .glyph { stroke: CanvasText; } .lit, .ink { fill: CanvasText; } .dim { fill: GrayText; } }
+@media print { nav, button, .tip { display: none; } }

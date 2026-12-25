@@ -42,6 +42,8 @@ const (
 
 	// How long a sign-in may take. Identity itself forgets it after this time.
 	signInTime = 30 * time.Minute
+
+	lastStep = "CONFIGURE_RECOVERY_AUTHN_CODES" // The last step of a first sign-in.
 )
 
 // A phone may close the browser while its owner looks something up. Cookies
@@ -59,6 +61,33 @@ func keepSignIn(answer *http.Response) error {
 		}
 	}
 	return nil
+}
+
+// finish changes where the last step of a first sign-in leads: to My account, which
+// says that everything is ready and then opens the app. Identity has already kept
+// the person signed in, so the app needs no second sign-in. A phone app waits for
+// its own answer, so it gets that, and so does every page that is not known here.
+func (e *entrance) finish(answer *http.Response) {
+	r := answer.Request
+	if e.account == nil || answer.StatusCode != http.StatusFound || r.Method != http.MethodPost ||
+		r.URL.Path != "/realms/"+e.space+"/login-actions/required-action" || r.URL.Query().Get("execution") != lastStep {
+		return
+	}
+	to, err := url.Parse(answer.Header.Get("Location"))
+	// A step that somebody chose in My account comes back with its result.
+	if err != nil || to.Scheme != "https" || !to.Query().Has("code") || to.Query().Has("kc_action_status") {
+		return
+	}
+	if to.Host == e.host && to.Path == "/ready" {
+		answer.Header.Set("Location", "https://"+e.host+accountRoot+"#ready")
+		return
+	}
+	for _, one := range e.account.apps {
+		if at, err := url.Parse(one.URL); err == nil && one.URL != "" && at.Host == to.Host {
+			answer.Header.Set("Location", "https://"+e.host+accountRoot+"#ready="+one.Icon)
+			return
+		}
+	}
 }
 
 type entrance struct {
@@ -94,9 +123,12 @@ func newEntrance(host, space string, identity *url.URL) *entrance {
 			r.Out.Header.Set("X-Forwarded-Proto", "https")
 			r.Out.Header.Set("X-Forwarded-Host", host)
 		},
-		ModifyResponse: keepSignIn,
-		ErrorHandler:   func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
-		ErrorLog:       log.New(io.Discard, "", 0),
+		ModifyResponse: func(answer *http.Response) error {
+			e.finish(answer)
+			return keepSignIn(answer)
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) },
+		ErrorLog:     log.New(io.Discard, "", 0),
 	}
 	return e
 }
@@ -137,7 +169,7 @@ func (e *entrance) signingIn(r *http.Request) bool {
 }
 
 // steps are the extra steps that an app or a page may ask for at a sign-in.
-var steps = map[string]bool{"UPDATE_PASSWORD": true, "webauthn-register-passwordless": true, "CONFIGURE_RECOVERY_AUTHN_CODES": true}
+var steps = map[string]bool{"UPDATE_PASSWORD": true, "webauthn-register-passwordless": true, lastStep: true}
 
 // plainStart refuses a sign-in that asks for any other step, above all for removing
 // a sign-in method without My account's protection. It also refuses the ways to hand

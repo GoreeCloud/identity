@@ -4,10 +4,8 @@
 <#import "password-commons.ftl" as passwordCommons>
 <#import "buttons.ftl" as buttons>
 <#import "passkeys.ftl" as passkeys>
-<@layout.registrationLayout bodyClass="setup" displayMessage=(message?has_content && message.type != 'warning'); section>
-    <#if section = "step">
-        <#if !isAppInitiatedAction?has_content><p class="step">${msg("setupStep", "2")}</p></#if>
-    <#elseif section = "header">
+<@layout.registrationLayout step=(isAppInitiatedAction?has_content)?then(0, 2) bodyClass="setup" displayMessage=(message?has_content && message.type != 'warning'); section>
+    <#if section = "header">
         ${msg("webauthn-registration-title")}
     <#elseif section = "form">
         <p class="lead">${msg("passkeyLead")}</p>
@@ -22,6 +20,7 @@
             <#if isAppInitiatedAction?has_content><@passwordCommons.logoutOtherSessions/></#if>
         </form>
         <button id="registerWebAuthn" type="button" class="main passkey"><@passkeys.glyph/>${msg("doRegisterSecurityKey")}</button>
+        <p class="next">${msg("passkeyNext")}</p>
         <div role="status">
             <div id="noAnswer" class="again" hidden>
                 <p>${msg("passkeyNoAnswer")}</p>
