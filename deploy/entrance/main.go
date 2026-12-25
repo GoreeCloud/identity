@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,6 +65,7 @@ type entrance struct {
 	host, space  string
 	proxy        *httputil.ReverseProxy
 	allowed      func(*http.Request) bool
+	account      *account // My account, only at the visitors' door.
 	open         chan struct{}
 	requests     *allowance
 	secrets      *allowance
@@ -126,8 +128,25 @@ func (e *entrance) signingIn(r *http.Request) bool {
 		return false
 	}
 	realm := "/realms/" + e.space
+	if at == realm+"/protocol/openid-connect/auth" && !plainStart(r.URL.RawQuery) || strings.HasPrefix(at, realm+"/protocol/openid-connect/ext/") {
+		return false
+	}
 	return at == realm+"/.well-known/openid-configuration" || strings.HasPrefix(at, realm+"/protocol/openid-connect/") ||
 		strings.HasPrefix(at, realm+"/login-actions/") || strings.HasPrefix(at, "/resources/")
+}
+
+// steps are the extra steps that an app or a page may ask for at a sign-in.
+var steps = map[string]bool{"UPDATE_PASSWORD": true, "webauthn-register-passwordless": true, "CONFIGURE_RECOVERY_AUTHN_CODES": true}
+
+// plainStart refuses a sign-in that asks for any other step, above all for removing
+// a sign-in method without My account's protection. It also refuses the ways to hand
+// over a sign-in's settings that this program cannot read.
+func plainStart(settings string) bool {
+	given, err := url.ParseQuery(settings)
+	if err != nil || given.Has("request") || given.Has("request_uri") {
+		return false
+	}
+	return !slices.ContainsFunc(given["kc_action"], func(step string) bool { return !steps[step] })
 }
 
 // plain refuses every spelling that Identity might read differently.
@@ -157,7 +176,7 @@ func (e *entrance) holdsSecret(r *http.Request) (bool, error) {
 		return false, errRefused
 	}
 	form, err := url.ParseQuery(string(body))
-	if err != nil {
+	if err != nil || strings.HasSuffix(r.URL.Path, "/protocol/openid-connect/auth") && !plainStart(string(body)) {
 		return false, errRefused
 	}
 	for _, grant := range form["grant_type"] {
@@ -194,7 +213,8 @@ func (e *entrance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest) // Not from the web server.
 		return
 	}
-	if !e.allowed(r) {
+	own := e.account != nil && plain(r) && e.account.owns(r.URL.Path)
+	if !own && !e.allowed(r) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -208,6 +228,10 @@ func (e *entrance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer func() { <-e.open }()
 	default:
 		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	if own {
+		e.account.serve(w, r, address.String())
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
@@ -254,6 +278,10 @@ func main() {
 			WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 		log.Fatal(server.ListenAndServe())
 	}
+	visitors := newEntrance(host, space, identity)
+	if visitors.account, err = newAccount(host, space, os.Getenv("ENTRANCE_CONTACT"), os.Getenv("ENTRANCE_APPS"), identity); err != nil {
+		log.Fatal("ENTRANCE_APPS is not a list of apps")
+	}
 	go serve(servicePort, newServiceDoor(host, space, identity))
-	serve(visitorPort, newEntrance(host, space, identity))
+	serve(visitorPort, visitors)
 }

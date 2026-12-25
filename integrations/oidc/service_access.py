@@ -257,6 +257,28 @@ def _for_own_server(client, app):
     return client
 
 
+def build_account_page(client_id, host):
+    """Identity's own page "My account". It runs in the browser, so it has no key.
+
+    Its token is for the engine's account interface, which only the entrance can
+    reach. An administrator afterwards names the exact roles that it may carry.
+    """
+    client = build_client(client_id, "native", f"https://{host}/account/", f"https://{host}/signed-out")
+    client["webOrigins"] = [f"https://{host}"]
+    _token_policy(client)
+    client["protocolMappers"] = [
+        _client_id_claim(client_id),
+        {"name": "account-audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+         "config": {"included.client.audience": "account", "access.token.claim": "true", "introspection.token.claim": "true", "id.token.claim": "false"}},
+        {"name": "roles", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-client-role-mapper",
+         "config": {"claim.name": "resource_access.${client_id}.roles", "jsonType.label": "String", "multivalued": "true", "access.token.claim": "true",
+                    "introspection.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false"}},
+        # The engine removes a passkey only for a token that says how the person signed in.
+        {"name": "sign-in-level", "protocol": "openid-connect", "protocolMapper": "oidc-acr-mapper",
+         "config": {"access.token.claim": "true", "introspection.token.claim": "true", "id.token.claim": "false"}}]
+    return client
+
+
 def build_phone_part(client_id, package, callback, app):
     """The phone app of an app that also has a page in the browser.
 

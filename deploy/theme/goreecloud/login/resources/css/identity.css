@@ -16,7 +16,7 @@
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--ground); color: var(--ink); font: 1.0625rem/1.5 var(--sans); }
-main { display: flex; flex-direction: column; max-width: 28rem; min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 2.5rem 1.5rem 1.75rem; }
+main { display: flex; flex-direction: column; max-width: 28rem; min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 1.75rem 1.5rem 1.75rem; }
 main > * { flex-shrink: 0; }
 h1 { margin: 0; font-size: 2.25rem; line-height: 1.14; font-weight: 650; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; }
 p { margin: 0; }
@@ -25,7 +25,10 @@ a { color: inherit; text-underline-offset: .2em; }
 .group input:focus-visible { outline: none; }
 
 .art { display: none; }
-.mark { width: 5.75rem; margin-bottom: 1.5rem; }
+.brand { display: flex; align-items: center; gap: .75rem; margin-bottom: 2.5rem; font-weight: 600; }
+.brand img { width: 2.25rem; height: 2.25rem; border-radius: 24%; }
+@media (prefers-color-scheme: dark) { .brand img { outline: 1px solid #3b5964; outline-offset: -1px; } }
+.mark { display: none; }
 .lit { stroke: var(--lit); }
 .rest { stroke: var(--rest); }
 .lead { margin: .65rem 0 1.625rem; color: var(--soft); }
@@ -85,7 +88,8 @@ form + form, .main + form, .main + .quiet { margin-top: 1rem; }
 .choices span { color: var(--soft); font-size: .9375rem; }
 
 /* The first sign-in */
-.setup .mark { width: 14.75rem; margin: auto; }
+.setup .brand { margin-bottom: 1.5rem; }
+.setup .mark { display: block; width: 13.375rem; margin: auto; }
 .setup h1 { margin-top: 1.5rem; }
 .plain .mark { display: none; }
 #kc-recovery-codes-list { margin: 0; padding-inline-start: 2.5rem; font: 500 1.0625rem/1.9 var(--mono); }
@@ -99,7 +103,9 @@ form + form, .main + form, .main + .quiet { margin-top: 1rem; }
 @media (min-width: 60rem) {
     body { display: grid; grid-template-columns: minmax(0, 47fr) minmax(0, 53fr); }
     .art { display: block; position: sticky; top: 0; height: 100vh; background: #0c1222 url(../img/print.svg) center / min(88%, 78vh) no-repeat; }
-    .art p { padding: 2.75rem 3rem; color: #fff; font-weight: 600; font-size: 1.125rem; }
+    main .brand { display: none; }
+    .art img { outline: 1px solid #3b5964; outline-offset: -1px; }
+    .art p { margin: 0; padding: 2.75rem 3rem; color: #fff; font-weight: 600; font-size: 1.125rem; }
     main { width: 100%; justify-content: center; padding: 3rem 1.5rem; }
     h1 { font-size: 2.75rem; }
     .mark, .setup .mark { display: none; }

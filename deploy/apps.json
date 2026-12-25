@@ -1,6 +1,7 @@
 {
   "goreeshield": {
     "title": "GoreeShield",
+    "about": "Your privacy choices",
     "may": [
       "show the person's account name",
       "see and change that person's own privacy choices in GoreeShield, and nothing else"
@@ -27,6 +28,7 @@
   },
   "drive": {
     "title": "GoreeCloud Drive",
+    "about": "Your files",
     "may": [
       "show the person's name, account name and email address",
       "open that person's own files in Drive, and nothing else",
@@ -53,6 +55,7 @@
   },
   "notify": {
     "title": "GoreeCloud Notify",
+    "about": "Your alerts",
     "may": [
       "show the person's account name",
       "read and delete that person's own notifications, and manage that person's own devices and choices",
@@ -88,6 +91,7 @@
   },
   "search": {
     "title": "GoreeCloud Search",
+    "about": "Your private search",
     "may": [
       "know which account signed in, and nothing else about the person",
       "be used only by people on Search's own list"
