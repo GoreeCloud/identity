@@ -503,8 +503,9 @@ def check_admin(web, on, owner, name):
 
     def passkey(who):
         go(who, "sign-in?again=1")
-        on.on(who, PASSKEY_BUTTON)
-        on.press(who, PASSKEY_BUTTON)
+        # A device may offer its passkey by itself, and then the button is gone before anybody can press it.
+        if "timeout" not in on.ask("wait", who, selector=PASSKEY_BUTTON, seconds=4):
+            on.service.ask({"do": "press", "name": who, "selector": PASSKEY_BUTTON, "fields": {}})
 
     tool("admin", ADMIN_HOST, refused="name the private network")
     tool("admin", ADMIN_HOST, "--network", "0.0.0.0/0", refused="never opens to the internet")
