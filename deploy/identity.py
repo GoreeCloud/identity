@@ -1436,11 +1436,16 @@ def progress(done, now, notes):
 
 
 def answers(host):
-    """Whether this address shows Identity, as anybody on the internet would see it."""
+    """Whether this address leads to this very Identity, as anybody on the internet would see it.
+
+    An older server may still answer there. Only this one has these signing keys.
+    """
+    at = f"/realms/{SPACE}/protocol/openid-connect/certs"
+    names = lambda text: {key["kid"] for key in json.loads(text)["keys"]}  # noqa: E731
     try:
-        with urllib.request.urlopen(f"https://{host}/realms/{SPACE}/.well-known/openid-configuration", timeout=10) as page:
-            return json.loads(page.read(1 << 20)).get("issuer") == f"https://{host}/realms/{SPACE}"
-    except (OSError, ValueError, http.client.HTTPException):
+        with urllib.request.urlopen(f"https://{host}{at}", timeout=10) as page:
+            return names(page.read(1 << 20)) == names(request(at))
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, http.client.HTTPException):
         return False
 
 
@@ -1538,7 +1543,7 @@ def guided(args):
             print(f"\n{colored(chr(0x25cf), MINT)} {colored('It works.', STRONG)} Open https://{host}/ and sign in with your first password.")
             tip("browser", "The admin app looks after people in the browser: identity.py admin HOST --network NETWORK")
             return
-        print(f"https://{host}/ does not show Identity yet. A new address can take a while to be known everywhere.")
+        print(f"https://{host}/ does not lead to this server's Identity yet. A new address can take a while to be known everywhere.")
     print("Run setup again to go on.")
 
 

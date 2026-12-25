@@ -1355,7 +1355,8 @@ def check_setup(options):
     word = identity.state("handover", "alex.txt").read_text().split("Temporary password: ")[1].split()[0]
     assert code == 0 and "Step 3 of 4" in text and word not in text and "\x1b[" in text, (code, text[-1500:])
     code, text = answer(("Is that done?", "y"), ("Is that done?", "n"))
-    assert code == 0 and "does not show Identity yet" in text and "First name" not in text, (code, text[-1500:])
+    # Another Identity answers at the real address. That is not this one.
+    assert code == 0 and "does not lead to this server's Identity yet" in text and "First name" not in text, (code, text[-1500:])
     assert "alex: still setting up" in tool("people") and "Last backup" in tool("check")
     tool("remove", "--confirm", HOST)
     passed("setup in the terminal asks, installs, makes the first account, and goes on later where it stopped")

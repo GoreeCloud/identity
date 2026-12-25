@@ -82,13 +82,23 @@ class Guide(unittest.TestCase):
                 # The next time it goes on with the web server, and believes only what it sees.
                 self.assertIn("Stopped. Run setup again", self.answer(KeyboardInterrupt)[0])
                 done.append("the address works now")
-                self.assertIn("does not show Identity yet", self.answer("y", "n")[0])
+                self.assertIn("does not lead to this server's Identity yet", self.answer("y", "n")[0])
                 done.append("really")
                 text = self.answer("")[0]
                 self.assertIn("It works.", text)
                 self.assertNotIn("First name", text)
                 self.assertIn("Everything is set up: https://identity.example.org/", self.answer()[0])
                 self.assertIn("docker network connect", self.answer("n", again=True)[0])
+
+    def test_only_this_very_server_counts(self):
+        keys = lambda *names: json.dumps({"keys": [{"kid": name} for name in names]}).encode()  # noqa: E731
+        for there, here, wanted in ((keys("a", "b"), keys("b", "a"), True), (keys("other"), keys("a", "b"), False), (b"<html>", keys("a"), False), (b"[]", keys("a"), False), (OSError(), keys("a"), False), (keys("a"), RuntimeError(), False)):
+            page = unittest.mock.MagicMock()
+            page.__enter__.return_value.read.return_value = there
+            with unittest.mock.patch.object(identity.urllib.request, "urlopen", side_effect=there if isinstance(there, OSError) else None, return_value=page) as opened, \
+                    unittest.mock.patch.object(identity, "request", side_effect=here if isinstance(here, RuntimeError) else None, return_value=here):
+                self.assertIs(identity.answers("identity.example.org"), wanted, there)
+                self.assertTrue(opened.call_args[0][0].startswith("https://identity.example.org/"))
 
     def test_without_a_terminal_it_asks_nothing(self):
         self.assertIn("needs a terminal", self.answer(tty=False)[0])
