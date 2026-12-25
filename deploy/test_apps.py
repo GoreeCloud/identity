@@ -64,6 +64,7 @@ class Guide(unittest.TestCase):
             def install(args):
                 done.append(("install", args.host))
                 (home / "state/handover").mkdir(parents=True)
+                (home / "state/admin").mkdir()
                 (home / "state/settings.json").write_text(json.dumps({"host": args.host}))
 
             def start():
