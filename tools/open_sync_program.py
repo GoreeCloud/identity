@@ -17,7 +17,7 @@ import sys
 import tempfile
 import time
 
-from open_sync_consent import CONSENT, ORIGIN, PURPOSE
+from open_sync_consent import CLEANER, CONSENT, ORIGIN, PURPOSE, WITHDRAWALS
 
 INSTANCE = "fixture-home"
 SETTINGS = {"app": "browser", "profile": "default", "name": "settings"}
@@ -96,7 +96,8 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, cen
                              "write_scope": "opensync.state.write", "clients": ["sync-app"],
                              "key_file": str(key), "roots_file": str(cert)},
                 "consent": {"address": ORIGIN, "audience": "shield-api", "scope": CONSENT, "roots_file": str(cert),
-                            "purposes": {SETTINGS["app"]: PURPOSE}}}))
+                            "purposes": {SETTINGS["app"]: PURPOSE}},
+                "withdrawals": {"client": CLEANER, "scope": WITHDRAWALS, "key_file": str(keys / (CLEANER + ".key"))}}))
             config.chmod(0o600)
 
         def operator(command, expected, *more, token=None, code=0):
@@ -109,6 +110,11 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, cen
                                   input=token or "", capture_output=True, text=True, timeout=40)
             assert not token or token not in done.stdout + done.stderr
             answer = json.loads(done.stdout)
+            if answer.get("state") == "not-signed-in" != expected:
+                # The program itself says why, in a word without personal details.
+                asked = subprocess.run([root / "bin" / OPERATOR, "--config", operators], input=token or "",
+                                       capture_output=True, text=True, timeout=40, env={})
+                done.stderr += f"asked again: {asked.returncode} {asked.stderr}"
             assert (done.returncode, answer.get("state")) == (code, expected), (command, answer, done.stderr)
             return answer
 
@@ -297,6 +303,50 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, cen
             child.terminate()
             child.wait(timeout=20)
             say("one request deletes what a person's app kept, also after a withdrawal, and nobody else's.")
+
+            def restarted():
+                """The program looks for old withdrawals right after every start."""
+                child.terminate()
+                child.wait(timeout=20)
+                return serve()
+
+            def deletions():
+                return [d["position"] for d in operator("devices", None)["deletions"]]
+
+            # Alex withdraws once more and does nothing else. A day too early, nothing happens.
+            child, epoch = serve()
+            before = deletions()
+            for days in (0, 29):
+                center.decide("alex", False)
+                if days:
+                    center.__exit__()
+                    center.backdate(days)
+                    center.__enter__()
+                child, epoch = restarted()
+                time.sleep(4)
+                assert deletions() == before
+                # Agreeing again in time keeps everything.
+                center.decide("alex", True)
+                assert phone.read() == ["from-phone"], days
+            center.decide("alex", False)
+            center.__exit__()
+            center.backdate(30)
+            # Nobody can be asked, so nothing is deleted.
+            child, epoch = restarted()
+            time.sleep(4)
+            assert deletions() == before
+            center.__enter__()
+            child, epoch = restarted()
+            until = time.monotonic() + 20
+            while deletions() == before:
+                assert time.monotonic() < until
+                time.sleep(.5)
+            center.decide("alex", True)
+            assert phone.read() == [] and blair.read() == ["from-blair"]
+            child.terminate()
+            child.wait(timeout=20)
+            say("30 days after a withdrawal the program deletes that person's data by itself, and not a day before; "
+                "agreeing again in time keeps it.")
 
             # Identity does not know this key, so nobody can be checked and nobody gets in.
             configure(keys / "unregistered.key")
