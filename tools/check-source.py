@@ -92,6 +92,7 @@ adapted = {
     "keycloak.v2/login/login-recovery-authn-code-input.ftl": "5b53dea88679a27c4436bd71e773e21e1721f8c75c86137031d21fe0c5429670",
     "keycloak.v2/login/login-update-password.ftl": "0cea2ddf59acc4ac36c7d849dc7c1a554466cf0cc6679f18ae08daee28f6258e",
     "keycloak.v2/login/login.ftl": "c9ec5c28a14aa30f0d6887044f431c2c04cbe1ad7732c1bf4a1c3c89250efe31",
+    "base/login/login-oauth-grant.ftl": "3eb3c71d9b7f78370ee0ecba264ffe690ab632e24125d554dad74aff98698d18",
     "base/login/passkeys.ftl": "64acd32cc34fa1e4537912f0c54e1730bb8b7b29d04640804c8bf7a6029a2f01",
     "keycloak.v2/login/select-authenticator.ftl": "3cababacc4afd962255ee44484f0fb988a1832756abee167327fd7eb7ba91cc3",
     "keycloak.v2/login/template.ftl": "6221a3176c73a3fd67abc97076deb9cef112378ce157735a78bd865800315b37",
@@ -107,4 +108,6 @@ for path in own.rglob("*"):
     if path.is_file():
         text = path.read_text(encoding="utf-8").replace("http://www.w3.org/2000/svg", "")
         assert not re.search(r"(?:https?:)?//[a-z0-9-]+\.[a-z]", text), ("a page loads something from elsewhere", path)
+style = hashlib.sha256((own / "resources/css/identity.css").read_bytes()).hexdigest()[:12]
+assert f"\nstyles=css/identity.css?v={style}\n" in (own / "theme.properties").read_text(encoding="utf-8"), f"identity.css changed: write ?v={style} in theme.properties, or browsers keep the old one"
 print("Identity's own sign-in pages match the engine pages they were adapted from.")

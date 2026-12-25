@@ -658,10 +658,10 @@ def approved_apps():
 def app_records(app, host, keys):
     """The exact records for an approved app at this address. Raises ValueError."""
     library()
-    from service_access import build_api, build_browser_app, build_gate_client, build_person_client, build_phone_app, build_phone_part, build_scope
-    if on_phone(app):
+    from service_access import build_api, build_assistant_client, build_browser_app, build_gate_client, build_permission, build_person_client, build_phone_app, build_phone_part, build_scope
+    if on_phone(app) or outside(app):
         if host:
-            raise ValueError("this app runs on a phone. Leave --host out")
+            raise ValueError("this app runs on a phone. Leave --host out" if on_phone(app) else "this app runs somewhere else. Leave --host out")
     elif not host or not HOST_NAME.fullmatch(host):
         raise ValueError("--host is a full host name in small letters, such as app.example.org")
     if None in keys.values():  # Never fall back to a shared secret.
@@ -674,6 +674,8 @@ def app_records(app, host, keys):
             record = build_browser_app(client, f"https://{host}{how['callback']}", list(app["roles"].values()))
         elif how["kind"] == "gate":
             record = build_gate_client(client, f"https://{host}{how['callback']}", f"https://{host}{how['left']}", keys[client])
+        elif how["kind"] == "assistant":
+            record = build_assistant_client(client, how["callback"], app["scopes"], how["days"], app["title"].removeprefix("GoreeCloud "), how["stays"])
         elif how["kind"] == "phone part":
             record = build_phone_part(client, how["package"], how["callback"], how["of"])
         elif how["kind"] == "phone":
@@ -682,18 +684,19 @@ def app_records(app, host, keys):
             record = build_person_client(client, "web", f"https://{host}{how['callback']}", how["scopes"], account_name=how["account_name"], public_keys=keys[client])
         if record["clientId"] != client:
             raise ValueError(f"{client} has another name in the list")
-        clients[client] = {**record, "name": app["title"], "enabled": True}
-    return {scope: build_scope(scope) for scope in app["scopes"]}, clients
+        clients[client] = {**record, "name": how.get("name", app["title"]), "enabled": True}
+    named = app.get("permissions", {})
+    return {scope: build_permission(scope, *named[scope], list(named).index(scope) + 1) if scope in named else build_scope(scope) for scope in app["scopes"]}, clients
 
 
 def with_keys(app):
-    """Clients that run on a server and sign in with a key. A phone or a page in a browser cannot keep one."""
-    return [client for client, how in app["clients"].items() if how["kind"] not in ("browser", "phone", "phone part")]
+    """Clients that run on a server and sign in with a key. A phone or a page in a browser cannot keep one, and an outside assistant offers none."""
+    return [client for client, how in app["clients"].items() if how["kind"] not in ("browser", "phone", "phone part", "assistant")]
 
 
 def people_client(app):
     """The one client that people sign in to."""
-    client, = [client for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone", "gate")]
+    client, = [client for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone", "gate", "assistant")]
     return client
 
 
@@ -706,7 +709,15 @@ def on_phone(app):
     return app["clients"][people_client(app)].get("package")
 
 
+def outside(app):
+    """The address of an assistant that runs on somebody else's servers."""
+    how = app["clients"][people_client(app)]
+    return how["callback"] if how["kind"] == "assistant" else None
+
+
 def place(app, host):
+    if outside(app):
+        return f"in {app['clients'][people_client(app)]['name']}, at {outside(app)}"
     return f"on the phone, as {on_phone(app)}" if on_phone(app) else f"at https://{host}"
 
 
@@ -740,7 +751,7 @@ def app_state(admin, name):
     if missing := set(app["clients"]) - set(live):
         return None, [f"{client} is missing" for client in sorted(missing)]
     web = people_client(app)
-    host = None if on_phone(app) else urllib.parse.urlsplit((live[web]["redirectUris"] or [""])[0]).netloc
+    host = None if on_phone(app) or outside(app) else urllib.parse.urlsplit((live[web]["redirectUris"] or [""])[0]).netloc
     try:
         scopes, clients = app_records(app, host, {client: json.loads(live[client]["attributes"].get("jwks.string", "null")) or {} for client in with_keys(app)})
     except ValueError as exc:
@@ -852,10 +863,17 @@ def connect(args):
                 part, main = (admin.get("/clients?clientId=" + name)[0]["id"] for name in (client, people_client(app)))
                 admin(f"{at}/clients/{part}/scope-mappings/clients/{main}", payload=roles, expected=(204,))
             put_account(admin)
+        if outside(app):  # The key of this machine may not see it, so take it now.
+            mine, = admin.get("/clients?clientId=" + people_client(app))
+            secret = admin.get(f"/clients/{mine['id']}/client-secret")["value"]
     host, wrong = app_state(operator(), args.app)
     if wrong or host != args.host:
         fail("PROBLEM: it is not as approved: " + "; ".join(wrong))
     show_apps()
+    if outside(app):
+        kept = state("handover", people_client(app) + ".secret")
+        private(kept, secret)
+        print(f"Its secret is in {kept}. Give it to the app and to the service, then delete this file.")
     print("Connected." + (f" Nobody can use it until you allow it: allow NAME {args.app}" if "roles" in app else ""))
 
 
@@ -1277,6 +1295,38 @@ def differences(admin):
     return found + [a["alias"] for a in record["requiredActions"] if any(actions.get(a["alias"], {}).get(n) != a[n] for n in ("enabled", "defaultAction"))]
 
 
+def note_second_factor(admin, record):
+    """Give an installation from before it the step that notes a second factor. True when it was added.
+
+    It is off until it is complete, so a stop in the middle changes no sign-in.
+    """
+    from space_security import FORMS, PROOF, SIGN_IN
+    at, quote = f"/{SPACE}/authentication", urllib.parse.quote
+    wanted, new = list(flow_steps(record, SIGN_IN)), next(f for f in record["authenticationFlows"] if f["alias"] == PROOF)
+    later = next(i for i, step in enumerate(wanted) if step[1] == PROOF)
+
+    def steps():
+        return admin.get(f"/authentication/flows/{quote(SIGN_IN)}/executions")
+
+    def require(step, requirement):
+        admin(f"{at}/flows/{quote(SIGN_IN)}/executions", method="PUT", payload={**step, "requirement": requirement}, expected=(202, 204))
+
+    live = [(s["level"], s["displayName"] if s.get("authenticationFlow") else s["providerId"], s["requirement"]) for s in steps()]
+    if live != wanted[:later]:
+        return False  # Already there, or different in another way, which is for a person to look at.
+    admin(f"{at}/flows/{quote(FORMS)}/executions/flow", payload={"alias": PROOF, "description": new["description"], "type": "basic-flow", "provider": "basic-flow"}, expected=(201,))
+    added = next(s for s in steps() if s["displayName"] == PROOF)
+    require(added, "DISABLED")
+    settings_of = {c["alias"]: c for c in record["authenticatorConfig"]}
+    for step in new["authenticationExecutions"]:
+        admin(f"{at}/flows/{quote(PROOF)}/executions/execution", payload={"provider": step["authenticator"]}, expected=(201,))
+        mine = [s for s in steps() if s.get("providerId") == step["authenticator"]][-1]
+        require(mine, step["requirement"])
+        admin(f"{at}/executions/{mine['id']}/config", payload=settings_of[step["authenticatorConfig"]], expected=(201,))
+    require(next(s for s in steps() if s["displayName"] == PROOF), "CONDITIONAL")
+    return True
+
+
 def update_rules(_=None):
     """Bring the simple settings of a running installation up to the approved rules."""
     record = rules()
@@ -1288,12 +1338,16 @@ def update_rules(_=None):
                 admin(at + "/register-required-action", payload={"providerId": REMOVING, "name": step["name"]}, expected=(204,))
             admin(f"{at}/required-actions/{REMOVING}", method="PUT", payload=step, expected=(204,))
             wrong = differences(admin)
+        if added := note_second_factor(admin, record):
+            wrong = differences(admin)
         if odd := [name for name in wrong if name not in record or name in ("browserFlow", "directGrantFlow")]:
             fail("look into this by hand: " + ", ".join(odd))
         if wrong:
             admin("/" + SPACE, method="PUT", payload={**admin.get(""), **{name: record[name] for name in wrong}}, expected=(204,))
         if left := differences(admin):
             fail("still different: " + ", ".join(left))
+        if added:
+            wrong.append("the note about a second factor")
         if account_differences(admin):
             put_account(admin)
             wrong.append("My account")
@@ -1353,7 +1407,7 @@ def check(_=None):
     areas, apps = findings()
     problems = [problem for area in areas.values() for problem in area]
     if left := sorted(p.stem for p in state("handover").iterdir()):
-        print("Temporary passwords still to hand over and delete:", ", ".join(left))
+        print("Passwords and secrets still to hand over and delete:", ", ".join(left))
     print(f"Unused first passwords: end after {FIRST_PASSWORD_DAYS} days" + ("" if scheduled() else ", but only when somebody runs expire"))
     print("Apps:", ", ".join(apps) or "none")
     print("Last backup:", saved()[-1].name if saved() else "never")

@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from service_access import api_id, build_account_page, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_scope, build_service_client
+from service_access import api_id, build_account_page, build_assistant_client, build_permission, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_scope, build_service_client
 
 SCOPE = "mesh.status.read"
 CALLBACK = "http://127.0.0.1:18772/callback"
@@ -28,6 +28,43 @@ class ServiceAccessTests(unittest.TestCase):
         for keys in (None, {"keys": []}, {"keys": [{**KEYS[0], "d": "private"}]}):
             with self.assertRaises(ValueError):
                 build_operator_client("an-operator", keys)
+
+    def test_assistant_is_bound_to_one_address_and_a_fixed_time(self):
+        good = ("mesh-claude", "https://assistant.example.org/callback", ["mesh.read", "mesh.act"], 30, "Mesh", "30 days")
+        client = build_assistant_client(*good)
+        for key in ("enabled", "publicClient", "directAccessGrantsEnabled", "implicitFlowEnabled", "serviceAccountsEnabled", "fullScopeAllowed"):
+            self.assertIs(client[key], False, key)
+        self.assertIs(client["consentRequired"], True)
+        self.assertEqual((client["redirectUris"], client["webOrigins"], client["clientAuthenticatorType"]), ([good[1]], [], "client-secret"))
+        self.assertNotIn("secret", client)
+        self.assertEqual((client["defaultClientScopes"], client["optionalClientScopes"]), (["basic", "offline_access"], good[2]))
+        attributes = client["attributes"]
+        self.assertEqual(attributes["pkce.code.challenge.method"], "S256")
+        self.assertEqual(attributes["client.offline.session.max.lifespan"], str(30 * 86400))
+        self.assertEqual(attributes["access.token.lifespan"], "300")
+        self.assertEqual((attributes["approval.service"], attributes["approval.stays"]), ("Mesh", "30 days"))
+        mappers = {m["protocolMapper"]: m["config"] for m in client["protocolMappers"]}
+        self.assertEqual(set(mappers), {"oidc-hardcoded-claim-mapper", "oidc-audience-mapper", "oidc-amr-mapper"})
+        self.assertEqual(mappers["oidc-audience-mapper"]["included.client.audience"], "mesh-claude")
+        for at, bad in ((0, "mesh-api"), (0, "account"), (1, "https://assistant.example.org/*"), (1, "http://assistant.example.org/callback"),
+                        (2, []), (2, ["mesh.read"] * 2), (2, ["mesh"]), (2, "mesh.read"), (2, ["offline_access"]),
+                        (3, 0), (3, 91), (3, True), (3, None), (3, 1.5), (4, ""), (4, "<b>"), (5, "${x}"), (5, None)):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                build_assistant_client(*good[:at], bad, *good[at + 1:])
+
+    def test_the_proof_of_a_second_factor_outlasts_every_assistant(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "accounts"))
+        from space_security import PROOF_SECONDS
+        from service_access import MAX_ASSISTANT_DAYS
+        self.assertGreater(PROOF_SECONDS, MAX_ASSISTANT_DAYS * 86400)
+
+    def test_permission_says_what_it_allows(self):
+        permission = build_permission("mesh.read", "Look things up", "Read what Mesh can reach")
+        self.assertEqual(permission["attributes"]["consent.screen.text"], "Look things up|Read what Mesh can reach")
+        self.assertEqual(permission["attributes"]["display.on.consent.screen"], "true")
+        for bad in (("mesh", "x", "x"), ("mesh.read.all", "x", "x"), ("Mesh.read", "x", "x"), ("mesh.read", "", "x"), ("mesh.read", "x", "<b>"), ("mesh.read", "x|y", "x"), ("mesh.read", "x", "${x}"), ("mesh.read", "x", None), ("mesh.read", "x", "x", 0), ("mesh.read", "x", "x", True)):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                build_permission(*bad)
 
     def test_api_cannot_obtain_tokens(self):
         api = build_api("mesh")
