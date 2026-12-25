@@ -181,7 +181,7 @@ class Browsers:
         """The first sign-in, with only what the owner hands over."""
         note = identity.state("handover", who + ".txt")
         assert note.stat().st_mode & 0o777 == 0o600
-        temporary, chosen = note.read_text().split("Temporary password: ")[1].strip(), secrets.token_urlsafe(24)
+        temporary, chosen = note.read_text().split("Temporary password: ")[1].split()[0], secrets.token_urlsafe(24)
         note.unlink()
         self.ask("open", name, device=True, silent=silent)
         self.visit(name)
@@ -980,11 +980,29 @@ def check_logs(word, codes):
         assert not found, f"the log of {name} holds {found}"
 
 
+def check_first_password(web):
+    """Alex has an account, and has not used it yet."""
+    # A first password that nobody used ends. Until then it opens nothing but the step that replaces it.
+    assert "ended: 0" in tool("expire")
+    note = identity.state("handover", "alex.txt").read_text()
+    assert "Use it within 3 days." in note
+    first = note.split("Temporary password: ")[1].split()[0]
+    assert "ended: 1" in tool("expire", "--days", "0") and not identity.state("handover", "alex.txt").exists()
+    assert "alex: still setting up; first password has ended" in tool("people")
+    status, _, body = guess(web, web.family, "alex", first)
+    assert status == 200 and "Invalid username or password" in body, (status, body[:200])
+    assert "It ends after 3 days" in tool("start-over", "alex")
+    assert "ended: 0" in tool("expire") and "has ended" not in tool("people")
+    passed("an unused first password can end, does not work any more, and starting over makes a new one")
+
+
 def people(web, on, install, restart_docker, shield):
     tool("add", "alex", "alex@example.invalid", "Alex", "Made-Up")
     tool("add", "alex", "other@example.invalid", "Alex", "Made-Up", refused="taken")
     assert "alex" in tool("check")
+    check_first_password(web)
     word, codes = on.enroll("home", "alex")
+    assert "ended: 0" in tool("expire", "--days", "0")
     on.passkey_works("later", "home")
     passed(f"a new person sets a password, passkey and codes at https://{HOST}/ and then needs only the passkey")
 

@@ -4,7 +4,11 @@ import base64
 import copy
 import hashlib
 import json
+from pathlib import Path
+import tempfile
+import time
 import unittest
+import unittest.mock
 
 import identity
 
@@ -197,6 +201,49 @@ class Apps(unittest.TestCase):
         for keys in (None, {}, {"keys": []}, {"keys": [{**key("B"), "d": "x"}]}, {"keys": [key("B")] * 2}, {"keys": [{**key("B"), "kid": "x"}]}):
             with self.subTest(str(keys)[:40]), self.assertRaises(ValueError):
                 identity.app_records(app, "app.example.org", {**good, "shield-web": keys})
+
+
+class FirstPasswords(unittest.TestCase):
+    """Only a first password that nobody has used may end."""
+
+    DAY = 86400
+
+    def admin(self):
+        now, calls = time.time(), []
+        people = {"new": (["UPDATE_PASSWORD", "x"], now - 2.9 * self.DAY), "late": (["UPDATE_PASSWORD"], now - 3.1 * self.DAY), "no-time": (["UPDATE_PASSWORD"], None),
+                  "ended": (["UPDATE_PASSWORD"], False), "passkey-next": (["webauthn-register-passwordless"], now - 90 * self.DAY), "settled": ([], now - 900 * self.DAY)}
+
+        class Admin:
+            def get(self, path):
+                return [{"id": n, "username": n, "requiredActions": steps} for n, (steps, _) in people.items()] if "first=0&" in path else []
+
+            def __call__(self, path, method="GET", expected=(200,)):
+                calls.append((method, path))
+                made = people[path.split("/")[3]][1]
+                return json.dumps([{"id": "p", "type": "password", **({"createdDate": int(made * 1000)} if made else {})}] if made is not False else [])
+
+        return Admin(), calls
+
+    def run_with(self, days=identity.FIRST_PASSWORD_DAYS):
+        admin, calls = self.admin()
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(identity, "state", lambda *part: Path(folder, *part)):
+            Path(folder, "handover").mkdir()
+            for name in ("late", "new"):
+                Path(folder, "handover", name + ".txt").touch()
+            ended = identity.end_first_passwords(admin, days)
+            notes = sorted(p.stem for p in Path(folder, "handover").iterdir())
+        return ended, sorted(path.split("/")[3] for method, path in calls if method == "DELETE"), notes
+
+    def test_only_overdue_ones_end(self):
+        self.assertEqual(self.run_with(), (2, ["late", "no-time"], ["new"]))
+
+    def test_all_unused_ones_can_end_now(self):
+        self.assertEqual(self.run_with(0), (3, ["late", "new", "no-time"], []))
+
+    def test_the_two_files_for_the_scheduler(self):
+        name, files = identity.units()
+        self.assertEqual({p.name for p in files}, {name + ".service", name + ".timer"})
+        self.assertIn(f'"{identity.HOME}/identity.py" expire\n', "".join(files.values()))
 
 
 if __name__ == "__main__":

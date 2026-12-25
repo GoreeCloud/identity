@@ -37,6 +37,8 @@ OPERATOR_ROLES = ("manage-users", "view-users", "query-users", "view-events", "v
 UNUSED_CLIENTS = ("account-console", "admin-cli", "security-admin-console")
 PASSKEY, CODES = "webauthn-passwordless", "recovery-authn-codes"
 KEEP_BACKUPS = 14
+# A first password that nobody has used by then stops working.
+FIRST_PASSWORD_DAYS = 3
 DOCUMENTS = ("identity.py", "compose.yaml", "identity.caddy", "icon.svg", "apps.json")
 LIBRARY = ("accounts/space_security.py", "oidc/service_access.py", "oidc/client_registration.py")
 
@@ -411,8 +413,8 @@ def start(_=None):
     else:
         compose("up", "--detach", "--no-build")
         healthy()
-    operator().get("/users/count")
-    print("Running.")
+    end_first_passwords(operator())  # Some may be overdue after a long stop or from an old backup.
+    print("Running." + ("" if schedule() else f" This machine cannot do it by itself: run expire every hour, so that unused first passwords end after {FIRST_PASSWORD_DAYS} days."))
 
 
 def stop(_=None):
@@ -424,6 +426,7 @@ def stop(_=None):
 def remove(args):
     if args.confirm != settings()["host"]:
         fail("this deletes every account. Repeat the host name with --confirm")
+    unschedule()
     compose("down", "--volumes", "--remove-orphans", "--timeout", "30")
     run("docker", "image", "rm", IMAGE, ENTRANCE_IMAGE, check=False)
     run("docker", "network", "rm", INSIDE)
@@ -744,13 +747,14 @@ def hand_over(name, act):
     letters = "abcdefghjkmnpqrstuvwxyz23456789"
     word = "-".join("".join(secrets.choice(letters) for _ in range(4)) for _ in range(5))
     path = state("handover", name + ".txt")
-    private(path, f"Open https://{settings()['host']}/\nUsername: {name}\nTemporary password: {word}\n")
+    private(path, f"Open https://{settings()['host']}/\nUsername: {name}\nTemporary password: {word}\nUse it within {FIRST_PASSWORD_DAYS} days.\n")
     try:
         act({"type": "password", "value": word, "temporary": True})
     except BaseException:
         path.unlink()
         raise
-    print(f"The temporary password is in {path}\nGive it to the person directly, not by email. Then delete the file.")
+    print(f"The temporary password is in {path}\nGive it to the person directly, not by email. Then delete the file.\n"
+          f"It ends after {FIRST_PASSWORD_DAYS} days if nobody uses it. After that, start-over {name} makes a new one.")
 
 
 def add(args):
@@ -774,20 +778,116 @@ def methods(admin, at):
     return held, passkeys, codes
 
 
-def people(args=None):
-    admin, first = operator(), 0
-    limited = {app["title"]: (app, live[0]["id"]) for app in approved_apps().values() if "roles" in app and (live := admin.get("/clients?clientId=" + people_client(app)))}
+def everyone(admin):
+    first = 0
     while batch := admin.get(f"/users?first={first}&max=100"):
         first += len(batch)
-        for person in batch:
-            _, passkeys, codes = methods(admin, f"/{SPACE}/users/{person['id']}")
-            notes = ["paused"] * json.loads(admin(pause_of(person)))["disabled"] + ["still setting up"] * bool(person["requiredActions"])
-            print(f"{person['username']}: {''.join(n + '; ' for n in notes)}passkeys: {', '.join(passkeys.values()) or 'none'}; recovery codes left: {codes}", end="")
-            for title, (app, client) in limited.items():
-                held = {r["name"] for r in json.loads(admin(f"/{SPACE}/users/{person['id']}/role-mappings/clients/{client}"))}
-                as_what = [what for what, role in app["roles"].items() if role in held]
-                print(f"; {title}: {', '.join(as_what) or 'no'}", end="")
-            print(f"; ID: {person['id']}" if args and args.ids else "")
+        yield from batch
+
+
+def first_password(admin, person):
+    """The unused first password of a person: its record, None if it has ended, or False if there is no such thing."""
+    if "UPDATE_PASSWORD" not in person["requiredActions"]:
+        return False
+    return next((c for c in methods(admin, f"/{SPACE}/users/{person['id']}")[0] if c["type"] == "password"), None)
+
+
+def overdue(item, days=FIRST_PASSWORD_DAYS, now=None):
+    # A record without a time counts as old.
+    return bool(item) and (now or time.time()) - (item.get("createdDate") or 0) / 1000 >= days * 86400
+
+
+def end_first_passwords(admin, days=FIRST_PASSWORD_DAYS):
+    ended = 0
+    for person in everyone(admin):
+        if overdue(item := first_password(admin, person), days):
+            at = f"/{SPACE}/users/{person['id']}"
+            admin(f"{at}/credentials/{urllib.parse.quote(item['id'], safe='')}", method="DELETE", expected=(204,))
+            admin(at + "/logout", method="POST", expected=(204,))
+            state("handover", person["username"] + ".txt").unlink(missing_ok=True)
+            ended += 1
+    return ended
+
+
+def expire(args):
+    """Runs every hour, so it says nothing about anybody, and a stopped Identity is no error."""
+    if not state("ready").exists() or run("docker", "inspect", f"{PROJECT}-identity-1", "--format", "{{.State.Health.Status}}", check=False).strip() != "healthy":
+        print("Identity is not running. Nothing has changed.")
+        return
+    print("Unused first passwords ended:", end_first_passwords(operator(), args.days))
+
+
+def units():
+    """This package's two files for the machine's own scheduler."""
+    folder, name = Path.home() / ".config/systemd/user", PROJECT + "-expire"
+    return name, {folder / (name + ".service"): f"""[Unit]
+Description=GoreeCloud Identity: end first passwords that nobody used
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B "{str(HOME).replace('%', '%%')}/identity.py" expire
+TimeoutStartSec=10min
+UMask=0077
+NoNewPrivileges=yes
+""", folder / (name + ".timer"): f"""[Unit]
+Description=Every hour: {name}
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""}
+
+
+def scheduler(*args):
+    """Whether the machine's own scheduler did this. Some machines have none for a normal account."""
+    try:
+        return subprocess.run(["systemctl", "--user", *args], capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def scheduled():
+    # Without lingering, it would only run while this account is signed in to the machine.
+    return scheduler("is-active", "--quiet", units()[0] + ".timer") and run("loginctl", "show-user", str(os.getuid()), "--property=Linger", "--value", check=False).strip() == "yes"
+
+
+def schedule():
+    name, files = units()
+    if not scheduler("show-environment"):
+        return False
+    for path, text in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists() or path.read_text(encoding="utf-8") != text:
+            path.write_text(text, encoding="utf-8")
+    return scheduler("daemon-reload") and scheduler("enable", "--now", name + ".timer") and scheduled()
+
+
+def unschedule():
+    name, files = units()
+    if any(path.exists() for path in files):
+        scheduler("disable", "--now", name + ".timer")
+        for path in files:
+            path.unlink(missing_ok=True)
+        scheduler("daemon-reload")
+
+
+def people(args=None):
+    admin = operator()
+    limited = {app["title"]: (app, live[0]["id"]) for app in approved_apps().values() if "roles" in app and (live := admin.get("/clients?clientId=" + people_client(app)))}
+    for person in everyone(admin):
+        _, passkeys, codes = methods(admin, f"/{SPACE}/users/{person['id']}")
+        notes = ["paused"] * json.loads(admin(pause_of(person)))["disabled"] + ["still setting up"] * bool(person["requiredActions"])
+        notes += ["first password has ended, start-over makes a new one"] * (first_password(admin, person) is None)
+        print(f"{person['username']}: {''.join(n + '; ' for n in notes)}passkeys: {', '.join(passkeys.values()) or 'none'}; recovery codes left: {codes}", end="")
+        for title, (app, client) in limited.items():
+            held = {r["name"] for r in json.loads(admin(f"/{SPACE}/users/{person['id']}/role-mappings/clients/{client}"))}
+            as_what = [what for what, role in app["roles"].items() if role in held]
+            print(f"; {title}: {', '.join(as_what) or 'no'}", end="")
+        print(f"; ID: {person['id']}" if args and args.ids else "")
 
 
 def remove_device(args):
@@ -989,6 +1089,10 @@ def check(_=None):
             known |= set(app["clients"])
     if others := sorted(set(clients) - known):
         problems.append("not in the reviewed list: " + ", ".join(others))
+    # A few hours late is no problem yet: the machine may just have started.
+    if any(overdue(first_password(admin, person), FIRST_PASSWORD_DAYS + 0.25) for person in everyone(admin)):
+        problems.append(f"an unused first password is older than {FIRST_PASSWORD_DAYS} days: expire ends it")
+    print(f"Unused first passwords: end after {FIRST_PASSWORD_DAYS} days" + ("" if scheduled() else ", but only when somebody runs expire"))
     print("Apps:", ", ".join(apps) or "none")
     print("Last backup:", saved()[-1].name if saved() else "never")
     if problems:
@@ -1035,11 +1139,13 @@ def main():
     saving = commands.add_parser("backup", help="save the accounts and this machine's key")
     saving.add_argument("--for-update", action="store_true", help="stop Identity first, so that a restore of this backup keeps everybody signed in")
     commands.add_parser("restore", help="only into a fresh installation").add_argument("folder")
+    ending = commands.add_parser("expire", help=f"end first passwords that nobody used for {FIRST_PASSWORD_DAYS} days. Runs every hour by itself")
+    ending.add_argument("--days", type=int, choices=range(FIRST_PASSWORD_DAYS + 1), default=FIRST_PASSWORD_DAYS, help="0 ends every unused one now")
     commands.add_parser("new-key", help="replace this machine's key")
     commands.add_parser("remove", help="delete everything except backups").add_argument("--confirm", required=True, metavar="HOST")
     args = parser.parse_args()
     {"install": install, "start": start, "check": check, "update-rules": update_rules, "stop": stop, "connect": connect, "disconnect": disconnect, "allow": allow, "disallow": disallow, "contact": contact, "add": add, "people": people, "remove-device": remove_device,
-     "unpause": unpause, "start-over": start_over, "backup": backup, "restore": restore, "new-key": new_key, "remove": remove}[args.command](args)
+     "unpause": unpause, "start-over": start_over, "backup": backup, "restore": restore, "expire": expire, "new-key": new_key, "remove": remove}[args.command](args)
 
 
 if __name__ == "__main__":

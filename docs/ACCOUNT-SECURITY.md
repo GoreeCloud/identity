@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.7 |
+| Internal document revision | rev.8 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-24T20:20:00+00:00 |
+| Last edited | 2026-12-25T02:20:00+00:00 |
 | Status | Approved by the founder on December 22, 2026; one installation with a test account; not a release |
 | Owning source | GoreeCloud/identity/docs/ACCOUNT-SECURITY.md |
 
@@ -17,7 +17,8 @@ They only configure features the engine already has. They add no engine code, pr
 | Topic | Rule |
 | --- | --- |
 | Accounts | Only an administrator creates them. There is no public registration. |
-| First sign-in | The person replaces a temporary password, creates a passkey and saves 12 recovery codes. The app gets nothing until all three are done. Each step may take 30 minutes, so that there is time to write down the codes. |
+| First password | Temporary. It opens nothing except the step that replaces it, and ends after 3 days if nobody uses it. The engine cannot do that by itself, so the installation package does. |
+| First sign-in | The person replaces the temporary password, creates a passkey and saves 12 recovery codes. The app gets nothing until all three are done. Each step may take 30 minutes, so that there is time to write down the codes. |
 | Passkey | The normal way to sign in. The device must check a fingerprint, face or PIN each time. A passkey needs no second step. |
 | Password | At least 15 characters, and not the username or email address. It always needs a second step: a passkey or a recovery code. |
 | Recovery code | Works once, and only together with the password. |
