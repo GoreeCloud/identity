@@ -70,6 +70,8 @@ Then, in this order:
 | `update-rules` | After an upgrade, brings the running settings up to the approved rules. Restarts Identity for about a minute |
 | `add NAME EMAIL FIRST LAST` | Creates an account and leaves a temporary password in a private file. **It ends after 3 days if nobody uses it** |
 | `expire` | Ends unused first passwords. It runs every hour by itself. `--days 0` ends all of them now, for example when one was sent to the wrong person |
+| `admin HOST --network NETWORK` | Switches the admin app on. `admin none` switches it off. Restarts Identity for about a minute |
+| `administrator NAME` | Lets a person open the admin app. `--remove` ends that |
 | `people` | Lists accounts, their passkeys and the number of unused recovery codes |
 | `remove-device NAME DEVICE` | Removes a lost device's passkey and signs the person out everywhere |
 | `unpause NAME` | Ends the pause after wrong passwords |
@@ -100,6 +102,27 @@ Every person looks after their own account at `/account/`. **"One you. Every app
 - **The icon, the home-screen icons and `/favicon.ico` open without a sign-in**, so browsers and password managers find them. `/.well-known/change-password` leads to My account.
 
 `check` compares My account's record with the approved one, and `update-rules` corrects it. **An installation from before this page needs `update-rules` once, and the newly generated `identity.caddy` in the web server.**
+
+## The admin app
+
+Look after people in the browser instead of on the command line. It is off until you switch it on:
+
+```sh
+identity.py admin identity-admin.example.org --network 100.64.0.0/10   # restarts Identity for about a minute
+identity.py administrator NAME
+```
+
+Then make the name lead to this server on your private network, add the generated `identity-admin.caddy` to the web server's Caddyfile, check the file, and reload it.
+
+- **It never opens to the internet.** `admin` accepts only private networks. The web server and the app both check the visitor's address. Everybody else sees one page that says so.
+- **Only administrators get in, and only with a passkey.** A password with a code is not enough. Only the command above makes somebody an administrator; the app cannot. Before each change it asks Identity again whether the sign-in, the role and the account still count.
+- **Heavy steps need the passkey again** if its last use was more than 10 minutes ago: adding a person, starting over, removing a passkey, changing apps, and changing who gets reports.
+- **It is a container of its own**, with a key of its own that may look after people and nothing else. The browser gets no key and no token. For a backup, a new check or a new address for reports it leaves a wish in a folder, and `identity.py wishes` on the machine does it. That command knows only these three.
+- **It writes down every change to an account:** name, username, email address, password, passkeys, recovery codes, apps. It compares Identity's own events with the accounts themselves once a minute. So a change without an event is still found, and is marked. If the record cannot be written, the app changes nothing.
+- **Changes are kept for one year, network addresses for 30 days.** The device comes from the entrance, which remembers it for a day by the number of the sign-in alone. It is what the browser says about itself, and can be made up.
+- **"This was not Sam"** ends every sign-in and every way in, takes a changed name or address back, and shows a new first password once. It is stored nowhere.
+
+`identity.py admin none` switches it off. The record of changes stays.
 
 ## Connect a service on the same machine
 
@@ -168,7 +191,7 @@ To upgrade, run `backup --for-update`, `remove --confirm HOST`, `install` with t
 
 ## Rehearse
 
-`rehearse.py` runs only on a hosted GitHub runner. It uses the real host name, the web server version that GoreeCloud runs, and Chromium with a simulated passkey device. The name leads to the test machine only for that test. It covers every command above, attempts to reach administration, a stranger who guesses passwords, My account in someone else's hands, changed rules, crashes, a restart of Docker, a service that checks 100 tokens a second, and a total loss followed by a restore.
+`rehearse.py` runs only on a hosted GitHub runner. It uses the real host name, the web server version that GoreeCloud runs, and Chromium with a simulated passkey device. The name leads to the test machine only for that test. It covers every command above, attempts to reach administration, a stranger who guesses passwords, My account in someone else's hands, the admin app with a thief who has a password and a code, changed rules, crashes, a restart of Docker, a service that checks 100 tokens a second, and a total loss followed by a restore.
 
 ## When the phone closes the browser
 

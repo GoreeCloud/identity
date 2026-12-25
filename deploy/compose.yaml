@@ -69,14 +69,51 @@ services:
       ENTRANCE_IDENTITY: http://identity:8080
       ENTRANCE_CONTACT: "${IDENTITY_CONTACT:-}"
       ENTRANCE_APPS: '${IDENTITY_APPS:-}'
+      # Only from there does anybody ask from which device a sign-in came.
+      ENTRANCE_INSIDE: "${IDENTITY_PROXIES:?}"
       GOMEMLIMIT: 48MiB
     networks:
-      inside: {}
+      inside: {aliases: [entrance-inside]}
       ingress: {aliases: [goreecloud-identity]}
     mem_limit: 64m
     pids_limit: 64
     healthcheck:
       test: ["CMD", "/entrance", "check"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+      start_interval: 1s
+
+  # The admin app, only if it is switched on. It alone holds the key that may look after
+  # people. What it cannot do itself, such as a backup, it leaves as a wish for identity.py.
+  admin:
+    <<: *locked
+    profiles: [admin]
+    image: "${ENTRANCE_IMAGE:?}"
+    pull_policy: never
+    command: [admin]
+    environment:
+      ENTRANCE_HOST: "${IDENTITY_HOST:?}"
+      ENTRANCE_SPACE: "${IDENTITY_SPACE:?}"
+      ENTRANCE_IDENTITY: http://identity:8080
+      ENTRANCE_CONTACT: "${IDENTITY_CONTACT:-}"
+      ADMIN_HOST: "${ADMIN_HOST:-}"
+      ADMIN_NETWORKS: "${ADMIN_NETWORKS:-}"
+      ADMIN_SETTINGS: '${ADMIN_SETTINGS:-}'
+      # A name of its own there, because both also meet on the web server's network.
+      ADMIN_DEVICES: http://entrance-inside:8082/
+      GOMEMLIMIT: 96MiB
+    volumes:
+      - "${IDENTITY_STATE:?}/admin:/admin"
+      - "${IDENTITY_STATE:?}/admin-key:/run/admin:ro"
+    networks:
+      inside: {}
+      ingress: {aliases: [goreecloud-identity-admin]}
+    mem_limit: 128m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "/entrance", "check-admin"]
       interval: 10s
       timeout: 5s
       retries: 3

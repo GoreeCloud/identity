@@ -1,0 +1,99 @@
+/* The admin app. Colors, type and lists come from app.css, which My account uses too. */
+.sum { order: 2; }
+.side { display: flex; flex-direction: column; }
+.frame nav { order: 1; justify-content: space-between; gap: .5rem; margin-top: 1.125rem; padding: 0; border-bottom: 1px solid var(--line); }
+.frame nav a { padding: .625rem 0 .75rem; border-bottom: 5px solid transparent; margin-bottom: -1px; color: var(--soft); }
+.frame nav a[aria-current] { border-color: var(--lit); color: var(--ink); }
+.count { color: var(--good); font-size: .9375rem; }
+.narrow { margin-top: 1.625rem; }
+.private { display: none; }
+.at-people .sum, .at-changes .sum { display: flex; align-items: center; gap: 1.375rem; margin-top: 2rem; }
+.at-people .print, .at-changes .print { width: 7rem; margin: 0; flex-shrink: 0; }
+.at-people h1, .at-changes h1 { margin: 0; font-size: 1.75rem; }
+.at-people .sum .lead, .at-changes .sum .lead, .at-settings .sum, .at-apps .sum .print { display: none; }
+.off .arch { stroke: var(--rest); }
+.off .lit { fill: var(--rest); }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.head h2 { margin: 0; }
+main .print.small { width: 2.75rem; height: auto; margin: 0; flex-shrink: 0; }
+.wide { display: none !important; }
+.odd { display: block; color: var(--problem); font-size: .9375rem; font-weight: 600; }
+.you { color: var(--soft); font-weight: 400; }
+.new { width: .625rem; height: .625rem; flex-shrink: 0; border-radius: 50%; background: var(--good); }
+li > .now, li > .odd { flex-shrink: 0; }
+li img { flex-shrink: 0; border-radius: 24%; }
+a.main, a.quiet { color: inherit; font-weight: 600; text-decoration: none; }
+a.main { color: var(--on-main); }
+.head .fit { width: auto; min-height: 3rem; margin: 0; padding: .5rem 1.375rem; border-radius: 1rem; font-size: 1rem; }
+.body > .main, .body > dl + .main, form > .main { margin-top: 2rem; }
+.body > .main + .quiet { margin-top: .75rem; }
+.body > .quiet { margin-top: 2rem; }
+section ul + div > ul { border-top: 0; }
+.problem { color: var(--problem); font-weight: 600; }
+.problem:not(:empty) { margin-top: 1rem; }
+.note a { color: var(--ink); font-weight: 600; text-underline-offset: .25em; }
+
+dl { margin: 1.75rem 0 0; border-top: 1px solid var(--line); }
+dl > div { padding: .75rem 0; border-bottom: 1px solid var(--line); }
+dt { color: var(--soft); font-size: .9375rem; }
+dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.secret { font: 600 1.25rem/1.6 ui-monospace, "Cascadia Mono", "Roboto Mono", Menlo, monospace; }
+.pair { display: flex; gap: .75rem; margin-top: 1.125rem; }
+.pair > * { flex: 1 1 0; min-width: 0; margin-top: 0; }
+.pair .main { min-height: 3.25rem; }
+.two { display: flex; gap: 1.75rem; }
+
+.field { display: block; margin-top: 1.125rem; font-size: .9375rem; font-weight: 600; }
+.pair > .field { margin-top: 0; }
+.field input { display: block; width: 100%; height: 3.25rem; margin-top: .5rem; padding: 0 1rem; border: 1.5px solid var(--edge); border-radius: .75rem; background: transparent; color: var(--ink); font: 400 1.0625rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.field input:user-invalid { border-color: var(--problem); }
+.field .soft { display: block; margin-top: .375rem; font-weight: 400; }
+.choice { display: flex; width: 13.375rem; flex-shrink: 0; margin: 0; padding: 3px; border: 1.5px solid var(--edge); border-radius: .9375rem; }
+.choice label { display: flex; flex: 1 1 0; align-items: center; justify-content: center; height: 2.5rem; border-radius: .6875rem; color: var(--soft); font-size: .9375rem; font-weight: 600; cursor: pointer; }
+.choice label:has(:checked) { background: var(--main); color: var(--on-main); }
+.choice label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px; }
+.choice input { position: absolute; opacity: 0; pointer-events: none; }
+.choice:disabled { opacity: .5; }
+@media (max-width: 24rem) { li:has(.choice) { flex-wrap: wrap; } }
+.sure { display: flex; gap: .875rem; margin-top: 1.75rem; padding: 1rem 0; border-block: 1px solid var(--line); font-weight: 600; }
+.sure input { width: 1.375rem; height: 1.375rem; flex-shrink: 0; margin: .0625rem 0 0; accent-color: var(--good); }
+.face { display: flex; align-items: center; justify-content: center; width: 3.25rem; height: 3.25rem; flex-shrink: 0; border-radius: 50%; background: #0c1222; color: #5ef2c0; font-size: 1.125rem; font-weight: 650; }
+@media (prefers-color-scheme: dark) { .face { outline: 1px solid #3b5964; outline-offset: -1px; } }
+.may { border: 0; padding-bottom: .5rem; }
+.may li { padding: .375rem 0; border: 0; color: var(--soft); }
+
+@media (max-width: 59.99rem) {
+    /* A dot says that something is new. A screen reader still hears how much. */
+    .count { display: inline-block; width: .5rem; height: .5rem; margin-inline-start: .25rem; overflow: hidden; border-radius: 50%; background: var(--good); color: transparent; vertical-align: .375rem; margin-inline-end: -.25rem; }
+    .frame nav { gap: .25rem; }
+    .frame nav a { font-size: clamp(.8125rem, 4vw, 1rem); white-space: nowrap; }
+    .head .fit { display: none; }
+}
+@media (min-width: 40rem) { .wide { display: block !important; flex-shrink: 0; max-width: 40%; } }
+@media (min-width: 60rem) {
+    .frame .sum { display: block; order: 0; margin-top: 0; }
+    .frame .print:not(.small) { display: block; width: 12.75rem; margin: 2.5rem 0 0; }
+    .frame h1 { margin: 1.875rem 0 0; font-size: 2.25rem; }
+    .frame .sum .lead { display: block; }
+    .frame nav { flex-direction: column; justify-content: flex-start; gap: .125rem; margin-top: auto; border: 0; }
+    .frame nav a { margin: 0; padding: .625rem 0 .625rem .875rem; border: 0; color: #aeb8c8; font-size: 1.125rem; }
+    .frame nav a[aria-current] { color: #fff; box-shadow: inset 5px 0 0 -0px #5ef2c0; }
+    .side .count { color: #5ef2c0; }
+    .narrow { display: none; }
+    .head h2 { font-size: 1.75rem; }
+    .private { display: block; order: 2; margin-top: 1.625rem; color: #aeb8c8; font-size: .9375rem; }
+    .body > .main, .body > .quiet { max-width: none; }
+    .sheet { display: block; max-width: 34rem; padding: 2.5rem 1.5rem 4rem; }
+    .sheet .side { position: static; height: auto; min-height: 0; padding: 0; background: none; color: inherit; --lit: inherit; }
+    .sheet .side { --lit: #0c1222; --rest: #c3cad5; --soft: #4b5466; --focus: #0b7a5c; }
+    .sheet .print { width: 12rem; margin: 2.5rem auto 0; }
+    .sheet .body { max-width: none; padding: 0; }
+    .sheet h1 { margin-top: 2.25rem; }
+    .sheet .body > section { margin-top: 2.75rem; }
+    .sheet .side .done { color: inherit; }
+}
+@media (min-width: 60rem) and (prefers-color-scheme: dark) { .sheet .side { --lit: #5ef2c0; --rest: #3b5964; --soft: #aeb8c8; --focus: #fff; } }
+@media (min-width: 60rem) and (max-height: 50rem) { .frame .print:not(.small) { width: 8rem; margin-top: 1.5rem; } }
+@media print { .side, .said, .note { display: none; } .slip { font-size: 1.25rem; } a.quiet, a.main { display: none; } }
+/* The green tile needs no edge on a dark page. */
+.brand img, .about img, .side img { outline: 0 !important; }

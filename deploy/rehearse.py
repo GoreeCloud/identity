@@ -35,6 +35,7 @@ from account_security_fixture import CODE, FORM, NEW_CODES, NEW_PASSKEY, NEW_PAS
 HOST = "identity.goreecloud.com"
 # A real app, installed with its own package.
 APP_HOST = "shield.goreecloud.com"
+ADMIN_HOST = "identity-admin.goreecloud.com"
 # The web server of this rehearsal, in the version that GoreeCloud runs.
 CADDY = "docker.io/library/caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b"
 WEB, FAMILY, OTHERS = "identity-rehearsal-web", "identity-rehearsal-family", "identity-rehearsal-others"
@@ -106,7 +107,8 @@ class WebServer:
 
     def also_serves(self, part, host):
         """Add another site and reload, as the owner would. Its certificate joins the ones that the browser trusts."""
-        (self.folder / "Caddyfile").write_text(self.GLOBAL + (identity.HOME / "identity.caddy").read_text() + part)
+        now = (self.folder / "Caddyfile").read_text()
+        (self.folder / "Caddyfile").write_text(now.split("\n" + host + " {")[0] + "\n" + part)
         docker("exec", WEB, "caddy", "reload", "--config", "/etc/caddy/Caddyfile")
         for _ in range(60):
             try:
@@ -116,9 +118,9 @@ class WebServer:
                 time.sleep(0.5)
         raise AssertionError(docker("logs", "--tail", "20", WEB))
 
-    def ask(self, path, method="GET", body=None, headers=None, address=None):
-        line = http.client.HTTPConnection(HOST)
-        line.sock = self.connect(address or self.family)
+    def ask(self, path, method="GET", body=None, headers=None, address=None, host=HOST):
+        line = http.client.HTTPConnection(host)
+        line.sock = self.connect(address or self.family, host)
         try:
             line.putrequest(method, path, skip_accept_encoding=True)
             for name, value in {"Content-Length": str(len(body or "")), **(headers or {})}.items():
@@ -482,6 +484,109 @@ def check_account(web, on, other, word, codes, signed_in):
     on.press("casey phone", "#kc-logout")
     assert "You are signed out" in on.on("casey phone", 'a[href="/"]')
     passed("the check notices a changed record of My account, and update-rules corrects it")
+
+
+def check_admin(web, on, owner, name):
+    """The admin app: who gets in, what it can do, and what it notices."""
+    admin, page = f"https://{ADMIN_HOST}", "main:not([aria-busy]) h1"
+
+    def go(who, path=""):
+        on.ask("go", who, url="about:blank")
+        on.ask("go", who, url=f"{admin}/{path}")
+
+    def sees(who, wants):
+        end = time.monotonic() + 20
+        while wants not in (text := (found := on.ask("wait", who, selector=page)).get("text", "")):
+            assert time.monotonic() < end, (who, wants, text[:700], found.get("trouble"))
+            time.sleep(0.2)
+        return text
+
+    def passkey(who):
+        go(who, "sign-in?again=1")
+        on.on(who, PASSKEY_BUTTON)
+        on.press(who, PASSKEY_BUTTON)
+
+    tool("admin", ADMIN_HOST, refused="name the private network")
+    tool("admin", ADMIN_HOST, "--network", "0.0.0.0/0", refused="never opens to the internet")
+    tool("admin", HOST, "--network", SUBNETS[FAMILY], refused="of its own")
+    tool("administrator", name, refused="is off")
+    tool("admin", ADMIN_HOST, "--network", SUBNETS[FAMILY])
+    assert f"Admin app: https://{ADMIN_HOST}, only from {SUBNETS[FAMILY]}" in tool("check")
+    web.also_serves((identity.HOME / "identity-admin.caddy").read_text(), ADMIN_HOST)
+    settle()
+    fresh_allowance()
+    status, headers, body = web.ask("/", address=web.others, host=ADMIN_HOST)
+    assert status == 403 and "Only on your private network" in body and "admin.js" not in body and "default-src 'none'" in headers["Content-Security-Policy"], (status, body[:300])
+    status, _, body = web.ask("/api/everything", address=web.others, host=ADMIN_HOST, headers={"X-Forwarded-For": SUBNETS[FAMILY].replace(".0/24", ".9")})
+    assert status == 403, (status, body[:300])
+    assert web.ask("/api/everything", host=ADMIN_HOST)[0] == 401
+    passed("the admin app opens only on the private network, and only after a sign-in")
+
+    passkey(owner)
+    sees(owner, "This app is not for you")
+    tool("administrator", name)
+    passkey(owner)
+    sees(owner, "People")
+    passed("only a chosen administrator gets into the admin app, with a passkey")
+
+    go(owner, "#add")
+    sees(owner, "Create the account")
+    on.press(owner, "form [type=submit]", {"[name=first]": "Robin", "[name=last]": "Made-Up", "[name=username]": "robin", "[name=email]": "robin@example.invalid"})
+    word = re.search(r"First password\s+([a-z0-9-]{24})", sees(owner, "Robin's account is ready"))[1]
+    # Only the page ever shows this word. The note of the command line is missing on purpose.
+    assert not identity.state("handover", "robin.txt").exists() and not any(word in p.read_text(errors="replace") for p in identity.state("admin").rglob("*") if p.is_file())
+    on.press(owner, "button.main")
+    sees(owner, "Robin Made-Up")
+    identity.private(identity.state("handover", "robin.txt"), f"Temporary password: {word}\n")
+    robin, codes = on.enroll("robin phone", "robin")
+    passed("a person who was added in the admin app sets up the account alone")
+
+    # Somebody has Robin's password and a code, and makes a passkey of their own.
+    fresh_allowance()
+    on.ask("open", "robin thief", device=True)
+    on.visit("robin thief", "/add-device")
+    on.use_code("robin thief", "robin", robin, codes)
+    on.on("robin thief", NEW_PASSKEY)
+    on.press("robin thief", NEW_PASSKEY)
+    on.on("robin thief", SIGNED_IN)
+    tool("remove-device", "robin", "robin phone")
+    go(owner, "#changes")
+    text = sees(owner, "Robin has a new passkey")
+    assert ": robin thief" in text and "Robin's passkey was removed" in text and "with a command on the server" in text and "did not record" not in text, text
+    lines = [json.loads(line)["add"] for line in identity.state("admin/changes.jsonl").read_text().splitlines() if '"add"' in line]
+    found, = [c for c in lines if c.get("about") == "robin thief"]
+    assert (found["by"], found["address"], found["device"]) == ("person", SUBNETS[FAMILY].replace(".0/24", ".1"), "Chrome on Linux"), found
+    go(owner, "#protect=" + found["id"])
+    sees(owner, "Protect Robin's account")
+    on.press(owner, "button.main")
+    sees(owner, "Robin's account is ready")
+    assert "robin: still setting up; passkeys: none; recovery codes left: 0" in tool("people")
+    on.visit("robin thief", "/account/")
+    on.on("robin thief", FORM)
+    on.leave("robin thief")
+    passed("the admin app shows who made a passkey, from where and with which device, and one press locks that person out")
+
+    before = len(identity.saved())
+    go(owner, "#health")
+    sees(owner, "Checks")
+    on.press(owner, "button", text="Back up now")
+    for _ in range(60):
+        if len(identity.saved()) > before and not any(identity.state("admin/wishes").iterdir()):
+            break
+        if not identity.scheduled():
+            tool("wishes")  # This machine has no scheduler for a normal account.
+        time.sleep(1)
+    assert len(identity.saved()) == before + 1 and "changes.jsonl" in json.loads((identity.saved()[-1] / "manifest.json").read_text())["sha256"]
+    identity.private(identity.state("admin/wishes/remove"), HOST)
+    if not identity.scheduled():
+        tool("wishes")
+    for _ in range(60):
+        if not any(identity.state("admin/wishes").iterdir()):
+            break
+        time.sleep(1)
+    assert identity.HOME.exists() and not any(identity.state("admin/wishes").iterdir())
+    passed("the admin app can ask the server for a backup, and for nothing that it does not know")
+    on.leave(owner)
 
 
 def check_guessing(web, on):
@@ -958,8 +1063,10 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
             with identity.full_access() as admin:
                 check_services(web, admin)
             shield = Shield(web, Path(folder))
+            # The test's browser learns every certificate when it starts. The admin app itself comes later.
+            web.also_serves(f"{ADMIN_HOST} {{\n\trespond 404\n}}\n", ADMIN_HOST)
             settle()
-            with test_service(["node", str(ROOT / "tools/sign-in-browser.mjs")], {"callback": "https://unused.invalid/", "at": f"{HOST}:443 {web.family}:443,MAP {APP_HOST}:443 {web.family}:443"},
+            with test_service(["node", str(ROOT / "tools/sign-in-browser.mjs")], {"callback": "https://unused.invalid/", "at": f"{HOST}:443 {web.family}:443,MAP {APP_HOST}:443 {web.family}:443,MAP {ADMIN_HOST}:443 {web.family}:443"},
                               web.certificate) as service:
                 people(web, Browsers(service), install, restart_docker, shield)
             tool("disconnect", "goreeshield", "--yes")
@@ -981,7 +1088,7 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
 def check_logs(word, codes):
     secret = {"a name": "alex", "another name": "casey", "an email address": "example.invalid", "a password": word, "the database password": identity.state("database-secrets/password").read_text(),
               "a token": "eyJ", "part of a sign-in": "session_code", "a code": "code=", **{f"recovery code {n}": code for n, code in enumerate(codes)}}
-    for name in (WEB, "goreecloud-goreeshield-web-1", *(f"{identity.PROJECT}-{part}-1" for part in identity.PARTS)):
+    for name in (WEB, "goreecloud-goreeshield-web-1", *(f"{identity.PROJECT}-{part}-1" for part in identity.parts())):
         done = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
         found = [kind for kind, value in secret.items() if value in done.stdout + done.stderr]
         assert not found, f"the log of {name} holds {found}"
@@ -1108,6 +1215,7 @@ def people(web, on, install, restart_docker, shield):
     passed("everything comes back by itself after a crash" + (" and after Docker restarts" if restart_docker else ""))
 
     check_update(web, on, install, "new phone", "alex", word, codes)
+    check_admin(web, on, "new phone", "alex")
     for old in identity.saved():
         shutil.rmtree(old)
 
@@ -1139,7 +1247,7 @@ def people(web, on, install, restart_docker, shield):
         file.unlink()
     damaged.rmdir()
     tool("restore", saved)
-    tool("check")
+    assert "Admin app: https://" in tool("check") and "robin thief" in identity.state("admin/changes.jsonl").read_text()
     assert sorted(json.loads(web.ask(AT + "/protocol/openid-connect/certs")[2])["keys"], key=str) == sorted(json.loads(keys)["keys"], key=str)
     settle()
     listed = tool("people")
@@ -1151,9 +1259,13 @@ def people(web, on, install, restart_docker, shield):
     assert f"Apps: GoreeShield at https://{APP_HOST}\n" in tool("check")
     use_app("after restore")
     assert "1 of " in on.on("after restore", ".count")
-    passed("after a total loss, a backup brings back people, passkeys and signing keys, but no old session; the app works again without a change")
+    on.ask("go", "after restore", url=f"https://{ADMIN_HOST}/")
+    assert "People" in on.on("after restore", "main:not([aria-busy]) h1")
+    passed("after a total loss, a backup brings back people, passkeys and signing keys, but no old session; the app and the admin app work again without a change")
 
     check_logs(word, codes)
+    tool("admin", "none")
+    assert "Admin app" not in tool("check") and not identity.state("admin-key/admin.key").exists()
     passed("the logs name nobody and hold no secret")
 
 
