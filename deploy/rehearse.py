@@ -374,10 +374,17 @@ def check_account(web, on, other, word, codes, signed_in):
     on.on("casey tablet", "#kc-logout")
     on.press("casey tablet", "#kc-logout")
     assert "You are signed out" in on.on("casey tablet", 'a[href="/"]')
+    # The page before that also offers to stay.
+    on.visit("casey phone", "/sign-out")
+    assert "Stay signed in" in on.on("casey phone", "#kc-logout")
+    on.press("casey phone", "a.quiet")
+    mine.shows("casey phone", "Hello, Casey")
     text = mine.open("casey phone", "10 of 12 left")
     assert text.count("Last used") + text.count("Used just now") == 1, text
     on.press("casey phone", "li button[aria-label^='Sign out ']")
     text = mine.shows("casey phone", "Signed out: ")
+    # A screen reader hears it, too.
+    on.on("casey phone", ".said:not(:empty)")
     assert "Sign out everywhere else" not in text, text
     on.visit("casey library", "/account/")
     on.on("casey library", FORM)

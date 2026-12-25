@@ -33,7 +33,7 @@ const glyph = () => draw("svg", { viewBox: "14 14 100 100", class: "glyph", "ari
 const arrow = () => draw("svg", { viewBox: "0 0 10 18", class: "arrow", "aria-hidden": "true" }, draw("path", { d: "M1 1l8 8-8 8" }));
 
 const brand = (...more) => make("div", { class: "brand" }, make("img", { src: "/icon.svg", alt: "", width: 36, height: 36 }), make("span", {}, "GoreeCloud Identity"), more);
-const row = (title, about, action) => make("li", {}, make("div", {}, make("strong", {}, title), make("span", { class: "soft" }, about)), action);
+const row = (title, about, action) => make("li", {}, make("div", {}, make("strong", {}, title), make("span", { class: "soft" }, about)), " ", action);
 const button = (text, press, kind = "text", label) => make("button", { type: "button", class: kind, press, "aria-label": label }, kind.includes("passkey") && glyph(), text);
 const section = (title, ...inside) => make("section", {}, make("h2", {}, title), inside);
 const lead = text => make("p", { class: "lead" }, text);
@@ -54,11 +54,22 @@ function show(title, side, ...body) {
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
     scrollTo(0, 0);
+    announce(shown ? title : "");
+    shown = true;
+}
+// A screen reader speaks a change in a place that was there before. The page itself is built anew each time.
+let shown = false, soon;
+function announce(text) {
+    const place = document.querySelector(".said");
+    clearTimeout(soon);
+    place.textContent = "";
+    if (text) soon = setTimeout(() => { place.textContent = text; }, 300);
 }
 // A page with only a few words and what to do next.
 function short(title, lit, heading, words, ...buttons) {
     show(title, [brand(), print(lit)], make("h1", {}, heading), words.map(lead), buttons);
     root.className = "short";
+    announce([heading, ...words].join(" "));
 }
 
 // --- Signing in ---------------------------------------------------------------
@@ -124,7 +135,7 @@ function home() {
         !own ? [add("main passkey"), make("p", { class: "under" }, "Uses your fingerprint, face or PIN")] : !complete && again("main"),
         make("nav", {}, make("a", { href: "#settings" }, "Settings"), button("Sign out", signOut, "plain")),
     ],
-        make("p", { class: "notice", role: "status" }, notice),
+        make("p", { class: "notice" }, notice),
         section("How you sign in", make("ul", {},
             passkeys.map(k => row(k.name || "Passkey", `Passkey, added ${date(k.added)}`, button("Remove", () => { location.hash = "remove=" + k.id; }, "text", `Remove ${k.name || "passkey"}`))),
             row("Password", password ? `Changed ${date(password)}` : "None", button("Change", () => leave({ kc_action: "UPDATE_PASSWORD" }, "password"), "text", "Change password")),
@@ -139,6 +150,7 @@ function home() {
             me.sessions.some(s => !s.here) && button("Sign out everywhere else", event => attempt(event, async () => { await ask("sign-out-others", {}); notice = "Every other device is signed out."; await load(); }), "link")),
         me.apps.length > 0 && section("Your apps", make("div", { class: "apps" }, me.apps.map(a => make(a.url ? "a" : "div", { href: a.url },
             make("img", { src: `/account/icons/${a.icon}.svg`, alt: "", width: 56, height: 56 }), make("span", {}, make("strong", {}, a.title), make("span", { class: "soft" }, a.about)))))));
+    if (notice) announce(notice);
     notice = "";
 }
 

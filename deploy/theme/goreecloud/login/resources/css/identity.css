@@ -75,7 +75,7 @@ input:not([type=checkbox], [type=radio], [type=submit], [type=button], [type=hid
 .main, main input[type=submit] { min-height: 3.625rem; border-color: var(--main); background: var(--main); color: var(--on-main); }
 .main svg { stroke: var(--glyph); flex-shrink: 0; }
 :disabled { opacity: .45; cursor: not-allowed; }
-form + form, .main + form, .main + .quiet { margin-top: 1rem; }
+form + form, .main + form, .main + .quiet, form + .quiet { margin-top: 1rem; }
 #kc-select-try-another-way-form { margin-top: 1.75rem; }
 #register:not(:has(.check)) { display: none; }
 #register { margin-bottom: 1rem; }
