@@ -161,7 +161,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/goreeshield
-          ref: 39845331be265dca2ede23fcd7aac2d14e4c219a
+          ref: a1961241cb18838ffb8533410157d63fc5335a6a
           path: .goreeshield-review
           persist-credentials: false
       - name: Build the pinned GoreeShield test services
@@ -172,7 +172,7 @@ jobs:
           GOWORK: 'off'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 39845331be265dca2ede23fcd7aac2d14e4c219a
+          test "$(git rev-parse HEAD)" = a1961241cb18838ffb8533410157d63fc5335a6a
           go mod verify
           go build -trimpath -o "$RUNNER_TEMP/goreeshield-identity-check" ./cmd/goreeshield-identity-check
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/goreeshield-web" ./cmd/goreeshield-web
@@ -205,7 +205,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/open-sync
-          ref: 70f348565ab8b18b416f8693b17618c4ca2a4620
+          ref: 24d4c5c279aeb144d825a1a045d8d0e1691e710a
           path: .open-sync-review
           persist-credentials: false
       - name: Build the pinned Open Sync test service and program
@@ -215,7 +215,7 @@ jobs:
           POSTGRES: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 70f348565ab8b18b416f8693b17618c4ca2a4620
+          test "$(git rev-parse HEAD)" = 24d4c5c279aeb144d825a1a045d8d0e1691e710a
           rustup toolchain install 1.99.1 --profile minimal
           build() { (cd "$1"; shift; cargo fetch --locked; cargo build --locked --offline "$@"); }
           build adapters/identity --example identity_check
