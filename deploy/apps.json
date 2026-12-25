@@ -104,5 +104,39 @@
         "left": "/sign-in/left"
       }
     }
+  },
+  "mesh": {
+    "title": "GoreeCloud Mesh",
+    "about": "Lets Claude work with your GoreeCloud",
+    "may": [
+      "know which account signed in, and nothing else about the person",
+      "look up what Mesh can reach",
+      "make only the kinds of change that the owner has already allowed in Mesh",
+      "stay signed in for 13 days, after which the person signs in again",
+      "be used only by the one person whom Mesh's own settings name"
+    ],
+    "scopes": [
+      "mesh.read",
+      "mesh.act"
+    ],
+    "permissions": {
+      "mesh.read": [
+        "Look things up",
+        "Read what Mesh can reach in your GoreeCloud"
+      ],
+      "mesh.act": [
+        "Make changes",
+        "Only the kinds of change that you have already allowed in Mesh"
+      ]
+    },
+    "clients": {
+      "mesh-claude": {
+        "kind": "assistant",
+        "name": "Claude",
+        "callback": "https://claude.ai/api/mcp/auth_callback",
+        "days": 13,
+        "stays": "about two weeks"
+      }
+    }
   }
 }

@@ -132,16 +132,17 @@ class Apps(unittest.TestCase):
 
     def live(self, name):
         app = self.apps[name]
-        host = None if identity.on_phone(app) else "app.example.org"
+        host = None if identity.on_phone(app) or identity.outside(app) else "app.example.org"
         return Live(*identity.app_records(app, host, {c: {"keys": [key(chr(65 + n))]} for n, c in enumerate(identity.with_keys(app))}), app.get("roles"))
 
     def test_every_app_in_the_list_can_be_built(self):
         for name, app in self.apps.items():
             self.assertTrue(app["title"] and app["may"] and app["about"])
-            self.assertTrue((identity.SOURCE / f"entrance/page/icons/{name}.svg").is_file(), "My account shows this app's icon")
-            self.assertEqual(identity.app_state(self.live(name), name), (None if name == "notify" else "app.example.org", []))
+            if not identity.outside(app):
+                self.assertTrue((identity.SOURCE / f"entrance/page/icons/{name}.svg").is_file(), "My account shows this app's icon")
+            self.assertEqual(identity.app_state(self.live(name), name), (None if name in ("notify", "mesh") else "app.example.org", []))
             for scope in app["scopes"]:
-                self.assertTrue(any(how.get("service") == scope.split(".")[0] for how in app["clients"].values()), scope)
+                self.assertTrue(any(how.get("service") == scope.split(".")[0] for how in app["clients"].values()) or scope in app["permissions"], scope)
 
     def test_apps_do_not_share_names(self):
         names = [n for app in self.apps.values() for n in (*app["clients"], *app["scopes"])]
@@ -220,6 +221,39 @@ class Apps(unittest.TestCase):
         for host, keys in ((None, {"search-web": {"keys": [key("A")]}}), ("app.example.org", {"search-web": None}), ("app.example.org", {"search-web": {"keys": []}})):
             with self.subTest(keys), self.assertRaises(ValueError):
                 identity.app_records(self.apps["search"], host, keys)
+
+    def test_an_outside_assistant(self):
+        def client(**new):
+            return lambda live: live.answers["/clients"][0].update(new)
+
+        def attribute(name, value):
+            return lambda live: live.answers["/clients"][0]["attributes"].update({name: value})
+
+        def mapper(name, **new):
+            return lambda live: next(m for m in live.answers["/clients"][0]["protocolMappers"] if m["name"] == name)["config"].update({n.replace("_", "."): v for n, v in new.items()})
+
+        app = self.apps["mesh"]
+        self.assertEqual((identity.with_keys(app), identity.on_phone(app)), ([], None))
+        self.assertIn("in Claude, at https://claude.ai/", identity.place(app, None))
+        with unittest.mock.patch.object(identity, "approved_apps", lambda: {"mesh": app}):
+            self.assertEqual(identity.connected_apps(self.live("mesh")), {}, "My account cannot show it: it has no page and no icon")
+        changes = {
+            "another address": client(redirectUris=[identity.outside(app), "https://other.example/callback"]), "no approval": client(consentRequired=False),
+            "a public client": client(publicClient=True), "every right": client(fullScopeAllowed=True), "a password in the app": client(directAccessGrantsEnabled=True),
+            "the name and email address": client(defaultClientScopes=["basic", "offline_access", "profile"]), "a permission more": client(optionalClientScopes=["mesh.read", "mesh.act", "notify.inbox.read"]),
+            "signed in for longer": attribute("client.offline.session.max.lifespan", "31536000"), "signed in without an end": attribute("client.offline.session.max.lifespan", ""),
+            "no proof key": attribute("pkce.code.challenge.method", ""), "other words on the page": attribute("approval.stays", "one day"),
+            "a token for another service": mapper("own-audience", included_client_audience="notify-api"), "no second factor in the token": mapper("sign-in-methods", access_token_claim="false"),
+            "a hidden permission": lambda live: live.answers["/client-scopes"][1]["attributes"].update({"display.on.consent.screen": "false"}),
+            "other words for a permission": lambda live: live.answers["/client-scopes"][1]["attributes"].update({"consent.screen.text": "Look things up|x"}),
+        }
+        for name, change in changes.items():
+            live = self.live("mesh")
+            change(live)
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "mesh")[1])
+        with self.assertRaises(ValueError):
+            identity.app_records(app, "app.example.org", {})
 
     def test_an_app_on_a_phone(self):
         for name, new in {"another app": {"redirectUris": ["com.goreecloud.notify:/signed-in", "com.example.other:/signed-in"]}, "a web address": {"redirectUris": ["https://app.example.org/signed-in"]},

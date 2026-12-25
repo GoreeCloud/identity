@@ -87,6 +87,11 @@ form + form, .main + form, .main + .quiet, form + .quiet { margin-top: 1rem; }
 .choices strong, .choices span { display: block; }
 .choices span { color: var(--soft); font-size: .9375rem; }
 
+.grants li { padding: 1rem 0; }
+.grants strong { font-weight: 600; }
+.grants + .lead { margin: 1rem 0 1.5rem; font-size: .9375rem; }
+#kc-oauth .main + .quiet { margin-top: 1rem; }
+
 /* The first sign-in. The print shows how far somebody is; the words say the same. */
 .growing { display: block; flex-shrink: 0; }
 .arch { fill: none; stroke: var(--lit); stroke-width: 9; }

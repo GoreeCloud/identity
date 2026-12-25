@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
-from space_security import FORMS, NO_GRANT, SECOND, SIGN_IN, build_space
+from space_security import FORMS, NO_GRANT, PROOF, PROOF_SECONDS, SECOND, SIGN_IN, build_space
 
 GOOD = ("personal", "identity.example.org", "GoreeCloud Identity")
 
@@ -33,12 +33,23 @@ class SpaceSecurityTests(unittest.TestCase):
     def test_passkey_counts_as_a_second_step(self):
         self.assertEqual(self.space["browserFlow"], SIGN_IN)
         self.assertEqual(self.steps(SIGN_IN), [("auth-cookie", "ALTERNATIVE"), (FORMS, "ALTERNATIVE")])
-        self.assertEqual(self.steps(FORMS), [("auth-username-password-form", "REQUIRED"), (SECOND, "CONDITIONAL")])
+        self.assertEqual(self.steps(FORMS), [("auth-username-password-form", "REQUIRED"), (SECOND, "CONDITIONAL"), (PROOF, "CONDITIONAL")])
         self.assertEqual(self.steps(SECOND), [
             ("conditional-user-configured", "REQUIRED"), ("conditional-credential", "REQUIRED"),
             ("webauthn-authenticator-passwordless", "ALTERNATIVE"), ("auth-recovery-authn-code-form", "ALTERNATIVE")])
         config = {c["alias"]: c["config"] for c in self.space["authenticatorConfig"]}
         self.assertEqual(config[self.flows[SECOND][1]["authenticatorConfig"]], {"credentials": "webauthn-passwordless", "included": "false"})
+
+    def test_only_a_passkey_or_a_recovery_code_counts_as_proof(self):
+        self.assertEqual(self.steps(PROOF), [("conditional-credential", "REQUIRED"), ("allow-access-authenticator", "REQUIRED")])
+        config = {c["alias"]: c["config"] for c in self.space["authenticatorConfig"]}
+        used, proven = (config[step["authenticatorConfig"]] for step in self.flows[PROOF])
+        self.assertEqual((set(used["credentials"].split("##")), used["included"]), ({"webauthn-passwordless", "recovery-authn-codes"}, "true"))
+        self.assertEqual(proven, {"default.reference.value": "mfa", "default.reference.maxAge": str(PROOF_SECONDS)})
+        # No other step may claim it, above all not the one with the password.
+        marked = [(f, s["authenticator"]) for f, steps in self.flows.items() for s in steps
+                  if "default.reference.value" in config.get(s.get("authenticatorConfig"), {})]
+        self.assertEqual(marked, [(PROOF, "allow-access-authenticator")])
 
     def test_password_grant_is_refused(self):
         self.assertEqual(self.space["directGrantFlow"], NO_GRANT)

@@ -27,6 +27,7 @@ from identity_spaces_fixture import qualify_identity_spaces
 from signed_client_fixture import qualify_signed_clients
 from access_token_fixture import qualify_access_tokens
 from account_security_fixture import qualify_account_security
+from assistant_fixture import qualify_assistant
 from shield_choices_fixture import qualify_shield_choices
 from shield_sign_in_fixture import qualify_shield_sign_in
 from open_sync_fixture import qualify_open_sync
@@ -309,6 +310,7 @@ with tempfile.TemporaryDirectory(prefix="identity-smoke-") as tmp:
             # Default admin tokens last one minute, so longer stages request their own.
             fresh_token = lambda: json.loads(request(token_path, data=credentials))["access_token"]
             qualify_account_security(request, base, challenge, fresh_token, cert)
+            qualify_assistant(request, base, challenge, fresh_token, cert)
             qualify_signed_clients(request, base, fresh_token, cert)
             qualify_access_tokens(request, new_opener, LoginForm, challenge, base, fresh_token, cert)
             qualify_shield_choices(request, new_opener, LoginForm, challenge, base, fresh_token, cert)

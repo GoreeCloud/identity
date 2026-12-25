@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.7 |
+| Internal document revision | rev.8 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-25T21:50:00+00:00 |
+| Last edited | 2026-12-25T22:20:00+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -200,6 +200,26 @@ The [sign-in gate](../gate/README.md) does it in front of such an app. GoreeClou
 python3 identity.py connect search --host search.example.org --keys FOLDER --yes
 python3 identity.py people --ids               # shows the ID that the app knows a person by
 ```
+
+## An assistant that runs somewhere else
+
+GoreeCloud Mesh is the first app of this kind: Claude uses it from its own servers. Such an assistant cannot sign in with a key, so it gets a shared secret. In return, everything else is narrow.
+
+```sh
+python3 identity.py connect mesh --yes        # writes the secret to a private file and says where
+python3 identity.py people --ids              # the ID that Mesh's own settings need
+python3 identity.py disconnect mesh --yes     # ends it, for everybody
+```
+
+- **Each person approves it first** on a page that says what the assistant may do. The approval is remembered until it is taken back.
+- **Only one exact address** gets the answer of a sign-in, and the token is good for Mesh alone.
+- **It stays signed in for 13 days,** however much it is used. Then the person signs in again. The Gateway's own limit is 14 days, so Identity always ends a sign-in first.
+- **The token says whether a passkey or a recovery code was used.** Mesh refuses it otherwise. That includes the very first sign-in to an account, and a browser that was signed in before this version was installed: sign out there once, then connect.
+- **A key for new tokens that is used twice ends that sign-in,** because somebody may have copied it.
+- **Delete the file with the secret** as soon as the assistant and the Gateway have it. `connect` again writes the same secret again. For a new one, disconnect first.
+- My account does not list Mesh yet, because Mesh has no approved icon.
+
+After an upgrade from an earlier version, `update-rules` adds the step that notes the second factor.
 
 ## Back up and restore
 
