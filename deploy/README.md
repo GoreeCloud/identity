@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-24T19:27:00+00:00 |
+| Last edited | 2026-12-25T02:20:00+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -68,11 +68,12 @@ Then, in this order:
 | --- | --- |
 | `check` | Compares the running settings with the approved rules and lists apps and the last backup |
 | `update-rules` | After an upgrade, brings the running settings up to the approved rules. Restarts Identity for about a minute |
-| `add NAME EMAIL FIRST LAST` | Creates an account and leaves a temporary password in a private file |
+| `add NAME EMAIL FIRST LAST` | Creates an account and leaves a temporary password in a private file. **It ends after 3 days if nobody uses it** |
+| `expire` | Ends unused first passwords. It runs every hour by itself. `--days 0` ends all of them now, for example when one was sent to the wrong person |
 | `people` | Lists accounts, their passkeys and the number of unused recovery codes |
 | `remove-device NAME DEVICE` | Removes a lost device's passkey and signs the person out everywhere |
 | `unpause NAME` | Ends the pause after wrong passwords |
-| `start-over NAME` | For someone who lost everything. First make sure that you are talking to the right person |
+| `start-over NAME` | For someone who lost everything, or whose first password has ended. First make sure that you are talking to the right person |
 | `backup` | Saves the accounts and the machine's key. Keeps the last 14 |
 | `contact EMAIL` | Sets who gets a problem report from My account. `none` for nobody |
 | `new-key` | Replaces the machine's key, also when it is lost |
@@ -185,5 +186,4 @@ Some password apps save a new passkey but never tell the browser. The page would
 - **Database crashes.** Identity recovers by itself, but visitors may see an error page for up to about 20 seconds.
 - **A patient or large attack.** Someone who knows a username can still pause that account now and then, passkey included: with patience from one address, or faster from many. The account stays safe, but its owner may have to wait up to 15 minutes. `unpause` ends it at once.
 - **A household shares one internet address**, so everyone at home shares the 8 password tries. That matters mainly when several people set up their accounts on the same evening.
-- **Temporary passwords do not expire.** Hand them over soon.
-- **A page to manage your own passkeys.** Only the server's owner can remove one.
+- **Machines without systemd**, or where this account may not keep timers running. There, `start` says so, and `expire` has to be run some other way.
