@@ -10,7 +10,11 @@
 .at-people .sum, .at-changes .sum { display: flex; align-items: center; gap: 1.375rem; margin-top: 2rem; }
 .at-people .print, .at-changes .print { width: 7rem; margin: 0; flex-shrink: 0; }
 .at-people h1, .at-changes h1 { margin: 0; font-size: 1.75rem; }
-.at-people .sum .lead, .at-changes .sum .lead, .at-settings .sum, .at-apps .sum .print { display: none; }
+.at-people .sum .lead, .at-changes .sum .lead, .at-apps .sum .print { display: none; }
+@media (max-width: 59.99rem) {
+    /* The page needs no large heading there, but a screen reader does. */
+    .at-settings .sum { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .off .arch { stroke: var(--rest); }
 .off .lit { fill: var(--rest); }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
