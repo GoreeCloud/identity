@@ -1,0 +1,362 @@
+// SPDX-License-Identifier: Apache-2.0
+// The admin app. This page holds no key and no token: the server behind it checks each
+// step again. The drawings are on the canvas "Identity: Admin".
+import { root, make, draw, print, arrow, named, row, button, section, lead, date, ago, show, announce } from "/parts.js";
+
+let all = null, notice = "", handed = null, asked = 0, filled = null;
+const go = to => { if (location.hash === "#" + to || !to && !location.hash) route(); else location.hash = to; };
+const ALL = [1, 1, 1, 1, 1], NONE = [0, 0, 0, 0, 0];
+
+// --- Talking to the server ----------------------------------------------------
+
+async function ask(action, given) {
+    const answer = await fetch("/api/" + action, { method: given ? "POST" : "GET", cache: "no-store", redirect: "error", credentials: "same-origin", signal: AbortSignal.timeout(60000),
+        headers: given ? { "Content-Type": "application/json" } : {}, body: given && JSON.stringify(given) }).catch(() => null);
+    const got = await answer?.json().catch(() => null);
+    if (answer?.ok) return got;
+    throw Error(got?.error ?? "unavailable");
+}
+// Signs in again and comes back to the same place.
+const signIn = again => location.assign("/sign-in?" + new URLSearchParams({ to: location.hash.slice(1), ...(again ? { again: "1" } : {}) }));
+
+const SAID = {
+    taken: "This username or email address is taken.", yourself: "This is your own account. Look after it in My account.", "last-way-in": "This is the last way in. Start the account over instead.",
+    "not-found": "This has changed in the meantime.", request: "Please check what you typed.", record: "Nothing was changed, because the record of changes cannot be written.",
+    half: "Only a part of this worked. Look at the account, and do it again.",
+};
+async function attempt(event, work) {
+    const pressed = event.currentTarget ?? event.submitter;
+    pressed.disabled = true;
+    try { await work(); } catch (error) {
+        if (error.message === "sign-in") return signIn();
+        // The server first wants to see the passkey again.
+        if (error.message === "sign-in-again") return signIn(true);
+        const text = SAID[error.message];
+        if (!text) return unavailable(error);
+        pressed.disabled = false;
+        const place = root.querySelector(".problem");
+        if (place) place.textContent = text; else { notice = text; await load(); }
+        announce(text);
+    }
+}
+
+// --- Words --------------------------------------------------------------------
+
+const clock = new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" }), weekday = new Intl.DateTimeFormat("en", { weekday: "long" });
+const midnight = at => new Date(at).setHours(0, 0, 0, 0);
+function when(at) {
+    const days = Math.round((midnight(Date.now()) - midnight(at)) / 86400000);
+    const day = days === 0 ? "Today" : days === 1 ? "Yesterday" : days === -1 ? "Tomorrow" : date(at);
+    return `${day}, ${clock.format(at)}`;
+}
+const lower = text => text[0].toLowerCase() + text.slice(1), upper = text => text[0].toUpperCase() + text.slice(1);
+const until = at => `${weekday.format(at)}, ${date(at)} at ${clock.format(at)}`;
+const list = words => new Intl.ListFormat("en").format(words);
+const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const HOW = { "webauthn-passwordless": "A passkey", "recovery-authn-codes": "Password and a recovery code", password: "Password", "just-before": "A complete sign-in just before" };
+const WHERE = { "identity-account": "My account", "identity-page": "Identity's own page" };
+
+const who = c => all.people.find(p => p.id === c.person)?.first ?? c.name;
+function title(c) {
+    const name = c.name.split(" ")[0];
+    switch (c.kind) {
+        case "created": return `${c.name}'s account was created`;
+        case "name": return `${name} has a new name`;
+        case "username": return `${name} has a new username`;
+        case "email": return `${name} has a new email address`;
+        case "password": return `${name} has a new password`;
+        case "passkey-added": return `${name} has a new passkey`;
+        case "passkey-removed": return `${name}'s passkey was removed`;
+        case "codes": return `${name} has new recovery codes`;
+        case "app": return c.after ? `${name} may use ${c.about}` : `${name} may not use ${c.about} any more`;
+        case "started-over": return `${name}'s account was started over`;
+        case "protected": return `${name}'s account was protected`;
+        case "signed-out": return `${name} was signed out everywhere`;
+        case "unpaused": return `${name}'s pause was ended`;
+        case "deleted": return `${c.name}'s account was deleted`;
+    }
+    return `${name}'s account changed`;
+}
+const strange = c => c.by === "unknown" ? "Identity did not record who did this" : c.newDevice ? `From a device that is new for ${who(c)}` : c.newAddress ? `From a network address that is new for ${who(c)}` : "";
+const change = c => make("li", {}, make("a", { href: "#change=" + c.id }, !c.seen && make("span", { class: "new", role: "img", "aria-label": "New" }),
+    make("div", {}, make("strong", {}, title(c)),
+        make("span", { class: "soft" }, when(c.at), c.about && c.kind.startsWith("passkey") ? `: ${c.about}` : "", { admin: ", in this app", server: ", with a command on the server" }[c.by] ?? "", c.before && c.after && c.kind !== "app" ? `. ${c.before} is now ${c.after}` : ""),
+        !c.seen && strange(c) && make("span", { class: "odd" }, strange(c))), arrow()));
+
+// --- What needs the administrator ---------------------------------------------
+
+const fresh = () => all.changes.filter(c => !c.seen);
+function needs(p) {
+    if (p.closed) return ["This account is closed", "is closed"];
+    if (p.paused) return ["Paused for a few minutes after wrong passwords", "is paused"];
+    if (p.ended) return ["The first password has ended", "needs a new first password"];
+    if (p.setup) return null;
+    if (!p.passkeys.length) return ["No passkey", "has no passkey"];
+    if (p.codes <= 3) return [p.codes ? `Only ${some(p.codes, "recovery code")} left` : "No recovery codes left", "is running out of recovery codes"];
+    return null;
+}
+const state = p => needs(p)?.[0] ?? (p.setup ? `Not finished setting up.${p.ends ? ` The first password ends on ${weekday.format(p.ends)}, ${clock.format(p.ends)}` : ""}` : `${some(p.passkeys.length, "passkey")}, ${some(p.codes, "code")} left`);
+const lines = p => p.setup && !p.passkeys.length ? null : [p.password > 0 && !p.setup, p.passkeys.length > 0, p.passkeys.length > 0, p.codes > 0, p.codes > 3];
+const small = p => { const mark = print(lines(p) ?? NONE); mark.setAttribute("class", lines(p) ? "print small" : "print small off"); return mark; };
+const dim = n => ALL.map((_, i) => i < 5 - Math.min(n, 5));
+const NUMBER = ["Nothing", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+const counted = (n, one, many) => `${NUMBER[n] ?? n} ${n === 1 ? one : many}`;
+
+// --- Frames -------------------------------------------------------------------
+
+const PAGES = [["", "People"], ["changes", "Changes"], ["apps", "Apps"], ["health", "Health"], ["settings", "Settings"]];
+function frame(at, lit, heading, words, ...body) {
+    const count = fresh().length, name = PAGES.find(p => p[0] === at)[1];
+    show(name, [named("Identity Admin"), make("div", { class: "sum" }, print(lit), make("div", {}, make("h1", {}, heading), words && lead(words))),
+        make("nav", { "aria-label": "Pages" }, PAGES.map(([to, text]) => make("a", { href: "#" + to, "aria-current": to === at && "page" }, text, to === "changes" && count > 0 && to !== at && make("span", { class: "count" }, ` ${count} new`)))),
+        make("p", { class: "private" }, "Opens only on your private network")],
+        make("p", { class: "notice" }, notice), body);
+    root.className = "frame at-" + (at || "people");
+    if (notice) announce(notice);
+    notice = "";
+}
+// One thing to look at or to do.
+function sheet(name, back, lit, heading, words, ...body) {
+    show(name, [named("Identity Admin", back && make("a", { href: "#" + back[0], class: "done" }, back[1])), lit && make("div", { class: "sum" }, print(lit))], make("h1", {}, heading), words.map(lead), make("p", { class: "problem", role: "alert" }), body);
+    root.className = "sheet";
+    if (lit === NONE) root.querySelector(".print").classList.add("off");
+}
+const pressable = (text, press, kind) => button(text, event => attempt(event, press), kind);
+const lined = (...items) => make("ul", {}, items);
+
+// --- Pages --------------------------------------------------------------------
+
+function people() {
+    const open = all.people.map(p => [p, needs(p)]).filter(([, n]) => n), odd = fresh().filter(strange), count = open.length + odd.length;
+    const words = [...open.map(([p, n]) => `${p.first} ${n[1]}.`), odd.length === 1 ? `${who(odd[0])}'s account changed in an unusual way.` : odd.length ? `${some(odd.length, "unusual change")}.` : ""].filter(Boolean).slice(0, 3).join(" ");
+    const lately = [...open.filter(([p]) => p.paused).map(([p]) => row(`${p.first}: ${some(p.tries, "wrong password")}`, when(p.triedAt), pressable("End the pause", async () => { await ask("unpause", { id: p.id }); notice = `${p.first} can try again now.`; await load(); }))), ...fresh().sort((x, y) => !!strange(y) - !!strange(x)).slice(0, 4).map(change)];
+    frame("", dim(count), count ? counted(count, "thing to look at", "things to look at") : "All is well", count ? words : "Nothing needs you.",
+        make("section", {}, make("div", { class: "head" }, make("h2", {}, "People"), make("a", { href: "#add", class: "main fit" }, "Add a person")),
+            lined(all.people.map(p => make("li", {}, make("a", { href: "#person=" + p.id }, small(p), make("div", {}, make("strong", {}, p.name, p.you && make("span", { class: "you" }, " (you)")), make("span", { class: needs(p) ? "odd" : "soft" }, state(p))),
+                make("span", { class: "soft wide" }, list(uses(p))), arrow())))), make("a", { href: "#add", class: "main narrow" }, "Add a person")),
+        lately.length > 0 && section("Lately", lined(lately)));
+}
+const uses = p => all.apps.filter(a => p.apps[a.name]).map(a => a.title);
+
+function changes() {
+    const now = fresh(), seen = all.changes.filter(c => c.seen).slice(0, 60);
+    const kept = make("p", { class: "soft note" }, "Nobody can change or remove an entry. Kept for one year, the network address for 30 days.");
+    frame("changes", dim(now.length), now.length ? counted(now.length, "new change", "new changes") : "Nothing new", now.length ? (now.some(strange) ? "Something about them is unusual." : "Have a look at them.") : "You have looked at every change. The next one waits here for you.",
+        now.length > 0 && section("New", lined(now.map(change))), seen.length > 0 && section("You have looked at these", lined(seen.map(change))), kept);
+}
+
+function oneChange(id) {
+    const c = all.changes.find(one => one.id === id);
+    if (!c) return missing();
+    const odd = strange(c), name = who(c), fact = (what, value, about) => value && make("div", {}, make("dt", {}, what), make("dd", {}, value, about && make("span", { class: "odd" }, about)));
+    const did = c.by === "admin" ? `${all.people.find(p => p.id === c.admin)?.name ?? "An administrator"}, in this app` : c.by === "person" ? `${name}${WHERE[c.where] ? `, in ${WHERE[c.where]}` : ""}` : c.by === "server" ? "A command on the server" : "Not known";
+    const waits = !c.seen && c.by !== "admin", there = all.people.find(p => p.id === c.person);
+    sheet(title(c), ["changes", "Changes"], null, title(c), [odd ? `${odd}. If you did not expect this, ask ${name} in person, or on a call that you start.` : c.by === "admin" ? "You or another administrator did this." : c.by === "server" ? "Somebody with access to the server itself did this." : `If you did not expect this, ask ${name} in person, or on a call that you start.`],
+        make("dl", {}, fact(c.kind === "app" ? "Before" : "Before", c.kind === "app" ? AS[c.before] : c.before), fact("Now", c.kind === "app" ? AS[c.after] : c.after), fact("Passkey", c.kind.startsWith("passkey") && (c.about || "Without a name")), fact("When", `${when(c.at)}${midnight(c.at) >= midnight(Date.now()) - 86400000 ? ` (${date(c.at)})` : ""}`),
+            fact("Who and where", did), c.by === "person" && fact("Device", c.device || "Not known", c.newDevice && `New for ${name}`), c.by === "person" && fact("Network address", c.address || "No longer kept", c.newAddress && `New for ${name}`),
+            c.by === "person" && fact(`How ${name} proved it`, HOW[c.how] ?? "Not known"), c.seen > 0 && c.by !== "admin" && fact("You looked at it", when(c.seen))),
+        waits && pressable("I know about this", async () => { await ask("known", { change: c.id }); all = null; await load("changes"); }, "main"),
+        c.by !== "admin" && c.answer !== "protected" && there && !there.you && make("a", { href: "#protect=" + c.id, class: "quiet" }, `This was not ${name}`),
+        there?.you && waits && make("p", { class: "soft note" }, "Was this not you? Then open My account, change your password and sign out everywhere else."));
+}
+const AS = { "": "No", user: "Yes", admin: "Yes, and administers it" };
+
+function protect(id) {
+    const c = all.changes.find(one => one.id === id);
+    if (!c) return missing();
+    const name = who(c), back = { email: ["The old email address comes back", c.before], name: ["The old name comes back", c.before], username: ["The old username comes back", c.before] }[c.kind];
+    sheet("Protect the account", ["change=" + id, "Cancel"], NONE, `Protect ${name}'s account`, ["This stops whoever is in there, at once:"],
+        lined(row("Every device is signed out", "In every app"), row("Every way in stops working", "Passkeys, password and codes"), back?.[1] && row(...back)),
+        make("p", { class: "soft note" }, `Files stay. Then you get a new first password to give to ${name} yourself.`),
+        pressable("Protect the account", async () => { handed = await ask("protect", { change: id, sure: true }); handOver(); }, "main"));
+}
+
+async function person(id) {
+    const p = all.people.find(one => one.id === id);
+    if (!p) return missing();
+    const need = needs(p), first = p.first, say = need ? { paused: `Somebody typed ${some(p.tries, "wrong password")}. ${first} can still sign in with a passkey, and the pause ends by itself.`, ended: `${first} never used the first password. Start over to make a new one.` }[p.paused ? "paused" : p.ended ? "ended" : ""]
+        ?? (p.setup ? "" : `${first} can get in, but ${need[1]}. Ask ${first} to ${p.passkeys.length ? "make new ones" : "add one"} in My account.`) : p.setup ? `${first} has not finished setting up.${p.ends ? ` The first password ends on ${until(p.ends)}.` : ""}` : "Nothing is missing.";
+    const places = make("ul", {}, make("li", {}, make("div", { class: "soft" }, "Looking")));
+    sheet(p.name, ["", "People"], lines(p) ?? NONE, p.name, [say],
+        section(`Apps ${first} may use`, lined(all.apps.map(a => a.roles ? choice(p, a) : a.client === "search-web" ? row(a.title, "Keeps its own list of people") : row(a.title, "Everyone may", make("span", { class: "now" }, "Yes"))))),
+        section(`How ${first} signs in`, lined(p.passkeys.map(k => row(k.name || "Passkey", `Passkey, added ${date(k.added)}`, !p.you && pressable("Lost it", async () => { await ask("lost", { id, passkey: k.id }); notice = `${k.name || "The passkey"} no longer works. ${first} is signed out everywhere.`; await load(""); }))),
+            row("Password", p.password ? `${p.setup ? "Made" : "Changed"} ${date(p.password)}` : "None"), row("Recovery codes", [`${p.codes} of ${all.allCodes} left`, draw("svg", { viewBox: `0 0 ${all.allCodes * 8 - 3} 10`, class: "codes", "aria-hidden": "true" },
+                ...Array.from({ length: all.allCodes }, (_, n) => draw("rect", { x: n * 8, width: 5, height: 10, rx: 2.5, class: n < p.codes ? "ink" : "dim" })))]), row("Username", p.username), row("Email address", p.email || "None"))),
+        section(`Where ${first} is signed in`, places, pressable("Sign out everywhere", async () => { await ask("sign-out", { id }); if (p.you) return signIn(); notice = `${first} is signed out everywhere.`; await load(""); }, "link")),
+        p.paused && pressable("End the pause", async () => { await ask("unpause", { id }); notice = `${first} can try again now.`; await load(""); }, "quiet"),
+        p.you ? make("p", { class: "soft note" }, "This is your own account. Passkeys, codes and the password are in ", make("a", { href: `https://${all.identity}/account/` }, "My account"), ".")
+            : section("When nothing else helps", lined(make("li", {}, make("a", { href: "#over=" + id }, make("div", {}, make("strong", {}, "Start over"), make("span", { class: "soft" }, `${first} lost everything and needs a new first password`)), arrow())))));
+    try {
+        const { sessions } = await ask("person?id=" + encodeURIComponent(id));
+        places.replaceChildren(...(sessions.length ? sessions.map(s => row(s.device || (s.apps.length ? list(s.apps) : "A browser"), `${s.device && s.apps.length ? list(s.apps) + ". " : ""}${ago(s.used / 1000)}`)) : [make("li", {}, make("div", { class: "soft" }, "Nowhere"))]));
+    } catch (error) {
+        if (error.message === "sign-in") return signIn();
+        places.replaceChildren(make("li", {}, make("div", { class: "soft" }, "This cannot be shown right now.")));
+    }
+}
+
+function choice(p, a, picked) {
+    const name = `${a.name}-${p?.id ?? "new"}`, now = p ? p.apps[a.name] : picked[a.name] ?? "";
+    const box = make("fieldset", { class: "choice" }, make("legend", { class: "said" }, a.title), [["", "No"], ["user", "Yes"], ["admin", "Admin"]].map(([as, text]) => {
+        const input = make("input", { type: "radio", name, value: as });
+        input.checked = as === now;
+        input.addEventListener("change", async event => {
+            if (!p) return void (picked[a.name] = as);
+            box.disabled = true;
+            await attempt({ currentTarget: box }, async () => { await ask("app", { id: p.id, app: a.name, as }); p.apps[a.name] = as; announce(`${a.title}: ${text}`); });
+            box.disabled = false;
+            if (p.apps[a.name] !== as) for (const other of box.querySelectorAll("input")) other.checked = other.value === p.apps[a.name];
+            else event.target.focus();
+        });
+        return make("label", {}, input, text);
+    }));
+    return row(a.title, a.about, box);
+}
+
+function add() {
+    const picked = filled?.apps ?? {}, field = (label, name, more = {}, hint) => {
+        const input = make("input", { name, required: "", autocomplete: "off", ...more });
+        input.value = filled?.[name] ?? "";
+        return make("label", { class: "field" }, label, input, hint && make("span", { class: "soft" }, hint));
+    };
+    const form = make("form", {}, make("div", { class: "pair" }, field("First name", "first", { maxlength: 60 }), field("Last name", "last", { maxlength: 60 })),
+        field("Username", "username", { pattern: "[a-z][a-z0-9\\-]{2,63}", autocapitalize: "none", spellcheck: "false", title: "3 or more lowercase letters, digits or hyphens. It begins with a letter" }, "Lowercase letters and digits. It can be changed later"),
+        field("Email address", "email", { type: "email", spellcheck: "false" }),
+        section("Apps this person may use", lined(all.apps.filter(a => a.roles).map(a => choice(null, a, picked))), make("p", { class: "soft note" }, `${list(all.apps.filter(a => !a.roles && a.client !== "search-web").map(a => a.title))} is for everyone with an account.`)),
+        make("button", { type: "submit", class: "main" }, "Create the account"));
+    form.addEventListener("submit", event => {
+        event.preventDefault();
+        const given = Object.fromEntries([...new FormData(form)].filter(([name]) => ["first", "last", "username", "email"].includes(name)).map(([name, value]) => [name, value.trim()]));
+        filled = { ...given, apps: picked };
+        // A new sign-in leaves this page, so what was typed waits in this tab. It holds no secret.
+        sessionStorage.setItem("identity-admin-new", JSON.stringify(filled));
+        attempt({ currentTarget: form.querySelector("[type=submit]") }, async () => {
+            handed = await ask("add", filled);
+            filled = null;
+            sessionStorage.removeItem("identity-admin-new");
+            handOver();
+        });
+    });
+    sheet("Add a person", ["", "Cancel"], null, "Add a person", ["Only you can do this. Nobody can sign up alone."], form);
+}
+
+function handOver() {
+    const { first, username, password, address, ends } = handed;
+    const text = `Open https://${address}/\nUsername: ${username}\nFirst password: ${password}\nUse it before ${until(ends)}.`;
+    sheet("First password", null, NONE, `${first}'s account is ready`, [`Give ${first} these three things yourself, not by email. The password is shown only now.`],
+        make("dl", { class: "slip" }, [["Address", address], ["Username", username], ["First password", password]].map(([what, value]) => make("div", {}, make("dt", {}, what), make("dd", { class: what === "First password" && "secret" }, value)))),
+        make("div", { class: "pair" }, button("Copy all", async event => { const pressed = event.currentTarget; await navigator.clipboard.writeText(text); pressed.textContent = "Copied"; announce("Copied"); }, "quiet"), button("Print", () => window.print(), "quiet")),
+        make("p", { class: "soft note" }, `It ends on ${until(ends)} if ${first} does not use it. After that, you can make a new one.`),
+        button("Done", () => { handed = null; all = null; history.replaceState(null, "", "/"); load(); }, "main"));
+}
+
+function over(id) {
+    const p = all.people.find(one => one.id === id);
+    if (!p || p.you) return missing();
+    const sure = make("input", { type: "checkbox" }), press = pressable("Start over", async () => { handed = await ask("start-over", { id, sure: true }); handOver(); }, "main");
+    press.disabled = true;
+    sure.addEventListener("change", () => { press.disabled = !sure.checked; });
+    sheet("Start over", null, NONE, `Start ${p.first} over?`, [`${p.first}'s passkeys, password and codes stop working, and every device is signed out. Files and apps stay.`, "You get a new first password to hand over."],
+        make("label", { class: "sure" }, sure, `I am talking to ${p.first} in person, or on a call that I started`), press, make("a", { href: "#person=" + id, class: "quiet" }, "Keep it as it is"));
+}
+
+function apps() {
+    const wrong = all.health?.areas.apps ?? [];
+    frame("apps", wrong.length ? dim(wrong.length) : ALL, counted(all.apps.length, "app", "apps"), wrong.length ? "Something is not as you approved it." : "They sign people in through Identity, and all of them are as you approved them.",
+        section("Apps", lined(all.apps.map(a => {
+            const allowed = all.people.filter(p => p.apps[a.name]).map(p => p.first);
+            return make("li", {}, make("img", { src: `/icons/${a.name}.svg`, alt: "", width: 52, height: 52 }), make("div", {}, make("strong", {}, a.title), make("span", { class: "soft" },
+                `${a.host ?? "On the phone"}. ${a.roles ? allowed.length ? `Only people you choose: ${list(allowed)}` : "Nobody yet" : a.client === "search-web" ? "Only people on its own list" : "Everyone with an account"}`)),
+                make("span", { class: wrong.length ? "odd" : "now" }, wrong.length ? "Look" : "In order"));
+        })), wrong.map(text => make("p", { class: "warning" }, upper(text))), make("p", { class: "soft note" }, "A new app needs a review first. Then it appears here, and you decide who may use it.")),
+        section("What they may do", make("div", { class: "help" }, all.apps.map(a => make("details", {}, make("summary", {}, a.title), make("ul", { class: "may" }, a.may.map(what => make("li", {}, upper(what)))))))));
+}
+
+function health() {
+    const h = all.health;
+    if (!h) return frame("health", NONE, "Not checked yet", "The server checks itself every hour. The first result comes soon.", pressable("Check now", wants("check"), "main"));
+    const old = Date.now() - h.checked > 3 * 3600000, CHECKS = [["rules", "Account rules", "As approved"], ["apps", "Apps", `${NUMBER[all.apps.length] ?? all.apps.length}, all as approved`], ["backup", "Backup", h.backup ? when(h.backup) : "Never"],
+        ["first", "First passwords", `Unused ones end after ${all.days} days`], ["closed", "Closed to the internet", "Administration cannot be reached"]];
+    const lit = CHECKS.map(([name]) => !old && !h.areas[name].length), wrong = lit.filter(one => !one).length;
+    frame("health", lit, old ? "The last check is old" : wrong ? counted(wrong, "problem", "problems") : "Everything is in order", old ? `The server last checked itself ${lower(when(h.checked))}. It should do that every hour.` : "Each line of the print stands for one of the five checks. A dark line needs you.",
+        section("Checks", lined(CHECKS.map(([name, text, good]) => { const bad = h.areas[name]; return row(text, bad.length ? upper(list(bad)) : good, make("span", { class: bad.length ? "odd" : "now" }, bad.length ? "Look at this" : "In order")); })),
+            make("p", { class: "soft note" }, asked ? "Asked. The result appears here by itself." : `Checked ${lower(when(h.checked))}.`)),
+        section("Identity", lined(row("Running since", when(h.since))), make("div", { class: "two" }, pressable("Back up now", wants("backup"), "link"), pressable("Check now", wants("check"), "link"))));
+}
+// The server does these by itself, a moment later. So look again until it has.
+const wants = what => async () => {
+    ({ asked } = await ask(what, {}));
+    route();
+    for (let tries = 0; tries < 60 && asked && !(all?.health?.checked > asked); tries++) {
+        await new Promise(done => setTimeout(done, 3000));
+        all = await ask("everything");
+    }
+    notice = all.health?.checked > asked ? { backup: "The backup is ready.", check: "Checked just now.", contact: "The address is changed." }[what] : "The server has not answered yet. Look again later.";
+    asked = 0;
+    route();
+};
+
+function settings() {
+    const me = all.people.find(p => p.you), mail = (subject, body) => `mailto:${all.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    const line = (text, about, href, outside) => make("li", {}, make("a", { href, target: outside ? "_blank" : undefined, rel: outside ? "noopener noreferrer" : undefined }, make("div", {}, make("strong", {}, text), make("span", { class: "soft" }, about)), arrow()));
+    const place = make("div", {}), shown = () => place.replaceChildren(lined(row("Problem reports go to", all.contact || "Nobody", button("Change", edit)))), edit = () => {
+        const input = make("input", { type: "email", name: "email", spellcheck: "false", autocomplete: "off" }), form = make("form", {}, make("label", { class: "field" }, "Problem reports go to", input, make("span", { class: "soft" }, "Leave it empty for nobody. Everyone with an account can see this address")), make("p", { class: "problem", role: "alert" }),
+            make("div", { class: "pair" }, make("button", { type: "submit", class: "main" }, "Save"), button("Cancel", shown, "quiet")));
+        input.value = all.contact;
+        form.addEventListener("submit", event => { event.preventDefault(); attempt({ currentTarget: form.querySelector("[type=submit]") }, async () => { ({ asked } = await ask("contact", { email: input.value.trim() })); place.replaceChildren(make("p", { class: "soft" }, "The server changes this now. It takes about a minute.")); }); });
+        place.replaceChildren(form);
+        input.focus();
+    };
+    shown();
+    frame("settings", ALL, "Settings", "",
+        section("Profile", lined(make("li", {}, make("a", { href: `https://${all.identity}/account/` }, make("span", { class: "face", "aria-hidden": "true" }, (me.name.match(/\b\p{L}/gu) ?? ["?"]).slice(0, 2).join("")), make("div", {}, make("strong", {}, me.name), make("span", { class: "soft" }, "Opens in My account")), arrow()))), make("p", { class: "soft note" }, "One profile for every app.")),
+        section("Who runs this", lined(row(me.name, "Administrator, that is you")), place, make("p", { class: "soft note" }, "Tip: a second administrator keeps the family from being locked out. Only a command on the server makes one.")),
+        section("AI", make("p", { class: "soft" }, "Identity Admin has no AI feature and sends nothing to one. If that changes, you connect your own GoreeCloud AI server or OpenRouter key here. Until then it stays off.")),
+        section("Support", lined(all.contact && line("Report a problem", "Opens your mail app. You see everything before you send it", mail("Identity Admin: a problem", `What happened?\n\n\nWhat did you expect?\n\n\nBrowser: ${navigator.userAgent}`)),
+            all.contact && line("Report a security problem", "Goes only to you and stays private", mail("Identity Admin: a security problem", "What did you notice? Please leave out passwords and codes.\n\n")), line("Source code and licenses", "Opens GitHub", "https://github.com/GoreeCloud/identity", true))),
+        pressable("Sign out", async () => location.assign((await ask("leave", {})).to), "quiet"),
+        make("div", { class: "about" }, make("img", { src: "/icon.svg", alt: "", width: 64, height: 64 }), make("div", {}, make("strong", {}, "GoreeCloud Identity Admin"), make("span", { class: "soft" }, "One you. Every app."))));
+}
+
+// --- Without an account -------------------------------------------------------
+
+const outside = (name, heading, words, ...more) => sheet(name, null, NONE, heading, words, more);
+const missing = () => outside("Not here", "This is not here", ["It may have changed in the meantime."], make("a", { href: "#", class: "main" }, "Go to People"));
+const unavailable = () => outside("Not available", "Identity is not available", ["Nothing has changed. Check your connection, or try again in a few minutes."], button("Try again", () => location.reload(), "main"));
+function left() {
+    const why = location.hash.slice(1), again = button("Sign in again", () => location.assign("/sign-in?again=1"), "main");
+    if (why === "passkey") return outside("Use a passkey", "Use your passkey", ["This app opens only after a sign-in with a passkey. A password and a code are not enough here."], again);
+    if (why === "not-allowed") return outside("Not for this account", "This app is not for you", ["It is for the person who runs this GoreeCloud. Your own account is in My account."], again);
+    if (why === "unavailable") return unavailable();
+    if (why === "unfinished") return outside("Not finished", "Sign-in did not finish", ["Nothing has changed. Start again from the beginning."], button("Sign in", () => location.assign("/sign-in"), "main"));
+    outside("Signed out", "You are signed out", ["See you soon."], button("Sign in", () => location.assign("/sign-in"), "main"));
+}
+
+// --- Where to -----------------------------------------------------------------
+
+function route() {
+    if (!all) return;
+    if (handed) return handOver(); // The password is shown only once, so nothing takes it away by accident.
+    const [at, id] = location.hash.slice(1).split("=");
+    ({ "": people, changes, apps, health, settings, add, change: () => oneChange(id), protect: () => protect(id), person: () => person(id), over: () => over(id) }[at] ?? missing)();
+}
+async function load(to) {
+    all = await ask("everything");
+    if (to !== undefined && location.hash.slice(1) !== to) location.hash = to; // Which shows it.
+    else route();
+}
+const failed = error => error.message === "sign-in" ? signIn() : ["not-allowed", "passkey"].includes(error.message) ? location.assign("/signed-out#" + error.message) : unavailable();
+
+addEventListener("hashchange", route);
+addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+addEventListener("beforeunload", event => { if (handed) event.preventDefault(); });
+// Look again now and then, but never while somebody types or holds a password.
+setInterval(() => {
+    const calm = ["", "changes", "apps", "health"].includes(location.hash.slice(1));
+    if (document.visibilityState === "visible" && all && calm && !handed && !asked && !root.contains(document.activeElement?.closest("a, button, input"))) ask("everything").then(got => { if (JSON.stringify({ ...got, now: 0 }) !== JSON.stringify({ ...all, now: 0 })) { all = got; route(); } }, failed);
+}, 60000);
+
+try { filled = JSON.parse(sessionStorage.getItem("identity-admin-new")); } catch { }
+if (location.pathname === "/signed-out") left();
+else if (location.pathname !== "/") outside("Not here", "This page is not here", ["The address may be old, or a letter is missing."], button("Go to People", () => location.assign("/"), "main"));
+else load().catch(failed);

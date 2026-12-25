@@ -66,6 +66,7 @@ type entrance struct {
 	proxy        *httputil.ReverseProxy
 	allowed      func(*http.Request) bool
 	account      *account // My account, only at the visitors' door.
+	devices      *devices // Also only there.
 	open         chan struct{}
 	requests     *allowance
 	secrets      *allowance
@@ -253,18 +254,23 @@ func (e *entrance) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		e.wait(from)
 	}
+	if e.devices != nil {
+		e.devices.note(r)
+	}
 	e.proxy.ServeHTTP(w, r)
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "admin" {
+		runAdmin()
+	}
+	if len(os.Args) == 2 && os.Args[1] == "check-admin" {
+		answers(adminPort)
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "check" {
 		// Any answer shows that it runs. Without a visitor's address it is 400.
-		for _, port := range []string{visitorPort, servicePort} {
-			response, err := (&http.Client{Timeout: 3 * time.Second}).Get("http://127.0.0.1" + port + "/")
-			if err != nil || response.StatusCode != http.StatusBadRequest {
-				os.Exit(1)
-			}
-		}
+		answers(visitorPort, servicePort, devicePort)
 		return
 	}
 	log.SetFlags(log.LstdFlags | log.LUTC)
@@ -282,6 +288,22 @@ func main() {
 	if visitors.account, err = newAccount(host, space, os.Getenv("ENTRANCE_CONTACT"), os.Getenv("ENTRANCE_APPS"), identity); err != nil {
 		log.Fatal("ENTRANCE_APPS is not a list of apps")
 	}
+	visitors.devices = newDevices()
+	inside, err := prefixes(os.Getenv("ENTRANCE_INSIDE"))
+	if err != nil {
+		log.Fatal("ENTRANCE_INSIDE is not a list of networks")
+	}
+	go serve(devicePort, deviceDoor(visitors.devices, inside))
 	go serve(servicePort, newServiceDoor(host, space, identity))
 	serve(visitorPort, visitors)
+}
+
+// answers ends this program with an error if one of these doors does not answer.
+func answers(ports ...string) {
+	for _, port := range ports {
+		response, err := (&http.Client{Timeout: 3 * time.Second}).Get("http://127.0.0.1" + port + "/")
+		if err != nil || response.StatusCode != http.StatusBadRequest {
+			os.Exit(1)
+		}
+	}
 }

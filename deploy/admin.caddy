@@ -1,0 +1,54 @@
+# Written by identity.py for the admin app. Add it to the web server's Caddyfile.
+# Its name must lead to this server's address on the private network there.
+@HOST@ {
+	route {
+		header X-Robots-Tag "noindex, nofollow"
+		request_body {
+			max_size 16KB
+		}
+		# The admin app checks the same again.
+		@near remote_ip @NETWORKS@
+		reverse_proxy @near goreecloud-identity-admin:8090 {
+			@refused status 502 503 504
+			handle_response @refused {
+				copy_response
+			}
+		}
+		header /icon.svg {
+			Content-Type image/svg+xml
+			Content-Security-Policy "default-src 'none'"
+			X-Content-Type-Options nosniff
+		}
+		respond /icon.svg <<SVG
+			@ICON@
+			SVG 200
+		header {
+			Content-Type "text/html; charset=utf-8"
+			Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'sha256-@STYLE_HASH@'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Referrer-Policy no-referrer
+			X-Content-Type-Options nosniff
+			Cache-Control no-store
+			Strict-Transport-Security max-age=31536000
+		}
+		respond <<HTML
+			@AWAY@
+			HTML 403
+	}
+
+	# Do not remove this part. Without it, the web server writes whole addresses into its log.
+	handle_errors {
+		header {
+			Content-Type "text/html; charset=utf-8"
+			Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'sha256-@STYLE_HASH@'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+			Referrer-Policy no-referrer
+			X-Content-Type-Options nosniff
+			Cache-Control no-store
+			Strict-Transport-Security max-age=31536000
+		}
+		@down expression {err.status_code} >= 500
+		respond @down <<HTML
+			@DOWN@
+			HTML {err.status_code}
+		respond {err.status_code}
+	}
+}

@@ -73,6 +73,9 @@ print("Text-first fallback branding and exact artwork packaging exclusions verif
 # The founder approved this icon on December 23, 2026. Its source is products/identity in GoreeCloud/brand-assets.
 official_icon = {
     "deploy/icon.svg": "3eb50b6a92a61ef5d4be86b01f38fe524c9d84bc2e6036d3a7205eaa6514d886",
+    # Approved on December 25, 2026: products/identity-admin there, "The doorway".
+    "deploy/admin-icon.svg": "7c412246a943b3da2433d440d3e3e181355223acf2eada0e231a37ae411e4e0e",
+    "deploy/entrance/admin/icon.svg": "7c412246a943b3da2433d440d3e3e181355223acf2eada0e231a37ae411e4e0e",
     "engines/keycloak/themes/src/main/resources/theme/keycloak/common/resources/img/favicon.ico": "dae8255d897e44364d60ce15b5425474b5f632311bc276b1a0ac1b6ff3dee66c",
 }
 for rel, want in official_icon.items():
