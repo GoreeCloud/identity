@@ -18,13 +18,15 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "integrations/oidc"))
+sys.path[:0] = [str(ROOT / "integrations/oidc"), str(ROOT / "deploy")]
+from identity import app_records, approved_apps
 from service_access import build_api, build_person_client, build_scope, build_service_client
 from access_token_fixture import payload
 from shield_choices_fixture import new_key
 
 SCOPE, OTHER_SERVICE = "dav.devices.manage", "mesh.status.read"
 CALLBACK = "http://127.0.0.1:18774/callback"
+APP, RETURN = "dav-connect-android", "com.goreecloud.dav.connect:/signed-in"
 MAIN, OTHER = "identity-dav-main-ci", "identity-dav-other-ci"
 PAGE = "/.goreecloud/devices"
 PHONE = {"name": "phone", "access": "full", "days": 30}
@@ -51,10 +53,10 @@ def qualify_dav_devices(request, new_opener, LoginForm, challenge, base, fresh_a
     def endpoint(realm, name):
         return "/realms/" + realm + "/protocol/openid-connect/" + name
 
-    def sign_in(name, scope="openid " + SCOPE, realm=MAIN):
+    def sign_in(name, scope="openid " + SCOPE, realm=MAIN, client="dav-admin", back=CALLBACK):
         verifier, state, nonce = (secrets.token_urlsafe(48) for _ in range(3))
         agent = new_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        query = {"client_id": "dav-admin", "response_type": "code", "scope": scope, "redirect_uri": CALLBACK,
+        query = {"client_id": client, "response_type": "code", "scope": scope, "redirect_uri": back,
                  "state": state, "nonce": nonce, "code_challenge": challenge(verifier), "code_challenge_method": "S256"}
         form = LoginForm()
         form.feed(request(endpoint(realm, "auth") + "?" + urllib.parse.urlencode(query), client=agent, accept="text/html").decode())
@@ -64,11 +66,11 @@ def qualify_dav_devices(request, new_opener, LoginForm, challenge, base, fresh_a
         _, headers = request(action.path + "?" + action.query, client=agent, accept="text/html", expected=302,
                              data={"username": name, "password": people[realm][name]}, with_headers=True)
         location = urllib.parse.urlsplit(headers["Location"])
-        assert location._replace(query="", fragment="").geturl() == CALLBACK
+        assert location._replace(query="", fragment="").geturl() == back
         args = urllib.parse.parse_qs(location.query)
         assert args.get("state") == [state] and len(args.get("code", [])) == 1
         return json.loads(request(endpoint(realm, "token"), data={
-            "grant_type": "authorization_code", "client_id": "dav-admin", "redirect_uri": CALLBACK,
+            "grant_type": "authorization_code", "client_id": client, "redirect_uri": back,
             "code": args["code"][0], "code_verifier": verifier}))
 
     def token(*args, **kwargs):
@@ -89,11 +91,13 @@ def qualify_dav_devices(request, new_opener, LoginForm, challenge, base, fresh_a
                            "credentials": [{"type": "password", "value": password, "temporary": False}]}
                           for name, password in people[realm].items()]})
             # DAV signs in with its own key in each Space. It has no secret.
-            admin(realm, "/clients", expected=201, payload={
-                **build_api("dav", public_keys=new_key(folder / (realm + ".key"))), "enabled": True})
+            scopes, clients = app_records(approved_apps()["dav"], None, {"dav-api": new_key(folder / (realm + ".key"))})
+            assert set(scopes) == {SCOPE} and set(clients) == {"dav-api", APP}
+            admin(realm, "/clients", expected=201, payload=clients["dav-api"])
             admin(realm, "/clients", expected=201, payload={**build_api("mesh"), "enabled": True, "secret": mesh_secret})
             for scope in (SCOPE, OTHER_SERVICE):
-                admin(realm, "/client-scopes", expected=201, payload=build_scope(scope))
+                admin(realm, "/client-scopes", expected=201, payload=scopes.get(scope) or build_scope(scope))
+            admin(realm, "/clients", expected=201, payload=clients[APP])
             admin(realm, "/clients", expected=201, payload={
                 **build_person_client("dav-admin", "native", CALLBACK, [SCOPE, OTHER_SERVICE]), "enabled": True})
             admin(realm, "/clients", expected=201, payload={
@@ -109,7 +113,7 @@ def qualify_dav_devices(request, new_opener, LoginForm, challenge, base, fresh_a
             path = folder / (realm + ".toml")
             path.write_text(f'data = "{folder}/data"\nkey_file = "{folder}/journal.key"\nlisten = "127.0.0.1:{port}"\n'
                             f'[identity]\nissuer = "{base}/realms/{MAIN}"\nclient_key_file = "{folder}/{realm}.key"\n'
-                            'apps = ["dav-admin"]\n')
+                            'apps = ["dav-admin", "dav-connect-android"]\n')
             return str(path)
 
         def dav_admin(*arguments):
@@ -171,6 +175,21 @@ def qualify_dav_devices(request, new_opener, LoginForm, challenge, base, fresh_a
             other = page("POST", blair, 201, PHONE)
             print(LABEL + "a person signs in, makes a device password and uses the calendar with it; another person "
                   "sees and withdraws only their own.", flush=True)
+
+            # The phone app gets the person's profile for itself. DAV gets none of it, and nobody stays signed in.
+            phone = sign_in("blair", client=APP, back=RETURN)
+            shown, sent = payload(phone["id_token"]), payload(phone["access_token"])
+            assert (shown["preferred_username"], shown["name"], shown["email"]) == ("blair", "Devices Fixture", "blair@example.invalid")
+            assert not {"preferred_username", "name", "email"} & set(sent) and sent["client_id"] == APP
+            page("DELETE", phone["access_token"], 204, one="/" + page("POST", phone["access_token"], 201, PHONE | {"name": "app"})["id"])
+            for more in ("offline_access", "profile", "email", OTHER_SERVICE):
+                query = {"client_id": APP, "response_type": "code", "scope": f"openid {SCOPE} {more}", "redirect_uri": RETURN,
+                         "state": "s", "nonce": "n", "code_challenge": challenge("v" * 64), "code_challenge_method": "S256"}
+                _, headers = request(endpoint(MAIN, "auth") + "?" + urllib.parse.urlencode(query), client=new_opener(), accept="text/html",
+                                     expected=302, with_headers=True)
+                assert "error=invalid_scope" in headers["Location"] and headers["Location"].startswith(RETURN), more
+            print(LABEL + "the phone app signs in with its reviewed record, shows the person's own profile, and gets no "
+                  "other permission and no long sign-in.", flush=True)
 
             # Casey can sign in, but nobody gave Casey an account in DAV.
             assert page("POST", token("casey"), 403, PHONE) == {"error": "no_account"}

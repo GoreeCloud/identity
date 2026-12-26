@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.7 |
+| Internal document revision | rev.8 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-25T21:50:00+00:00 |
+| Last edited | 2026-12-26T01:18:10+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -175,6 +175,19 @@ Notify registers itself, its phone app and its senders with its own installer. I
 
 - **The phone app and the server part** must be exactly as reviewed.
 - **A sender** is a program that may only send notifications. `check` names each one. A sender that may do anything else is reported as a problem.
+
+## GoreeCloud DAV Connect
+
+The phone app for calendars and contacts. A calendar app can only send a name and a password, so DAV gives each phone a password of its own. The person signs in here once to get it.
+
+```sh
+python3 identity.py connect dav --keys FOLDER --yes     # FOLDER holds dav-api.json, the public key of the DAV server
+```
+
+- **The phone app has no key and does not stay signed in.** It learns the person's name, account name and email address for its own settings page. The DAV server gets none of these from Identity.
+- **The token** names only DAV, lasts 5 minutes, and allows only `dav.devices.manage`. DAV asks Identity about it each time.
+- **An account here is not yet an account in DAV.** The person who runs DAV links the two with DAV's own admin tool.
+- **After `disconnect`, phones keep syncing** with the passwords that they already have. End those in DAV.
 
 ## An app for the people you choose
 

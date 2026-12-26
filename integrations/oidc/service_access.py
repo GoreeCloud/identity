@@ -155,6 +155,15 @@ def _account_name():
                    "introspection.token.claim": "false", "userinfo.token.claim": "false"}}
 
 
+def _name_and_email():
+    # As with the account name: for the app itself, never for the service.
+    only_the_app = {"id.token.claim": "true", "access.token.claim": "false",
+                    "introspection.token.claim": "false", "userinfo.token.claim": "false"}
+    return [{"name": "email-address", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-attribute-mapper",
+             "config": {"user.attribute": "email", "claim.name": "email", "jsonType.label": "String", **only_the_app}},
+            {"name": "full-name", "protocol": "openid-connect", "protocolMapper": "oidc-full-name-mapper", "config": only_the_app}]
+
+
 def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, account_name=False, public_keys=None):
     """An app that calls a service for a signed-in person.
 
@@ -200,16 +209,25 @@ def _on_phone(package, callback):
     return "https://phone.invalid" + callback, f"{package}:{callback}"
 
 
-def build_phone_app(client_id, package, callback, scopes, account_name=False):
+def build_phone_app(client_id, package, callback, scopes, account_name=False, name_and_email=False, stays=True):
     """An app that is installed on a phone. It has no key, and it stays signed in.
+
+    With name_and_email, the app can also show the person's own profile. An app
+    that needs Identity only once, such as to get a password from its own
+    server, leaves stays out and gets no long sign-in at all.
 
     Only the app with this package name receives the answer, if the phone keeps
     to that. PKCE protects the answer when another app claims the same name.
     """
+    if type(name_and_email) is not bool or type(stays) is not bool:
+        raise ValueError("Say yes or no")
     placeholder, address = _on_phone(package, callback)
     client = build_person_client(client_id, "native", placeholder, scopes, account_name=account_name)
     client["redirectUris"] = [address]
-    client["optionalClientScopes"].append("offline_access")
+    if stays:
+        client["optionalClientScopes"].append("offline_access")
+    if name_and_email:
+        client["protocolMappers"] += _name_and_email()
     return client
 
 
