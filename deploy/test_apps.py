@@ -139,9 +139,17 @@ class Apps(unittest.TestCase):
         for name, app in self.apps.items():
             self.assertTrue(app["title"] and app["may"] and app["about"])
             self.assertTrue((identity.SOURCE / f"entrance/page/icons/{name}.svg").is_file(), "My account shows this app's icon")
-            self.assertEqual(identity.app_state(self.live(name), name), (None if name == "notify" else "app.example.org", []))
+            self.assertEqual(identity.app_state(self.live(name), name), (None if identity.on_phone(app) else "app.example.org", []))
             for scope in app["scopes"]:
                 self.assertTrue(any(how.get("service") == scope.split(".")[0] for how in app["clients"].values()), scope)
+
+    def test_dav_gets_one_short_sign_in(self):
+        live = self.live("dav")
+        phone = next(c for c in live.answers["/clients"] if c["clientId"] == "dav-connect-android")
+        self.assertEqual((phone["redirectUris"], phone["optionalClientScopes"]), (["com.goreecloud.dav.connect:/signed-in"], ["dav.devices.manage"]))
+        self.assertTrue(phone["publicClient"])
+        phone["optionalClientScopes"].append("offline_access")
+        self.assertEqual(identity.app_state(live, "dav"), (None, ["dav-connect-android: optionalClientScopes"]))
 
     def test_apps_do_not_share_names(self):
         names = [n for app in self.apps.values() for n in (*app["clients"], *app["scopes"])]
