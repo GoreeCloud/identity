@@ -104,5 +104,34 @@
         "left": "/sign-in/left"
       }
     }
+  },
+  "dav": {
+    "title": "GoreeCloud DAV Connect",
+    "about": "Your calendars and contacts",
+    "may": [
+      "show the person's name, account name and email address",
+      "see, make and end the passwords of that person's own devices in DAV, and nothing else",
+      "be used only by people whom the owner added in DAV"
+    ],
+    "scopes": [
+      "dav.devices.manage"
+    ],
+    "clients": {
+      "dav-api": {
+        "kind": "api",
+        "service": "dav"
+      },
+      "dav-connect-android": {
+        "kind": "phone",
+        "package": "com.goreecloud.dav.connect",
+        "callback": "/signed-in",
+        "account_name": true,
+        "name_and_email": true,
+        "stays": false,
+        "scopes": [
+          "dav.devices.manage"
+        ]
+      }
+    }
   }
 }

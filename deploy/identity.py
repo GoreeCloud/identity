@@ -677,7 +677,8 @@ def app_records(app, host, keys):
         elif how["kind"] == "phone part":
             record = build_phone_part(client, how["package"], how["callback"], how["of"])
         elif how["kind"] == "phone":
-            record = build_phone_app(client, how["package"], how["callback"], how["scopes"], account_name=how["account_name"])
+            record = build_phone_app(client, how["package"], how["callback"], how["scopes"], account_name=how["account_name"],
+                                     name_and_email=how.get("name_and_email", False), stays=how.get("stays", True))
         else:
             record = build_person_client(client, "web", f"https://{host}{how['callback']}", how["scopes"], account_name=how["account_name"], public_keys=keys[client])
         if record["clientId"] != client:
