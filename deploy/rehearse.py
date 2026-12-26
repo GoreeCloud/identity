@@ -965,6 +965,8 @@ def check_app(on):
 
 def check_programs(web, folder):
     """GoreeCloud Database: an API and one program, with no page and no person."""
+    # Docker was restarted since the web server started, which can give it another address there.
+    services = docker("inspect", WEB, "--format", '{{(index .NetworkSettings.Networks "' + identity.SERVICES + '").IPAddress}}')
     keys = Path(folder) / "database-keys"
     keys.mkdir()
     public = {}
@@ -982,7 +984,7 @@ def check_programs(web, folder):
         proof = identity.run(identity.HOME / "bin/client-key", "proof", "--key", keys / (client + ".key"), "--client", client, "--issuer", f"https://{HOST}{AT}").strip()
         status, _, body = web.ask(f"{AT}/protocol/openid-connect/{where}", "POST", urllib.parse.urlencode({
             **form, "client_id": client, "client_assertion": proof, "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"}),
-            {"Content-Type": "application/x-www-form-urlencoded"}, web.services)
+            {"Content-Type": "application/x-www-form-urlencoded"}, services)
         return status, json.loads(body)
 
     status, given = ask("database-check", "token", grant_type="client_credentials", scope="database.rows.read database.rows.write")
