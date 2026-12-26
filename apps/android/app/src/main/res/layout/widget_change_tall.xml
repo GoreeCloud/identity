@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout android:id="@+id/root" xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_ground" android:orientation="vertical" android:padding="16dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:layout_marginBottom="4dp">
+        <ImageView android:id="@+id/line" android:layout_width="9dp" android:layout_height="match_parent" android:layout_marginBottom="6dp" android:src="@drawable/line_lit" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="14dp" android:orientation="vertical" android:gravity="center_vertical">
+            <TextView android:id="@+id/head" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="17sp" android:textColor="@color/ink" android:fontFamily="sans-serif-medium" android:maxLines="2" android:ellipsize="end" android:includeFontPadding="false" android:text="Nothing new"/>
+            <TextView android:id="@+id/words" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="@color/soft" android:fontFamily="sans-serif" android:maxLines="2" android:ellipsize="end" android:includeFontPadding="false" android:layout_marginTop="3dp" android:text="Changes appear here"/>
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/answers" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+        <TextView android:id="@+id/mine" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:gravity="center" android:background="@drawable/widget_main" android:text="It was me" android:textColor="@color/on_main" android:textSize="15sp" android:fontFamily="sans-serif-medium" android:singleLine="true"/>
+        <TextView android:id="@+id/not_mine" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:gravity="center" android:background="@drawable/widget_quiet" android:text="Not me" android:textColor="@color/bad" android:textSize="15sp" android:fontFamily="sans-serif-medium" android:singleLine="true" android:layout_marginTop="8dp"/>
+    </LinearLayout>
+    <TextView android:id="@+id/act" android:layout_width="match_parent" android:layout_height="48dp" android:minHeight="48dp" android:gravity="center" android:background="@drawable/widget_main" android:text="Look" android:textColor="@color/on_main" android:textSize="15sp" android:fontFamily="sans-serif-medium" android:singleLine="true" android:visibility="gone"/>
+</LinearLayout>

@@ -1,0 +1,125 @@
+{
+  "name": "@goreecloud/ui",
+  "version": "1.4.0-dev.1",
+  "description": "GoreeCloud UI foundations, semantic tokens and accessible progressive web components",
+  "type": "module",
+  "private": false,
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./foundation": {
+      "types": "./src/foundation.d.ts",
+      "default": "./src/foundation.js"
+    },
+    "./tokens": "./tokens/gc.tokens.json",
+    "./tokens.css": "./src/tokens.css",
+    "./components.css": "./src/components.css",
+    "./icons": {
+      "types": "./src/icons.d.ts",
+      "default": "./src/icons.js"
+    },
+    "./theme": {
+      "types": "./src/theme.d.ts",
+      "default": "./src/theme.js"
+    },
+    "./patterns": {
+      "types": "./src/patterns.d.ts",
+      "default": "./src/patterns.js"
+    },
+    "./icon-sprite": "./assets/gc-icons.svg",
+    "./icon-registry": "./assets/gc-icons.json",
+    "./commands": {
+      "types": "./src/commands.d.ts",
+      "default": "./src/commands.js"
+    },
+    "./menu": {
+      "types": "./src/menu.d.ts",
+      "default": "./src/menu.js"
+    },
+    "./table": {
+      "types": "./src/table.d.ts",
+      "default": "./src/table.js"
+    },
+    "./tree": {
+      "types": "./src/tree.d.ts",
+      "default": "./src/tree.js"
+    },
+    "./combobox": {
+      "types": "./src/combobox.d.ts",
+      "default": "./src/combobox.js"
+    },
+    "./bottom-nav": {
+      "types": "./src/bottom-nav.d.ts",
+      "default": "./src/bottom-nav.js"
+    },
+    "./navigation-rail": {
+      "types": "./src/navigation-rail.d.ts",
+      "default": "./src/navigation-rail.js"
+    },
+    "./sidebar": {
+      "types": "./src/sidebar.d.ts",
+      "default": "./src/sidebar.js"
+    },
+    "./sidebar.css": "./src/sidebar.css",
+    "./signal-board": {
+      "types": "./src/signal-board.d.ts",
+      "default": "./src/signal-board.js"
+    },
+    "./glass.css": "./src/glass.css",
+    "./window-command-nodes": {
+      "types": "./src/window-command-nodes.d.ts",
+      "default": "./src/window-command-nodes.js"
+    },
+    "./feedback": {
+      "types": "./src/feedback.d.ts",
+      "default": "./src/feedback.js"
+    }
+  },
+  "files": [
+    "src/",
+    "tokens/gc.tokens.json",
+    "LICENSE",
+    "README.md",
+    "assets/gc-icons.json",
+    "assets/gc-icons.svg"
+  ],
+  "scripts": {
+    "pretest": "npm run export:platform",
+    "test": "node --test tests/*.test.js",
+    "visual:rubric": "node scripts/visual-review.mjs --registry",
+    "visual:review": "node scripts/visual-review.mjs",
+    "check": "npm run visual:rubric && node scripts/check-source-syntax.mjs && npm run icons:check && npm run tokens:check && npm run export:platform && npm run export:check && npm run contrast:check && npm test",
+    "export:platform": "node scripts/export-platform-tokens.mjs --write",
+    "export:check": "node scripts/export-platform-tokens.mjs --check",
+    "prepack": "npm run icons:check && npm run tokens:check && npm run export:platform",
+    "tokens:generate": "node scripts/generate-web-tokens.mjs --write",
+    "tokens:check": "node scripts/generate-web-tokens.mjs --check",
+    "contrast:check": "node scripts/audit-contrast.mjs --check",
+    "icons:generate": "node scripts/build-icon-assets.mjs --write",
+    "icons:check": "node scripts/build-icon-assets.mjs --check",
+    "browser:smoke": "node tests/browser-smoke.mjs",
+    "browser:cross-engine": "node tests/browser-cross-engine.mjs",
+    "browser:packed": "node tests/packed-foundation-browser.mjs",
+    "browser:experience": "node tests/browser-experience-lab.mjs",
+    "android:emulator:smoke": "node scripts/verify-android-emulator.mjs",
+    "android:physical:smoke": "node scripts/physical-android-acceptance.mjs",
+    "verify:package": "node scripts/verify-package.mjs",
+    "verify:keyline-package": "node scripts/verify-keyline-package.mjs",
+    "release:verify-keyline": "node scripts/keyline-release.mjs --require-ready",
+    "verify:android-library": "node scripts/android-library-release.mjs",
+    "verify:upgrade": "node scripts/verify-upgrade.mjs",
+    "release:status": "node scripts/release-readiness.mjs --status",
+    "release:verify": "node scripts/release-readiness.mjs --require-ready",
+    "prepublishOnly": "npm run release:verify",
+    "release:controls": "node scripts/audit-branch-controls.mjs --json"
+  },
+  "sideEffects": [
+    "**/*.css"
+  ]
+}
