@@ -17,7 +17,6 @@ import secrets
 import shutil
 import subprocess
 import sys
-import tarfile
 import time
 import urllib.error
 import urllib.parse
@@ -323,7 +322,7 @@ def install(args):
         if found not in ("", f"true {PROJECT}"):
             fail(f"a different network named {name} exists")
     os.umask(0o077)
-    for folder in (HOME, HOME / "bin", HOME / "lib", state(), state("database"), state("database-secrets"), state("identity"), state("handover"), state("admin"), state("admin/wishes"), state("admin/by-hand"), state("admin-key"), state("photos")):
+    for folder in (HOME, HOME / "bin", HOME / "lib", state(), state("database"), state("database-secrets"), state("identity"), state("handover"), state("admin"), state("admin/wishes"), state("admin/by-hand"), state("admin-key")):
         folder.mkdir(parents=True, mode=0o700)
     for name in DOCUMENTS:
         shutil.copyfile(SOURCE / name, HOME / name)
@@ -672,6 +671,8 @@ def approved_apps():
 
 def app_records(app, host, keys):
     """The exact records for an approved app at this address. Raises ValueError."""
+    if only_programs(app):
+        return program_records(app, host, keys)
     library()
     from service_access import build_api, build_browser_app, build_gate_client, build_person_client, build_phone_app, build_phone_part, build_scope
     if on_phone(app):
@@ -692,9 +693,34 @@ def app_records(app, host, keys):
         elif how["kind"] == "phone part":
             record = build_phone_part(client, how["package"], how["callback"], how["of"])
         elif how["kind"] == "phone":
-            record = build_phone_app(client, how["package"], how["callback"], how["scopes"], account_name=how["account_name"])
+            record = build_phone_app(client, how["package"], how["callback"], how["scopes"], account_name=how["account_name"],
+                                     name_and_email=how.get("name_and_email", False), stays=how.get("stays", True))
         else:
             record = build_person_client(client, "web", f"https://{host}{how['callback']}", how["scopes"], account_name=how["account_name"], public_keys=keys[client])
+        if record["clientId"] != client:
+            raise ValueError(f"{client} has another name in the list")
+        clients[client] = {**record, "name": app["title"], "enabled": True}
+    return {scope: build_scope(scope) for scope in app["scopes"]}, clients
+
+
+def only_programs(app):
+    """An app that no person signs in to: an API, and the programs that may call it."""
+    return all(how["kind"] in ("api", "program") for how in app["clients"].values())
+
+
+def program_records(app, host, keys):
+    library()
+    from service_access import build_api, build_scope, build_service_client
+    if host:
+        raise ValueError("nobody opens this app in a browser. Leave --host out")
+    if None in keys.values():  # Never fall back to a shared secret.
+        raise ValueError("Name one or two public keys")
+    clients = {}
+    for client, how in app["clients"].items():
+        if how["kind"] == "api":
+            record = build_api(how["service"], public_keys=keys[client])
+        else:
+            record = build_service_client(client, how["scopes"], public_keys=keys[client])
         if record["clientId"] != client:
             raise ValueError(f"{client} has another name in the list")
         clients[client] = {**record, "name": app["title"], "enabled": True}
@@ -722,6 +748,8 @@ def on_phone(app):
 
 
 def place(app, host):
+    if only_programs(app):
+        return "for programs"
     return f"on the phone, as {on_phone(app)}" if on_phone(app) else f"at https://{host}"
 
 
@@ -754,6 +782,8 @@ def app_state(admin, name):
         return None
     if missing := set(app["clients"]) - set(live):
         return None, [f"{client} is missing" for client in sorted(missing)]
+    if only_programs(app):
+        return None, program_differences(admin, app, live)
     web = people_client(app)
     host = None if on_phone(app) else urllib.parse.urlsplit((live[web]["redirectUris"] or [""])[0]).netloc
     try:
@@ -769,6 +799,16 @@ def app_state(admin, name):
             found.append(f"{client}: shows other roles")
     held = {s["name"]: s for s in admin.get("/client-scopes")}
     return host, found + [f"{scope}: {', '.join(wrong)}" for scope in scopes if (wrong := unlike(scopes[scope], held.get(scope, {})))]
+
+
+def program_differences(admin, app, live):
+    try:
+        scopes, clients = app_records(app, None, {client: json.loads(live[client]["attributes"].get("jwks.string", "null")) or {} for client in with_keys(app)})
+    except ValueError as exc:
+        return [str(exc)]
+    held = {s["name"]: s for s in admin.get("/client-scopes")}
+    return [f"{client}: {', '.join(wrong)}" for client in clients if (wrong := unlike(clients[client], without_own_scope(live[client])))] + \
+           [f"{scope}: {', '.join(wrong)}" for scope in scopes if (wrong := unlike(scopes[scope], held.get(scope, {})))]
 
 
 def without_own_scope(live):
@@ -789,8 +829,8 @@ def is_sender(app, live):
 
 
 def connected_apps(admin):
-    """The apps that this program connected, with their addresses."""
-    return {name: found[0] for name, app in approved_apps().items() if "registers_itself" not in app and (found := app_state(admin, name)) and (found[0] or on_phone(app))}
+    """The apps for people that this program connected, with their addresses."""
+    return {name: found[0] for name, app in approved_apps().items() if "registers_itself" not in app and not only_programs(app) and (found := app_state(admin, name)) and (found[0] or on_phone(app))}
 
 
 def show_apps():
@@ -852,7 +892,7 @@ def connect(args):
                 # Keep the client, so that nobody has to sign in again only for a new key.
                 mine = f"{at}/clients/{found[0]['id']}"
                 admin(mine, method="PUT", payload={**found[0], **record, "attributes": {**found[0]["attributes"], **record["attributes"]}}, expected=(204,))
-                if not unlike(record, json.loads(admin(mine))):
+                if not unlike(record, without_own_scope(json.loads(admin(mine)))):
                     continue
                 admin(mine, method="DELETE", expected=(204,))
             admin(at + "/clients", payload=record, expected=(201,))
@@ -884,6 +924,8 @@ def roles_of(admin, app, at):
 def allow(args, wanted=None):
     """Say who may use an app, and as what. The person signs in again afterwards."""
     app, admin = chosen_app(args.app), operator()
+    if only_programs(app):
+        fail(f"nobody signs in to {app['title']}. Only programs use it")
     if "roles" not in app:
         fail(f"everyone with an account can use {app['title']}")
     _, at = find(admin, args.name)
@@ -1021,39 +1063,12 @@ def end_first_passwords(admin, days=FIRST_PASSWORD_DAYS):
     return ended
 
 
-def forget_photos(admin):
-    """A photo goes with its account, whoever deleted that and however."""
-    here = {person["id"] for person in everyone(admin)}
-    for photo in state("photos").glob("*.jpg"):
-        if photo.stem not in here:
-            photo.unlink()
-
-
-def save_photos(target):
-    with tarfile.open(target, "w") as tar:
-        for photo in sorted(state("photos").glob("*.jpg")):
-            tar.add(photo, photo.name)
-
-
-def put_photos(source):
-    """Only what save_photos could have written. The time stays, because people see it."""
-    with tarfile.open(source) as tar:
-        for entry in tar:
-            if not entry.isreg() or not PHOTO.fullmatch(entry.name) or entry.size > 1 << 20:
-                fail("the photos in this backup are not as they should be")
-            path = state("photos", entry.name)
-            path.write_bytes(tar.extractfile(entry).read())
-            os.utime(path, (entry.mtime, entry.mtime))
-
-
 def expire(args):
     """Runs every hour, so it says nothing about anybody, and a stopped Identity is no error."""
     if not state("ready").exists() or run("docker", "inspect", f"{PROJECT}-identity-1", "--format", "{{.State.Health.Status}}", check=False).strip() != "healthy":
         print("Identity is not running. Nothing has changed.")
         return
-    admin = operator()
-    print("Unused first passwords ended:", end_first_passwords(admin, args.days))
-    forget_photos(admin)
+    print("Unused first passwords ended:", end_first_passwords(operator(), args.days))
     save_health()
 
 
@@ -1205,7 +1220,6 @@ def start_over(args):
 
 # The admin app's key and its record of changes, by their names in a backup.
 ADMIN_FILES = {"admin.key": "admin-key/admin.key", "changes.jsonl": "admin/changes.jsonl", "known.json": "admin/known.json", "guides.json": "admin/guides.json"}
-PHOTO = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jpg")
 
 
 def database(command, **kwargs):
@@ -1247,8 +1261,7 @@ def backup(args):
     for name_there, path in ADMIN_FILES.items():
         if state(path).exists():
             shutil.copyfile(state(path), part / name_there)
-    save_photos(part / "photos.tar")
-    sums = {n: hashlib.sha256((part / n).read_bytes()).hexdigest() for n in ("identity.sql.gz", "operator.key", "photos.tar", *ADMIN_FILES) if (part / n).exists()}
+    sums = {n: hashlib.sha256((part / n).read_bytes()).hexdigest() for n in ("identity.sql.gz", "operator.key", *ADMIN_FILES) if (part / n).exists()}
     private(part / "manifest.json", json.dumps({**settings(), "space": SPACE, "made": name, "sha256": sums}, indent=2))
     part.rename(BACKUPS / name)
     for old in saved()[:-KEEP_BACKUPS]:
@@ -1268,7 +1281,7 @@ def restore(args):
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     if (manifest["host"], manifest["space"]) != (here, SPACE):
         fail(f"this backup belongs to {manifest['host']}, and its passkeys work only there")
-    for name in ("identity.sql.gz", "operator.key", *(n for n in ("photos.tar", *ADMIN_FILES) if n in manifest["sha256"] or (folder / n).exists())):
+    for name in ("identity.sql.gz", "operator.key", *(n for n in ADMIN_FILES if n in manifest["sha256"] or (folder / n).exists())):
         if hashlib.sha256((folder / name).read_bytes()).hexdigest() != manifest["sha256"].get(name):
             fail(f"{name} is damaged")
     nothing_ended = untouched().exists() and untouched().read_text(encoding="utf-8") == folder.resolve().name and folder.resolve().parent == BACKUPS.resolve()
@@ -1278,8 +1291,6 @@ def restore(args):
     for name, path in ADMIN_FILES.items():
         if name in manifest["sha256"]:
             private(state(path), (folder / name).read_text(encoding="utf-8"))
-    if "photos.tar" in manifest["sha256"]:
-        put_photos(folder / "photos.tar")
     private(state("ready"), "")
     remember(**{name: manifest[name] for name in ("contact", "apps", "admin") if name in manifest})
     if settings().get("admin"):

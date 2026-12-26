@@ -73,10 +73,7 @@ services:
       ENTRANCE_INSIDE: "${IDENTITY_PROXIES:?}"
       # The record of changes, if the admin app is switched on. A person sees only the own ones.
       ENTRANCE_RECORD: "${IDENTITY_RECORD:-}"
-      ENTRANCE_PHOTOS: /photos
       GOMEMLIMIT: 48MiB
-    volumes:
-      - "${IDENTITY_STATE:?}/photos:/photos"
     networks:
       inside: {aliases: [entrance-inside]}
       ingress: {aliases: [goreecloud-identity]}

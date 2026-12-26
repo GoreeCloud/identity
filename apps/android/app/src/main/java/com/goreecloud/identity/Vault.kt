@@ -22,7 +22,6 @@ internal interface Vault {
     var session: Session?
     var pending: Pending?
     var seen: String?
-    var photo: String?
 }
 internal class KeystoreVault(context: Context) : Vault {
     private val folder = File(context.noBackupFilesDir, "account").apply { mkdirs() }
@@ -60,9 +59,6 @@ internal class KeystoreVault(context: Context) : Vault {
     override var seen: String?
         get() = read("seen")
         set(value) = write("seen", value)
-    override var photo: String?
-        get() = read("photo")
-        set(value) = write("photo", value)
     private companion object { const val ALIAS = "identity-account"; const val IV = 12 }
 }
 

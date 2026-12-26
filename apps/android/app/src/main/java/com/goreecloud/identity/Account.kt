@@ -16,9 +16,7 @@ internal data class Passkey(val id: String, val name: String, val added: Long)
 internal data class Place(val id: String, val title: String, val apps: List<String>, val used: Long, val here: Boolean)
 internal data class Own(val title: String, val about: String, val icon: String, val url: String?)
 internal data class Me(val username: String, val first: String, val name: String, val email: String, val contact: String, val passkeys: List<Passkey>,
-    val password: Long, val codes: Int, val allCodes: Int, val places: List<Place>, val apps: List<Own>,
-    /** Whether this GoreeCloud keeps photos, and since when this person has one. 0: none. */
-    val photos: Boolean = false, val photo: Long = 0) {
+    val password: Long, val codes: Int, val allCodes: Int, val places: List<Place>, val apps: List<Own>) {
     val hello: String get() = first.ifEmpty { username }
     /** The five lines of the print: the password, the passkey twice, codes, enough codes. The same as on the web. */
     val lines: List<Boolean> get() = listOf(password > 0, passkeys.isNotEmpty(), passkeys.isNotEmpty(), codes > 0, codes > 3)
@@ -37,8 +35,7 @@ internal fun readMe(o: JSONObject): Me {
         ways.each("passkeys").map { Passkey(it.text("id").orEmpty(), clean(it.text("name")).ifEmpty { "Passkey" }, it.whole("added") ?: 0) },
         ways.whole("password") ?: 0, (ways.whole("codes") ?: 0).toInt(), (o.whole("allCodes") ?: 12).toInt().coerceIn(1, 100),
         o.each("sessions").map { Place(it.text("id").orEmpty(), clean(it.text("title")), it.words("apps").map(::clean), it.whole("used") ?: 0, it.yes("here")) },
-        o.each("apps").map { a -> Own(clean(a.text("title")), clean(a.text("about")), clean(a.text("icon")), a.text("url")?.takeIf { it.startsWith("https://") }) },
-        o.yes("photos"), o.whole("photo") ?: 0)
+        o.each("apps").map { a -> Own(clean(a.text("title")), clean(a.text("about")), clean(a.text("icon")), a.text("url")?.takeIf { it.startsWith("https://") }) })
 }
 internal fun readChanges(o: JSONObject): List<Change> = o.each("changes").map {
     Change(it.text("id").orEmpty(), it.whole("at") ?: 0, it.text("kind").orEmpty(), it.text("by").orEmpty(), clean(it.text("who")), clean(it.text("about")),
@@ -47,22 +44,20 @@ internal fun readChanges(o: JSONObject): List<Change> = o.each("changes").map {
 
 /** Talks to My account's interface as this person. Nothing here can reach another account. */
 internal class Door(private val http: Http, private val tokens: Tokens, private val now: () -> Long = System::currentTimeMillis) {
-    private fun ask(action: String, id: String? = null, body: JSONObject? = id?.let { JSONObject().put("id", it) }): JSONObject? =
-        send(action, body?.toString()?.toByteArray(), "application/json").let { if (it.status == 204) null else parse(it) }
-    private fun send(action: String, body: ByteArray?, type: String): Answer {
+    private fun ask(action: String, id: String? = null, body: JSONObject? = id?.let { JSONObject().put("id", it) }): JSONObject? {
         for (attempt in 0..1) {
             val token = tokens.current()
-            val headers = mapOf("Accept" to "application/json", "Authorization" to "Bearer $token") + if (body != null) mapOf("Content-Type" to type) else emptyMap()
-            val answer = try { http.send(Ask(if (body == null) "GET" else "POST", URI("${tokens.held.origin}/account/api/$action"), headers, body)) }
+            val headers = mapOf("Accept" to "application/json", "Authorization" to "Bearer $token") + if (body != null) mapOf("Content-Type" to "application/json") else emptyMap()
+            val answer = try { http.send(Ask(if (body == null) "GET" else "POST", URI("${tokens.held.origin}/account/api/$action"), headers, body?.toString()?.toByteArray())) }
                 catch (e: IOException) { fail("network", "Your GoreeCloud does not answer right now.", e) }
             if (answer.status == 401 && attempt == 0) { tokens.reject(token); continue }
-            if (answer.status == 200 || answer.status == 204) return answer
-            parse(answer)
+            if (answer.status == 204) return null
+            val said = parse(answer)
             when (answer.status) {
+                200 -> return said
                 401 -> fail("session", "You are signed out. Sign in again.")
                 403 -> fail("again", "Show once more that it is you.")
                 404 -> fail("gone", "This has changed in the meantime.")
-                422 -> fail("picture", "This picture could not be saved. Choose another one.")
                 409 -> fail("last", "This is your last way in. Add another passkey or make recovery codes first.")
                 else -> fail("network", "Your GoreeCloud does not answer right now.")
             }
@@ -80,9 +75,6 @@ internal class Door(private val http: Http, private val tokens: Tokens, private 
     /** True if a passkey was removed. */
     fun notMe(id: String): Boolean = ask("not-me", id)?.yes("removed") == true
     fun removePasskey(id: String) { ask("remove-passkey", id) }
-    fun photo(): ByteArray = send("photo", null, "").also { if (it.type != "image/jpeg") fail("network", "Your GoreeCloud does not answer right now.") }.body
-    fun keepPhoto(jpeg: ByteArray) { send("photo", jpeg, "image/jpeg") }
-    fun removePhoto() { ask("remove-photo", body = JSONObject()) }
     fun signOut(id: String) { ask("sign-out", id) }
     fun signOutOthers() { ask("sign-out-others", body = JSONObject()) }
 }

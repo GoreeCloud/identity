@@ -210,6 +210,23 @@ class PhoneApp(unittest.TestCase):
         self.assertTrue(app["publicClient"] and not app["enabled"] and not app["fullScopeAllowed"])
         self.assertEqual(app["attributes"]["pkce.code.challenge.method"], "S256")
 
+    def test_a_profile_is_opt_in_and_reaches_only_the_app(self):
+        plain, more = (build_phone_app("notes-android", "org.example.notes", "/signed-in", ["notes.pages.read"], account_name=True, name_and_email=yes) for yes in (False, True))
+        extra = more["protocolMappers"][len(plain["protocolMappers"]):]
+        self.assertEqual({**more, "protocolMappers": plain["protocolMappers"]}, plain)
+        self.assertEqual([m["name"] for m in extra], ["email-address", "full-name"])
+        for mapper in extra:
+            self.assertEqual({k: v for k, v in mapper["config"].items() if k.endswith(".token.claim")},
+                             {"id.token.claim": "true", "access.token.claim": "false", "introspection.token.claim": "false", "userinfo.token.claim": "false"})
+
+    def test_an_app_can_leave_out_the_long_sign_in(self):
+        once = build_phone_app("notes-android", "org.example.notes", "/signed-in", ["notes.pages.read"], stays=False)
+        self.assertEqual(once["optionalClientScopes"], ["notes.pages.read"])
+        for bad in ("true", 1, None):
+            for name in ("stays", "name_and_email"):
+                with self.subTest((name, bad)), self.assertRaises(ValueError):
+                    build_phone_app("notes-android", "org.example.notes", "/signed-in", ["notes.pages.read"], **{name: bad})
+
     def test_refusals(self):
         for package, callback in (("https", "/x"), ("org.example", "/signed-in"), ("org.example.*", "/signed-in"), ("Org.Example.Notes", "/signed-in"), ("javascript", "/x"),
                                   ("org.example.notes", "signed-in"), ("org.example.notes", "/*"), ("org.example.notes", "//host/x"), (None, "/signed-in"), ("org.example.notes", None)):

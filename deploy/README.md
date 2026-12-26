@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.7 |
+| Internal document revision | rev.8 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-25T21:50:00+00:00 |
+| Last edited | 2026-12-26T01:18:10+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -117,7 +117,6 @@ Every person looks after their own account at `/account/`. **"One you. Every app
 - **The engine's own account interface stays closed to the internet.** The entrance asks it on the person's behalf and passes on only what the page shows. Internet addresses are left out.
 - **A person's own changes** (`/account/api/changes`) come from the record that the admin app keeps, and exist only while it is switched on. The record's container answers only the entrance's network, and only for a token that Identity accepts at that moment. The token says whose changes these are, so nobody can ask for somebody else's. Network addresses are left out.
 - **"It was me" and "Not me":** a person is asked about new changes for 7 days, but not about the first day of a new account unless a new device was used. "Not me" needs a sign-in of the last 5 minutes. It removes the passkey if one was added, signs out every other device and phone, and the administrator has to look at the change again. Nobody can take it back.
-- **A profile photo** (`/account/api/photo`) lies in `state/photos` under the person's permanent ID, readable only for the account that runs Identity. Only that person gets it, with a token that Identity accepts at that moment. The server takes one square JPEG of 512 by 512 pixels and at most 512 KB, and draws it anew. So the place where it was taken, other hidden details and files that only pretend to be a picture are gone. A backup holds the photos in `photos.tar`, and `restore` brings them back. A photo goes with its account, at the latest an hour later.
 - **The phone app** signs in as `identity-android`, a record of its own beside My account's. It has no key, stays signed in, and its token may do exactly what My account's may. `update-rules` adds it to an older installation; `check` reports a change to it.
 - **The entrance refuses every other route to removing a sign-in method**, also for apps. An app may start only three extra steps at a sign-in: a new password, a new passkey or new codes.
 - **An app appears only for people who may use it, or who have used it.** `connect` and `disconnect` keep the list up to date.
@@ -161,12 +160,38 @@ Connect its container to `goreecloud-identity-services`. It then reaches Identit
 - **Services on that network can reach each other's open ports, and every site on your web server.** Connect only services that you trust with that.
 - A program that runs directly on the machine, not in a container, still uses the public address and a visitor's limit.
 
+## An app that only programs use
+
+GoreeCloud Database keeps the data of other apps. Nobody signs in to it, so it has no page and no place in My account.
+
+```sh
+python3 identity.py connect database --keys FOLDER --yes
+```
+
+- **The folder** holds the public halves of two keys, `database-api.json` and `database-check.json`. Make each with `client-key new --out FILE.key`, and keep the private half with the program that uses it.
+- **`database-api`** is Database's own API. It can only ask whether a token is still valid, and never gets one.
+- **`database-check`** is a test program. It may read and change rows only in the projects that Database's settings list for it.
+- **Another program** needs a line in the reviewed list, `apps.json`. `check` reports any that is not there.
+
 ## GoreeCloud Notify
 
 Notify registers itself, its phone app and its senders with its own installer. Identity never changes those records. `check` compares them with the reviewed list:
 
 - **The phone app and the server part** must be exactly as reviewed.
 - **A sender** is a program that may only send notifications. `check` names each one. A sender that may do anything else is reported as a problem.
+
+## GoreeCloud DAV Connect
+
+The phone app for calendars and contacts. A calendar app can only send a name and a password, so DAV gives each phone a password of its own. The person signs in here once to get it.
+
+```sh
+python3 identity.py connect dav --keys FOLDER --yes     # FOLDER holds dav-api.json, the public key of the DAV server
+```
+
+- **The phone app has no key and does not stay signed in.** It learns the person's name, account name and email address for its own settings page. The DAV server gets none of these from Identity.
+- **The token** names only DAV, lasts 5 minutes, and allows only `dav.devices.manage`. DAV asks Identity about it each time.
+- **An account here is not yet an account in DAV.** The person who runs DAV links the two with DAV's own admin tool.
+- **After `disconnect`, phones keep syncing** with the passwords that they already have. End those in DAV.
 
 ## An app for the people you choose
 

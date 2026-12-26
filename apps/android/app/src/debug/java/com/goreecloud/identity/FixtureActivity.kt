@@ -34,5 +34,4 @@ private class FixtureVault(private val leaves: (String) -> Unit) : Vault {
     override var pending: Pending? = null
         set(value) { field = value; if (value != null) { last = value.nonce; leaves(value.state) } }
     override var seen: String? = null
-    override var photo: String? = null
 }

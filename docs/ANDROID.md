@@ -14,7 +14,7 @@ The app shows a person how the own account is protected, which devices are signe
 
 ## What it asks the server
 
-Only My account's interface (`/account/api/`): `me`, `changes`, `it-was-me`, `not-me`, `remove-passkey`, `sign-out`, `sign-out-others`, `photo` and `remove-photo`. A change is known only while the admin app keeps the record; without it the app says so.
+Only My account's interface (`/account/api/`): `me`, `changes`, `it-was-me`, `not-me`, `remove-passkey`, `sign-out` and `sign-out-others`. A change is known only while the admin app keeps the record; without it the app says so.
 
 It looks when it is opened, after each step, and about every 15 minutes while the phone has a connection. Android decides the exact minute and can wait much longer. **An alert is therefore not immediate.**
 
@@ -24,10 +24,6 @@ It looks when it is opened, after each step, and about every 15 minutes while th
 - Screenshots are off until the person allows them, and then only until the app is left.
 - The lock screen and the widgets say that something changed, never what, until the person allows details. Many phones show everything on the lock screen. There an alert has no details at all and only opens the app; where the phone hides private things, it names the change after unlocking and offers "It was me" and "Not me".
 - No analytics, no advertising, no AI, no other server.
-
-## Profile photo
-
-The person chooses a picture with Android's own chooser, so the app needs no permission and sees no other picture. It places and cuts the picture itself, in memory, and sends only the finished square. The server draws it anew. The app keeps the photo encrypted, like everything else.
 
 ## Widgets
 
@@ -49,5 +45,5 @@ adb shell am start -n com.goreecloud.identity/.FixtureActivity --es scene new --
 ## Not there yet
 
 - Alerts through GoreeCloud Notify, so that they arrive at once.
-- Approving a sign-in on another device. Changing name, bio, username and email address.
+- Approving a sign-in on another device, and the full profile.
 - Tests on real phones by the person who uses them, a test with a screen reader, and other languages.

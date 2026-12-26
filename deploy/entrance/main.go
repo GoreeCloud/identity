@@ -322,7 +322,6 @@ func main() {
 		log.Fatal("ENTRANCE_APPS is not a list of apps")
 	}
 	visitors.account.record = os.Getenv("ENTRANCE_RECORD")
-	visitors.account.photos.folder = os.Getenv("ENTRANCE_PHOTOS")
 	visitors.devices = newDevices()
 	inside, err := prefixes(os.Getenv("ENTRANCE_INSIDE"))
 	if err != nil {

@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.goreecloud.identity
 
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.foundation.Image
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -170,17 +166,7 @@ internal val Half = FontWeight.SemiBold
         }
     }
 }
-private val RINGS = listOf("M46.7 146.7A78 78 0 1 1 193.3 146.7", "M68.6 178.7A78 78 0 0 0 171.4 178.7", "M38.6 73A94 94 0 0 1 201.4 73", "M210.4 94.1A94 94 0 0 1 157 206.3", "M83 206.3A94 94 0 0 1 29.6 94.1",
-    "M65 24.7A110 110 0 0 1 175 24.7", "M203.5 48.2A110 110 0 0 1 224.7 154.5", "M15.3 154.5A110 110 0 0 1 36.5 48.2").map(::path)
-/** The photo in the middle of a print. Without one, the initials stand in and the lines are dark. */
-@Composable internal fun Portrait(name: String, photo: ImageBitmap?, size: Dp, modifier: Modifier = Modifier) {
-    val s = shade
-    Box(modifier.size(size).semantics(mergeDescendants = true) { contentDescription = if (photo != null) "Profile photo of $name" else "No photo yet. Your initials stand in"; role = Role.Image }, Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) { scale(this.size.width / 240, this.size.width / 240, Offset.Zero) { for (ring in RINGS) drawPath(ring, if (photo != null) s.lit else s.rest, style = Stroke(8.5f)) } }
-        Box(Modifier.clearAndSetSemantics { }) { Face(name, size * .517f, photo) }
-    }
-}
-@Composable internal fun Face(name: String, size: Dp, photo: ImageBitmap? = null) = if (photo != null) Image(photo, null, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop) else Box(Modifier.size(size).background(Color(0xFF11403F), CircleShape), Alignment.Center) {
+@Composable internal fun Face(name: String, size: Dp) = Box(Modifier.size(size).background(Color(0xFF11403F), CircleShape), Alignment.Center) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     Text(initials(name), color = Color.White, fontSize = with(density) { (size * .36f).toSp() }, fontWeight = FontWeight(650))
 }

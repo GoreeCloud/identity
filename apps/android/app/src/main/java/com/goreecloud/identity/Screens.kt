@@ -1,22 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.goreecloud.identity
 
-import androidx.core.view.WindowCompat
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.foundation.isSystemInDarkTheme
-import android.app.Activity
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -54,7 +38,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -76,7 +59,7 @@ import com.goreecloud.ui.material3.GoreeScreenshotMode
 import com.goreecloud.ui.material3.GoreeScreenshots
 
 /** What only the window can do. */
-internal class Doors(val unlock: () -> Unit, val askForAlerts: ((Boolean) -> Unit) -> Unit, val mail: (subject: String, text: String) -> Unit, val web: (String) -> Unit, val open: (Own) -> Unit, val pin: () -> Boolean, val screenshots: GoreeScreenshots, val picture: () -> Unit)
+internal class Doors(val unlock: () -> Unit, val askForAlerts: ((Boolean) -> Unit) -> Unit, val mail: (subject: String, text: String) -> Unit, val web: (String) -> Unit, val open: (Own) -> Unit, val pin: () -> Boolean, val screenshots: GoreeScreenshots)
 
 private val NONE = List(5) { false }
 private val FIRST = listOf(true, false, false, false, false)
@@ -104,7 +87,7 @@ private val SECOND = listOf(true, true, true, false, false)
 @Composable private fun Brand(end: @Composable () -> Unit = {}) = Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Tile(36.dp); Words("Identity", 17, 24, weight = Half, modifier = Modifier.weight(1f)); end() }
 @Composable private fun Head(model: IdentityModel) = Brand {
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Open settings and profile", role = Role.Button) { model.open(Page.Settings) }.semantics { contentDescription = "Settings and profile" }, Alignment.Center) {
-        Box(Modifier.clearAndSetSemantics { }) { Face(model.seen?.me?.let { it.name.ifEmpty { it.username } }.orEmpty(), 44.dp, model.photo) }
+        Box(Modifier.clearAndSetSemantics { }) { Face(model.seen?.me?.let { it.name.ifEmpty { it.username } }.orEmpty(), 44.dp) }
     }
 }
 @Composable private fun BackBar(title: String = "", back: () -> Unit) = Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -196,7 +179,6 @@ private val SECOND = listOf(true, true, true, false, false)
         when (page) {
             Page.Settings -> Settings(model, doors)
             Page.Lost -> Lost(model)
-            Page.Place -> Place(model)
             is Page.Remove -> Remove(model, page.id)
             is Page.Question -> Question(model, page.id)
             is Page.Secured -> Secured(model, page)
@@ -292,7 +274,7 @@ private val SECOND = listOf(true, true, true, false, false)
             }
         }
         Column(Modifier.weight(.54f).fillMaxHeight().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End)).padding(start = 48.dp, end = 48.dp, top = 16.dp, bottom = 32.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.End) { Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { model.open(Page.Settings) }.semantics { contentDescription = "Settings and profile" }) { Box(Modifier.clearAndSetSemantics { }) { Face(me?.name.orEmpty(), 44.dp, model.photo) } } }
+            Row(Modifier.fillMaxWidth(), Arrangement.End) { Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { model.open(Page.Settings) }.semantics { contentDescription = "Settings and profile" }) { Box(Modifier.clearAndSetSemantics { }) { Face(me?.name.orEmpty(), 44.dp) } } }
             Said(model); Gap(14); if (me != null) { Ways(model, me); if (me.apps.isNotEmpty()) { Gap(38); Apps(me, doors) } }
         }
     }
@@ -437,68 +419,10 @@ private val SECOND = listOf(true, true, true, false, false)
     var open by remember { mutableStateOf(false) }
     Line(title, if (open) text else "", press = { open = !open }) { Mark(if (open) Sign.Down else Sign.Next, shade.soft, 20.dp, 2f) }
 }
-/** The same profile as in My account in the browser. Name, username and email address come from the person who runs the server. */
-@Composable private fun Profile(model: IdentityModel, me: Me, doors: Doors) = Column {
-    val name = me.name.ifEmpty { me.username }; val ok = model.online && !model.busy
-    Heading("Profile")
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 20.dp), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
-        Portrait(name, model.photo, 116.dp)
-        Column(Modifier.weight(1f)) {
-            Words(name, 22, 28, weight = FontWeight(650)); Words(me.username, 16, 24, shade.soft)
-            if (me.photos) {
-                Act(if (model.busy) "One moment" else if (me.photo > 0) "Change photo" else "Add a photo", shade.good, ok) { doors.picture() }
-                if (me.photo > 0) Act("Remove photo", enabled = ok) { model.removePhoto() }
-            }
-        }
-    }
-    Rows { Line(me.email.ifEmpty { "None" }, "Email address") }
-    Note((if (me.photos) "Your photo is kept on your own GoreeCloud. For now only you see it, here and in My account. " else "") + "Is a name or address wrong? Ask the person who runs your GoreeCloud.")
-}
-/** A picture under a round frame. It is dark in both themes, so that nothing around it changes how it looks. */
-@Composable private fun Place(model: IdentityModel) {
-    val picture = model.chosen ?: return LaunchedEffect(Unit) { model.back() }
-    var at by remember(picture) { mutableStateOf(Placing(picture.width, picture.height)) }
-    // The clock and the signs beside it have to stay readable on the dark page.
-    val view = LocalView.current; val night = isSystemInDarkTheme()
-    DisposableEffect(night) {
-        val bars = (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
-        bars?.isAppearanceLightStatusBars = false; bars?.isAppearanceLightNavigationBars = false
-        onDispose { bars?.isAppearanceLightStatusBars = !night; bars?.isAppearanceLightNavigationBars = !night }
-    }
-    CompositionLocalProvider(LocalShade provides Dark) {
-        Box(Modifier.fillMaxSize().background(Dark.ground)) {
-            Sheet {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Words("Identity", 17, 24, weight = Half); Act("Cancel", enabled = !model.busy) { model.back() } }
-                Title("Place your photo", 36, 16.dp); Said(model); Gap(24)
-                val step = .08f
-                Canvas(Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds()
-                    .pointerInput(picture) { val frame = size.width * FRAME; detectTransformGestures { _, pan, zoom, _ -> at = at.sized(at.zoom * zoom).moved(pan.x / frame, pan.y / frame) } }
-                    .semantics { contentDescription = "Your photo in a round frame"; role = Role.Image
-                        customActions = listOf(CustomAccessibilityAction("Move left") { at = at.moved(-step, 0f); true }, CustomAccessibilityAction("Move right") { at = at.moved(step, 0f); true },
-                            CustomAccessibilityAction("Move up") { at = at.moved(0f, -step); true }, CustomAccessibilityAction("Move down") { at = at.moved(0f, step); true }) }) {
-                    val whole = size.width; val frame = whole * FRAME
-                    drawIntoCanvas { it.nativeCanvas.apply { save(); concat(at.matrix(whole, frame)); drawBitmap(picture, 0f, 0f, PHOTO_PAINT); restore() } }
-                    val hole = Path().apply { fillType = PathFillType.EvenOdd; addRect(Rect(Offset.Zero, size)); addOval(Rect(center, frame / 2)) }
-                    drawPath(hole, Dark.ground.copy(alpha = .72f)); drawCircle(Dark.main, frame / 2, style = Stroke(3.dp.toPx()))
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 20.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                    Words("Size", 16, 24, weight = Half)
-                    Slider(at.zoom, { at = at.sized(it) }, Modifier.weight(1f).semantics { contentDescription = "Size" }, valueRange = 1f..4f, colors = SliderDefaults.colors(thumbColor = Dark.main, activeTrackColor = Dark.main, inactiveTrackColor = Dark.rest))
-                    Act("Turn", Dark.main) { at = at.turned() }
-                }
-                Lead("Where it was taken and other hidden details are removed before it is saved.", 8.dp); Push()
-                Main(if (model.busy) "One moment" else "Use this photo", 20.dp, enabled = !model.busy) { model.usePhoto(at) }
-            }
-        }
-    }
-}
-private const val FRAME = .83f
-private val PHOTO_PAINT = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
-
 @Composable private fun Settings(model: IdentityModel, doors: Doors) = Sheet {
     val me = model.seen?.me
     BackBar { model.back() }; Title("Settings", top = 10.dp); Said(model); Gap(26)
-    if (me != null) Profile(model, me, doors)
+    if (me != null) { Rows { Line(me.name.ifEmpty { me.username }, listOf(me.username, me.email).filter { it.isNotEmpty() }.joinToString("\n"), start = { Face(me.name.ifEmpty { me.username }, 60.dp) }) }; Note("Something wrong? Ask the person who runs your GoreeCloud.") }
     Part("On this phone") {
         Switch("Alerts about my account", "A new passkey, password or device", model.alerts) { on -> if (on) doors.askForAlerts { model.choose(alerts = it) } else model.choose(alerts = false) }
         Switch("Lock this app", if (model.canLock) "Opens with your fingerprint, face or PIN" else "Set a screen lock on this phone first", model.lock && model.canLock, model.canLock) { model.choose(lock = it) }
