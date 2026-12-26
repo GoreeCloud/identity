@@ -272,7 +272,7 @@ def admin_server_part():
                         "AWAY": page("Only on your private network", "Connect this device to your private network first. Then open this address again."),
                         "DOWN": page("Identity Admin is not available", "Please try again in a few minutes. Signing in to your apps works without it.", ("Try again", "/")),
                         "STYLE_HASH": base64.b64encode(hashlib.sha256(STYLE.encode()).digest()).decode()}.items():
-        text = text.replace(f"@{name}@", value.replace(TITLE, "Identity Admin"))
+        text = text.replace(f"@{name}@", value if name == "ICON" else value.replace(TITLE, "Identity Admin"))
     return text
 
 

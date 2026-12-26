@@ -300,6 +300,42 @@ func TestOnlyAnAdministratorWithAPasskeyOnThePrivateNetworkGetsIn(t *testing.T) 
 	if at := d.signIn(alex); at != "/signed-out#passkey" {
 		t.Error("with a passkey only just made, the browser came to", at)
 	}
+	// Whoever has none is told so. That is no way to ask about somebody else's account.
+	keys := d.office.held[alex]
+	d.office.held[alex] = nil
+	if at := d.signIn(alex); at != "/signed-out#no-passkey" {
+		t.Error("with no passkey at all, the browser came to", at)
+	}
+	d.office.held[sam] = nil
+	if at := d.signIn(sam); at != "/signed-out#not-allowed" {
+		t.Error("an ordinary person without a passkey came to", at)
+	}
+	d.office.held[alex] = keys
+}
+
+// The page for people without a passkey can lead through making one. That alone opens nothing.
+func TestMakingAPasskeyOnTheWayOpensNothing(t *testing.T) {
+	d := newDesk(t)
+	d.office.happened("LOGIN", alex, codesType, d.office.at.Add(time.Second), nil)
+	d.office.at = d.office.at.Add(2 * time.Second)
+	back := func(ask, result string) string {
+		to, _ := url.Parse(d.ask("GET", ask, "", nil).Header().Get("Location"))
+		if want := map[bool]string{true: "webauthn-register-passwordless"}[strings.Contains(ask, "add")]; to.Query().Get("kc_action") != want {
+			t.Fatal(ask, "led to the step", to.Query().Get("kc_action"))
+		}
+		d.office.nonce = to.Query().Get("nonce")
+		query := url.Values{"code": {alex + "/1"}, "state": {d.sent}}
+		if result != "" {
+			query.Set("kc_action_status", result)
+		}
+		return d.ask("GET", "/signed-in?"+query.Encode(), "", nil).Header().Get("Location")
+	}
+	for _, c := range [][3]string{{"/sign-in?add=1", "success", "passkey-ready"}, {"/sign-in?add=1", "cancelled", "passkey"}, {"/sign-in?add=1", "", "passkey"}, {"/sign-in", "success", "passkey"}} {
+		if at := back(c[0], c[1]); at != "/signed-out#"+c[2] || d.cookie != "" {
+			t.Errorf("%s %s came to %s", c[0], c[1], at)
+		}
+		d.want(401, "sign-in", d.ask("GET", "/api/everything", "", nil))
+	}
 }
 
 func TestASessionEndsWithTheSignInAndTheRole(t *testing.T) {
