@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.8 |
+| Internal document revision | rev.9 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-26T01:18:10+00:00 |
+| Last edited | 2026-12-26T10:38:43+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -209,6 +209,20 @@ python3 identity.py people                    # shows who may use what
 - **Drive's phone app** has a record of its own, because it stays signed in until it was not used for 30 days. Its token is otherwise the same. The page in the browser cannot ask for that.
 - **The token** names only Drive, lasts 5 minutes and holds the role. It holds no name or email address. Drive asks Identity for those over the network for services, which also shows whether the person is still signed in.
 - **After `disallow`, an open page stops within 5 minutes.** The person's files stay in Drive.
+
+**Your own programs**, such as a backup or an assistant, can use Drive too, with a key instead of a person:
+
+```sh
+client-key new --out drive-programs.key > KEYS/drive-programs.json
+python3 identity.py connect drive --host drive.example.org --keys KEYS --yes
+python3 identity.py disconnect drive --program drive-programs --yes    # ends only that
+```
+
+- **They share one account of their own** in Drive, named "Drive Programs". It holds the role of an ordinary user and sees only what somebody opens for it there.
+- **Nobody can sign in with it.** The private half of the key stays on the machine that uses it. A token lasts 5 minutes and cannot be renewed: the program signs in again.
+- **The program asks for the scope `openid`.** Without it, Identity does not tell Drive whose token it is.
+- **Connecting again** keeps the account. After `disconnect --program`, a new connection gets a new account, and it has to be let in again in Drive.
+- `check` reports a program that holds another role or can do anything else.
 
 Connect Drive's backend to `goreecloud-identity-services`, and set in its `.env`:
 
