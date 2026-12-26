@@ -28,6 +28,10 @@ class Live:
         self.answers = {"/clients": [{**copy.deepcopy(c), "id": n, "attributes": {**c["attributes"], "realm_client": "false", "client.secret.creation.time": "1"},
                                       "authenticationFlowBindingOverrides": {}} for n, c in clients.items()],
                         "/client-scopes": [{**copy.deepcopy(s), "id": n} for n, s in scopes.items()],
+                        # A program's own account, with the one role that the list gives it.
+                        **{path: answer for n, of in parts.items() if clients[n]["serviceAccountsEnabled"] for path, answer in (
+                            (f"/clients/{n}/service-account-user", {"id": "account-of-" + n}),
+                            (f"/users/account-of-{n}/role-mappings", {"realmMappings": [{"name": "default-roles"}], "clientMappings": {of: {"mappings": [{"name": roles["user"]}]}}}))},
                         **{f"/clients/{n}/roles": [{"name": role} for role in (roles or {}).values()] for n in clients},
                         **{f"/clients/{n}/scope-mappings": {"clientMappings": {of: {"mappings": [{"name": role} for role in roles.values()]}}} for n, of in parts.items() if n != of}}
 
@@ -313,7 +317,7 @@ class Apps(unittest.TestCase):
 
         both = ["driveUser", "driveAdmin"]
         live = self.live("drive")
-        self.assertEqual([c["clientId"] for c in live.answers["/clients"]], ["goreecloud-drive", "drive-android"])
+        self.assertEqual([c["clientId"] for c in live.answers["/clients"]], ["goreecloud-drive", "drive-android", "drive-programs"])
         shown(goreecloud_drive=both)(live)
         self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
         changes = {
@@ -329,6 +333,52 @@ class Apps(unittest.TestCase):
             change(live)
             with self.subTest(name):
                 self.assertTrue(identity.app_state(live, "drive")[1])
+
+    def test_a_program_that_uses_an_app_of_people(self):
+        app, own = self.apps["drive"], "/users/account-of-drive-programs/role-mappings"
+        self.assertEqual((identity.phone_parts(app), identity.program_parts(app), identity.with_keys(app)), (["drive-android"], ["drive-programs"], ["drive-programs"]))
+
+        def client(**new):
+            return lambda live: live.answers["/clients"][2].update(new)
+
+        def mapper(name, **new):
+            return lambda live: next(m for m in live.answers["/clients"][2]["protocolMappers"] if m["name"] == name)["config"].update({n.replace("_", "."): v for n, v in new.items()})
+
+        def holds(**roles):
+            return lambda live: live.answers.update({own: {"clientMappings": {n.replace("_", "-"): {"mappings": [{"name": r} for r in names]} for n, names in roles.items()}}})
+
+        live = self.live("drive")
+        client(defaultClientScopes=["basic", "service_account"])(live)
+        self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
+        # It is optional, and people are not offered it.
+        live.answers["/clients"].pop(2)
+        self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
+        self.assertEqual(list(identity.without_programs(app)["clients"]), ["goreecloud-drive", "drive-android"])
+        for name, change in {
+            "people sign in": client(standardFlowEnabled=True, redirectUris=["https://app.example.org/x"]), "a public client": client(publicClient=True), "a shared secret": client(clientAuthenticatorType="client-secret"),
+            "every right": client(fullScopeAllowed=True), "administration": client(defaultClientScopes=["basic", "kc-admin-api"]), "sessions that never end": client(optionalClientScopes=["offline_access"]),
+            "a longer token": lambda live: live.answers["/clients"][2]["attributes"].update({"access.token.lifespan": "86400"}), "a token for another service": mapper("own-audience", included_client_audience="notify-api"),
+            "another name": mapper("program-name", claim_value="Alex"), "administers the app": holds(goreecloud_drive=["driveUser", "driveAdmin"]), "administers only": holds(goreecloud_drive=["driveAdmin"]),
+            "a role in another app": holds(goreecloud_drive=["driveUser"], realm_management=["realm-admin"]), "no role": holds(),
+            "shows roles of another client": lambda live: live.answers["/clients/drive-programs/scope-mappings"]["clientMappings"].update({"realm-management": {"mappings": [{"name": "realm-admin"}]}}),
+        }.items():
+            live = self.live("drive")
+            change(live)
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "drive")[1])
+        live = self.live("drive")
+        live.answers["/client-scopes"].append({"name": "service_account", "id": "s", "protocolMappers": [{"id": n, "config": {"claim.name": n}} for n in ("client_id", "clientAddress")]})
+        self.assertEqual(identity.app_state(live, "drive")[1], ["drive-programs: its token tells the address of this machine"])
+        # An account of a phone app or a page never signs in as a program does.
+        live = self.live("drive")
+        live.answers["/clients"][1]["defaultClientScopes"].append("service_account")
+        self.assertTrue(identity.app_state(live, "drive")[1])
+        for keys in ({"drive-programs": None}, {"drive-programs": {"keys": []}}, {"drive-programs": {"keys": [{**key("A"), "d": "x"}]}}):
+            with self.subTest(str(keys)[-40:]), self.assertRaises(ValueError):
+                identity.app_records(app, "app.example.org", keys)
+        for new in ({"name": "alex"}, {"name": "Alex <b>"}, {"of": "drive-programs"}, {"of": "x y"}):
+            with self.subTest(new), self.assertRaises(ValueError):
+                identity.app_records({**app, "clients": {**app["clients"], "drive-programs": {**app["clients"]["drive-programs"], **new}}}, "app.example.org", {"drive-programs": {"keys": [key("A")]}})
 
     def test_only_public_keys_and_full_host_names(self):
         app = self.apps["goreeshield"]

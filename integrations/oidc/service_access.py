@@ -23,6 +23,7 @@ MAX_ASSERTION_SECONDS = 60
 PACKAGE = re.compile(r"[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*){2,}\Z")
 CALLBACK = re.compile(r"/[a-z][a-z-]{1,31}\Z")
 ROLE = re.compile(r"[a-z][A-Za-z]{2,31}\Z")
+PROGRAM_NAME = re.compile(r"[A-Z][A-Za-z0-9]{1,30}(?: [A-Z][A-Za-z0-9]{0,30}){0,3}\Z")
 COORDINATE = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 # The engine's built-in service_account scope writes these into each token.
 CALLER_NETWORK_CLAIMS = frozenset({"clientHost", "clientAddress"})
@@ -336,6 +337,33 @@ def build_service_client(client_id, scopes, public_keys=None):
     client["optionalClientScopes"] = _scopes(scopes)
     client["attributes"]["client_credentials.use_refresh_token"] = "false"
     _token_policy(client)
+    return client
+
+
+def build_program_part(client_id, app, name, public_keys):
+    """A program of the owner that uses an app of people, as an account of its own.
+
+    Its token names that app, like the token of the app's own page. Nobody can sign
+    in with it, and it cannot renew a token: it signs in again with its key. The app
+    asks Identity who it is and learns this name. As with a phone app, it also needs
+    the app's roles in its scope mappings, and its own account needs one of them.
+    """
+    if public_keys is None:
+        raise ValueError("A program signs in with a key")
+    if not isinstance(app, str) or not CLIENT_ID.fullmatch(app) or app == client_id:
+        raise ValueError("Name the app's own client")
+    if not isinstance(name, str) or not PROGRAM_NAME.fullmatch(name):
+        raise ValueError("Name the program in plain words")
+    client = _sign_in_with_key(_confidential(client_id), public_keys)
+    if client_id.endswith("-api"):
+        raise ValueError("The -api suffix is reserved for receiving services")
+    client.update({"serviceAccountsEnabled": True, "defaultClientScopes": ["basic"]})
+    client["attributes"]["client_credentials.use_refresh_token"] = "false"
+    kept = [m for m in _for_own_server(client, app)["protocolMappers"] if m["name"] in ("own-audience", "own-roles")]
+    client["protocolMappers"] = kept + [{
+        "name": "program-name", "protocol": "openid-connect", "protocolMapper": "oidc-hardcoded-claim-mapper",
+        "config": {"claim.name": "name", "claim.value": name, "jsonType.label": "String", "userinfo.token.claim": "true",
+                   "access.token.claim": "false", "id.token.claim": "false", "introspection.token.claim": "false"}}]
     return client
 
 
