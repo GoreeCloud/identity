@@ -156,6 +156,19 @@ Connect its container to `goreecloud-identity-services`. It then reaches Identit
 - **Services on that network can reach each other's open ports, and every site on your web server.** Connect only services that you trust with that.
 - A program that runs directly on the machine, not in a container, still uses the public address and a visitor's limit.
 
+## An app that only programs use
+
+GoreeCloud Database keeps the data of other apps. Nobody signs in to it, so it has no page and no place in My account.
+
+```sh
+python3 identity.py connect database --keys FOLDER --yes
+```
+
+- **The folder** holds the public halves of two keys, `database-api.json` and `database-check.json`. Make each with `client-key new --out FILE.key`, and keep the private half with the program that uses it.
+- **`database-api`** is Database's own API. It can only ask whether a token is still valid, and never gets one.
+- **`database-check`** is a test program. It may read and change rows only in the projects that Database's settings list for it.
+- **Another program** needs a line in the reviewed list, `apps.json`. `check` reports any that is not there.
+
 ## GoreeCloud Notify
 
 Notify registers itself, its phone app and its senders with its own installer. Identity never changes those records. `check` compares them with the reviewed list:

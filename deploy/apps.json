@@ -1,4 +1,30 @@
 {
+  "database": {
+    "title": "GoreeCloud Database",
+    "about": "Keeps the data of other apps",
+    "may": [
+      "check whether a program's sign-in is still valid",
+      "let the program database-check read and change rows in the projects that Database lists for it, and nothing else",
+      "never sign a person in"
+    ],
+    "scopes": [
+      "database.rows.read",
+      "database.rows.write"
+    ],
+    "clients": {
+      "database-api": {
+        "kind": "api",
+        "service": "database"
+      },
+      "database-check": {
+        "kind": "program",
+        "scopes": [
+          "database.rows.read",
+          "database.rows.write"
+        ]
+      }
+    }
+  },
   "goreeshield": {
     "title": "GoreeShield",
     "about": "Your privacy choices",

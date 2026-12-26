@@ -851,7 +851,7 @@ class Shield:
 
     def connects(self, folder):
         connect = ["connect", "goreeshield", "--host", APP_HOST, "--keys", self.keys]
-        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: drive, goreeshield, notify, search")
+        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: database, drive, goreeshield, notify, search")
         tool("connect", "goreeshield", "--host", "https://" + APP_HOST, "--keys", self.keys, refused="--host is a full host name")
         tool("connect", "goreeshield", "--host", APP_HOST, "--keys", folder, refused="public keys: shield-api.json, shield-web.json")
         wrong = folder / "wrong-keys"
@@ -911,6 +911,45 @@ def check_app(on):
     assert "1 of " in on.on("app", ".count")
     passed("a person signs in to a real app with only the passkey, makes a choice, signs out and finds it again")
     return sign_in
+
+
+def check_programs(web, folder):
+    """GoreeCloud Database: an API and one program, with no page and no person."""
+    keys = folder / "database-keys"
+    keys.mkdir()
+    public = {}
+    for client in ("database-api", "database-check"):
+        public[client] = identity.run(identity.HOME / "bin/client-key", "new", "--out", keys / (client + ".key"))
+        (keys / (client + ".json")).write_text(public[client])
+    tool("connect", "database", "--host", APP_HOST, "--keys", keys, refused="nobody opens this app in a browser")
+    tool("connect", "database", refused="--keys is needed")
+    assert "never sign a person in" in tool("connect", "database", "--keys", keys)
+    tool("connect", "database", "--keys", keys, "--yes")
+    assert "GoreeCloud Database for programs" in tool("check")
+    tool("allow", "alex", "database", refused="nobody signs in to GoreeCloud Database")
+
+    def ask(client, where, **form):
+        proof = identity.run(identity.HOME / "bin/client-key", "proof", "--key", keys / (client + ".key"), "--client", client, "--issuer", f"https://{HOST}{AT}").strip()
+        status, _, body = web.ask(f"{AT}/protocol/openid-connect/{where}", "POST", urllib.parse.urlencode({
+            **form, "client_id": client, "client_assertion": proof, "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"}),
+            {"Content-Type": "application/x-www-form-urlencoded"}, web.services)
+        return status, json.loads(body)
+
+    status, given = ask("database-check", "token", grant_type="client_credentials", scope="database.rows.read database.rows.write")
+    assert status == 200 and set(given["scope"].split()) == {"database.rows.read", "database.rows.write"}, (status, sorted(given))
+    status, seen = ask("database-api", "token/introspect", token=given["access_token"])
+    assert status == 200 and seen["active"] and seen["aud"] == "database-api" and seen["client_id"] == "database-check", (status, sorted(seen))
+    for client, scope in (("database-check", "shield.choices.read"), ("database-check", "databaseadmin.projects.read"), ("database-api", "database.rows.read")):
+        status, refused = ask(client, "token", grant_type="client_credentials", scope=scope)
+        assert status in (400, 401) and "access_token" not in refused, (client, scope, status)
+    # New keys replace the old ones, and connecting again keeps the record.
+    tool("connect", "database", "--keys", keys, "--yes")
+    tool("check")
+    tool("disconnect", "database", "--yes")
+    status, seen = ask("database-api", "token/introspect", token=given["access_token"])
+    assert status == 401, (status, "a disconnected API still gets answers")
+    assert "Database" not in tool("check")
+    passed("an app that only programs use is connected without a page, gets only its own permissions, and can be disconnected")
 
 
 def check_phone_app(keys):
@@ -1132,6 +1171,7 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
             passed("an app can be disconnected")
             check_phone_app(shield.keys)
             check_phone_part()
+            check_programs(web, folder)
     finally:
         WebServer.remove()
     shield.remove()
