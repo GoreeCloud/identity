@@ -84,7 +84,7 @@ private val SECOND = listOf(true, true, true, false, false)
 @Composable private fun ColumnScope.Push() = Spacer(Modifier.weight(1f).heightIn(min = 24.dp))
 @Composable private fun Gap(n: Int) = Spacer(Modifier.height(n.dp))
 @Composable private fun ColumnScope.Middle(width: Dp, lines: List<Boolean>?, label: String, top: Dp = 48.dp) = Print(lines, width, label, Modifier.padding(top = top).align(Alignment.CenterHorizontally))
-@Composable private fun Brand(end: @Composable () -> Unit = {}) = Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Tile(36.dp); Words("GoreeCloud Identity", 17, 24, weight = Half, modifier = Modifier.weight(1f)); end() }
+@Composable private fun Brand(end: @Composable () -> Unit = {}) = Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Tile(36.dp); Words("Identity", 17, 24, weight = Half, modifier = Modifier.weight(1f)); end() }
 @Composable private fun Head(model: IdentityModel) = Brand {
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Open settings and profile", role = Role.Button) { model.open(Page.Settings) }.semantics { contentDescription = "Settings and profile" }, Alignment.Center) {
         Box(Modifier.clearAndSetSemantics { }) { Face(model.seen?.me?.let { it.name.ifEmpty { it.username } }.orEmpty(), 44.dp) }

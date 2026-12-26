@@ -71,10 +71,10 @@ class IdentityActivity : ComponentActivity() {
     private fun unlock() {
         if (!model.canLock) return model.unlocked()
         if (Build.VERSION.SDK_INT >= 30) {
-            BiometricPrompt.Builder(this).setTitle("Unlock GoreeCloud Identity").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
+            BiometricPrompt.Builder(this).setTitle("Unlock Identity").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
                 .authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = model.unlocked()
                 })
-        } else @Suppress("DEPRECATION") getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Unlock GoreeCloud Identity", null)?.let(lockScreen::launch)
+        } else @Suppress("DEPRECATION") getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Unlock Identity", null)?.let(lockScreen::launch)
     }
 }

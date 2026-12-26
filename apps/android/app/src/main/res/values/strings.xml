@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">GoreeCloud Identity</string>
+    <string name="app_name">Identity</string>
     <string name="widget_print">My print</string>
     <string name="widget_print_about">Shows if anything is missing from your account</string>
     <string name="widget_changes">Changes</string>
