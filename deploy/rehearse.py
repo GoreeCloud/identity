@@ -915,7 +915,7 @@ def check_app(on):
 
 def check_programs(web, folder):
     """GoreeCloud Database: an API and one program, with no page and no person."""
-    keys = folder / "database-keys"
+    keys = Path(folder) / "database-keys"
     keys.mkdir()
     public = {}
     for client in ("database-api", "database-check"):
