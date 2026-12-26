@@ -43,6 +43,17 @@ section ul + div > ul { border-top: 0; }
 .guide .side { order: 0; }
 .guide section { margin-top: 1.75rem; }
 
+/* What to do without a passkey on this device */
+.door .side > .print { width: 11rem; }
+.door .side > .two-devices { width: min(14.75rem, 60vw); overflow: visible; }
+.door .side > .two-devices > .frame-lit { stroke-width: 7; }
+.door .side > .two-devices .print { width: 64px; height: 67px; margin: 0; }
+.door .body > .main { margin-top: 1.5rem; }
+.door .body > section { margin-top: 2.25rem; }
+.door ol { margin: 1.25rem 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.door ol li { align-items: baseline; }
+.door ol .now { width: 1.125rem; flex-shrink: 0; }
+
 dl { margin: 1.75rem 0 0; border-top: 1px solid var(--line); }
 dl > div { padding: .75rem 0; border-bottom: 1px solid var(--line); }
 dt { color: var(--soft); font-size: .9375rem; }
@@ -95,6 +106,11 @@ dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
     .body > .main, .body > .quiet { max-width: none; }
     .guide .body > .quiet { width: auto; align-self: flex-start; padding-inline: 2rem; }
     .guide .field { max-width: 28rem; }
+    .door .side > .print { width: min(82%, 21rem); }
+    .door .side > .two-devices { width: min(82%, 25rem); }
+    .door .body > .main { width: auto; min-width: 20rem; align-self: flex-start; }
+    .door .body > section { width: 100%; }
+    .door .body > .does { margin-top: 1.75rem; }
     .guide .pair { max-width: 28rem; }
     .sheet { display: block; max-width: 34rem; padding: 2.5rem 1.5rem 4rem; }
     .sheet .side { position: static; height: auto; min-height: 0; padding: 0; background: none; color: inherit; --lit: inherit; }

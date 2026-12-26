@@ -272,7 +272,7 @@ def admin_server_part():
                         "AWAY": page("Only on your private network", "Connect this device to your private network first. Then open this address again."),
                         "DOWN": page("Identity Admin is not available", "Please try again in a few minutes. Signing in to your apps works without it.", ("Try again", "/")),
                         "STYLE_HASH": base64.b64encode(hashlib.sha256(STYLE.encode()).digest()).decode()}.items():
-        text = text.replace(f"@{name}@", value.replace(TITLE, "Identity Admin"))
+        text = text.replace(f"@{name}@", value if name == "ICON" else value.replace(TITLE, "Identity Admin"))
     return text
 
 
@@ -657,6 +657,8 @@ def approved_apps():
 
 def app_records(app, host, keys):
     """The exact records for an approved app at this address. Raises ValueError."""
+    if only_programs(app):
+        return program_records(app, host, keys)
     library()
     from service_access import build_api, build_browser_app, build_gate_client, build_person_client, build_phone_app, build_phone_part, build_scope
     if on_phone(app):
@@ -687,6 +689,30 @@ def app_records(app, host, keys):
     return {scope: build_scope(scope) for scope in app["scopes"]}, clients
 
 
+def only_programs(app):
+    """An app that no person signs in to: an API, and the programs that may call it."""
+    return all(how["kind"] in ("api", "program") for how in app["clients"].values())
+
+
+def program_records(app, host, keys):
+    library()
+    from service_access import build_api, build_scope, build_service_client
+    if host:
+        raise ValueError("nobody opens this app in a browser. Leave --host out")
+    if None in keys.values():  # Never fall back to a shared secret.
+        raise ValueError("Name one or two public keys")
+    clients = {}
+    for client, how in app["clients"].items():
+        if how["kind"] == "api":
+            record = build_api(how["service"], public_keys=keys[client])
+        else:
+            record = build_service_client(client, how["scopes"], public_keys=keys[client])
+        if record["clientId"] != client:
+            raise ValueError(f"{client} has another name in the list")
+        clients[client] = {**record, "name": app["title"], "enabled": True}
+    return {scope: build_scope(scope) for scope in app["scopes"]}, clients
+
+
 def with_keys(app):
     """Clients that run on a server and sign in with a key. A phone or a page in a browser cannot keep one."""
     return [client for client, how in app["clients"].items() if how["kind"] not in ("browser", "phone", "phone part")]
@@ -708,6 +734,8 @@ def on_phone(app):
 
 
 def place(app, host):
+    if only_programs(app):
+        return "for programs"
     return f"on the phone, as {on_phone(app)}" if on_phone(app) else f"at https://{host}"
 
 
@@ -740,6 +768,8 @@ def app_state(admin, name):
         return None
     if missing := set(app["clients"]) - set(live):
         return None, [f"{client} is missing" for client in sorted(missing)]
+    if only_programs(app):
+        return None, program_differences(admin, app, live)
     web = people_client(app)
     host = None if on_phone(app) else urllib.parse.urlsplit((live[web]["redirectUris"] or [""])[0]).netloc
     try:
@@ -755,6 +785,16 @@ def app_state(admin, name):
             found.append(f"{client}: shows other roles")
     held = {s["name"]: s for s in admin.get("/client-scopes")}
     return host, found + [f"{scope}: {', '.join(wrong)}" for scope in scopes if (wrong := unlike(scopes[scope], held.get(scope, {})))]
+
+
+def program_differences(admin, app, live):
+    try:
+        scopes, clients = app_records(app, None, {client: json.loads(live[client]["attributes"].get("jwks.string", "null")) or {} for client in with_keys(app)})
+    except ValueError as exc:
+        return [str(exc)]
+    held = {s["name"]: s for s in admin.get("/client-scopes")}
+    return [f"{client}: {', '.join(wrong)}" for client in clients if (wrong := unlike(clients[client], without_own_scope(live[client])))] + \
+           [f"{scope}: {', '.join(wrong)}" for scope in scopes if (wrong := unlike(scopes[scope], held.get(scope, {})))]
 
 
 def without_own_scope(live):
@@ -775,8 +815,8 @@ def is_sender(app, live):
 
 
 def connected_apps(admin):
-    """The apps that this program connected, with their addresses."""
-    return {name: found[0] for name, app in approved_apps().items() if "registers_itself" not in app and (found := app_state(admin, name)) and (found[0] or on_phone(app))}
+    """The apps for people that this program connected, with their addresses."""
+    return {name: found[0] for name, app in approved_apps().items() if "registers_itself" not in app and not only_programs(app) and (found := app_state(admin, name)) and (found[0] or on_phone(app))}
 
 
 def show_apps():
@@ -838,7 +878,7 @@ def connect(args):
                 # Keep the client, so that nobody has to sign in again only for a new key.
                 mine = f"{at}/clients/{found[0]['id']}"
                 admin(mine, method="PUT", payload={**found[0], **record, "attributes": {**found[0]["attributes"], **record["attributes"]}}, expected=(204,))
-                if not unlike(record, json.loads(admin(mine))):
+                if not unlike(record, without_own_scope(json.loads(admin(mine)))):
                     continue
                 admin(mine, method="DELETE", expected=(204,))
             admin(at + "/clients", payload=record, expected=(201,))
@@ -870,6 +910,8 @@ def roles_of(admin, app, at):
 def allow(args, wanted=None):
     """Say who may use an app, and as what. The person signs in again afterwards."""
     app, admin = chosen_app(args.app), operator()
+    if only_programs(app):
+        fail(f"nobody signs in to {app['title']}. Only programs use it")
     if "roles" not in app:
         fail(f"everyone with an account can use {app['title']}")
     _, at = find(admin, args.name)

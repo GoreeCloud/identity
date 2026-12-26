@@ -43,7 +43,8 @@ const (
 	// How long a sign-in may take. Identity itself forgets it after this time.
 	signInTime = 30 * time.Minute
 
-	lastStep = "CONFIGURE_RECOVERY_AUTHN_CODES" // The last step of a first sign-in.
+	lastStep       = "CONFIGURE_RECOVERY_AUTHN_CODES" // The last step of a first sign-in.
+	newPasskeyStep = "webauthn-register-passwordless"
 )
 
 // A phone may close the browser while its owner looks something up. Cookies
@@ -169,7 +170,7 @@ func (e *entrance) signingIn(r *http.Request) bool {
 }
 
 // steps are the extra steps that an app or a page may ask for at a sign-in.
-var steps = map[string]bool{"UPDATE_PASSWORD": true, "webauthn-register-passwordless": true, lastStep: true}
+var steps = map[string]bool{"UPDATE_PASSWORD": true, newPasskeyStep: true, lastStep: true}
 
 // plainStart refuses a sign-in that asks for any other step, above all for removing
 // a sign-in method without My account's protection. It also refuses the ways to hand

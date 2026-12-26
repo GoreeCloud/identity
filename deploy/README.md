@@ -136,6 +136,7 @@ Then make the name lead to this server on your private network, add the generate
 - **The first time, it leads through a short setup:** who gets reports, the backup, the first person. Every step can be skipped. Three tips follow. The server keeps for each administrator that this was seen, so it does not begin again on another device. Settings, Support shows both again.
 - **It never opens to the internet.** `admin` accepts only private networks. The web server and the app both check the visitor's address. Everybody else sees one page that says so.
 - **Only administrators get in, and only with a passkey.** A password with a code is not enough. Only the command above makes somebody an administrator; the app cannot. Before each change it asks Identity again whether the sign-in, the role and the account still count.
+- **Without a passkey on this device,** the app stays shut and says what to do: use the passkey on a phone, or add one here on Identity's own page. A new passkey alone opens nothing; it has to be used once. Nobody else learns whether an account has a passkey.
 - **Heavy steps need the passkey again** if its last use was more than 10 minutes ago: adding a person, starting over, removing a passkey, changing apps, and changing who gets reports.
 - **It is a container of its own**, with a key of its own that may look after people and nothing else. The browser gets no key and no token. For a backup, a new check or a new address for reports it leaves a wish in a folder, and `identity.py wishes` on the machine does it. That command knows only these three.
 - **It writes down every change to an account:** name, username, email address, password, passkeys, recovery codes, apps. It compares Identity's own events with the accounts themselves once a minute. So a change without an event is still found, and is marked. If the record cannot be written, the app changes nothing.
@@ -155,6 +156,19 @@ Connect its container to `goreecloud-identity-services`. It then reaches Identit
 - **The web server decides by network.** That network has no published port and no internet access, so nobody outside can pretend to be a service.
 - **Services on that network can reach each other's open ports, and every site on your web server.** Connect only services that you trust with that.
 - A program that runs directly on the machine, not in a container, still uses the public address and a visitor's limit.
+
+## An app that only programs use
+
+GoreeCloud Database keeps the data of other apps. Nobody signs in to it, so it has no page and no place in My account.
+
+```sh
+python3 identity.py connect database --keys FOLDER --yes
+```
+
+- **The folder** holds the public halves of two keys, `database-api.json` and `database-check.json`. Make each with `client-key new --out FILE.key`, and keep the private half with the program that uses it.
+- **`database-api`** is Database's own API. It can only ask whether a token is still valid, and never gets one.
+- **`database-check`** is a test program. It may read and change rows only in the projects that Database's settings list for it.
+- **Another program** needs a line in the reviewed list, `apps.json`. `check` reports any that is not there.
 
 ## GoreeCloud Notify
 

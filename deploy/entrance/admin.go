@@ -68,6 +68,7 @@ type offered struct {
 type try struct {
 	nonce, verifier, to string
 	until               time.Time
+	adding              bool // The way there leads through making a passkey.
 }
 
 type sittingHere struct {
@@ -205,7 +206,7 @@ func hidden(text string) [32]byte { return sha256.Sum256([]byte(text)) }
 
 // leave sends the browser to Identity. The page's own address comes back in "to".
 func (a *admin) leave(w http.ResponseWriter, r *http.Request) {
-	id, one := random(), try{nonce: random(), verifier: random(), to: r.URL.Query().Get("to"), until: a.now().Add(tryLimit)}
+	id, one := random(), try{nonce: random(), verifier: random(), to: r.URL.Query().Get("to"), until: a.now().Add(tryLimit), adding: r.URL.Query().Has("add")}
 	if len(one.to) > 200 || strings.ContainsFunc(one.to, func(c rune) bool {
 		return !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-_=", c))
 	}) {
@@ -232,6 +233,9 @@ func (a *admin) leave(w http.ResponseWriter, r *http.Request) {
 		"state": {id}, "nonce": {one.nonce}, "code_challenge": {plainText.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"}}
 	if r.URL.Query().Has("again") {
 		query.Set("prompt", "login")
+	}
+	if one.adding {
+		query.Set("kc_action", newPasskeyStep)
 	}
 	w.Header().Set("Location", a.engine.issuer()+"/protocol/openid-connect/auth?"+query.Encode())
 	w.WriteHeader(http.StatusSeeOther)
@@ -269,7 +273,7 @@ func (a *admin) arrive(w http.ResponseWriter, r *http.Request) {
 		case errNotAllowed:
 			back("signed-out#not-allowed")
 		case errPasskey:
-			back("signed-out#passkey")
+			back("signed-out#" + a.without(r.Context(), person, one.adding && query.Get("kc_action_status") == "success"))
 		default:
 			back("signed-out#unavailable")
 		}
@@ -297,6 +301,18 @@ func (a *admin) arrive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back("")
+}
+
+// without says what somebody needs who came without a passkey. Only an administrator
+// gets this far, so it tells nobody else anything about an account.
+func (a *admin) without(ctx context.Context, person string, made bool) string {
+	if made {
+		return "passkey-ready"
+	}
+	if h, err := a.engine.human(ctx, person); err == nil && len(h.of(passkeyType)) == 0 {
+		return "no-passkey"
+	}
+	return "passkey"
 }
 
 // exchange turns the code into the account's fixed number. The answer comes straight
