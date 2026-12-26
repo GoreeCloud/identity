@@ -156,6 +156,15 @@ class Apps(unittest.TestCase):
         phone["optionalClientScopes"].append("offline_access")
         self.assertEqual(identity.app_state(live, "dav"), (None, ["dav-connect-android: optionalClientScopes"]))
 
+    def test_the_assistant_gets_its_two_rights_and_one_phone_app(self):
+        live = self.live("ai")
+        phone = next(c for c in live.answers["/clients"] if c["clientId"] == "ai-android")
+        self.assertEqual((phone["redirectUris"], phone["optionalClientScopes"]),
+                         (["com.goreecloud.ai.preview.connected:/signed-in"], ["ai.data.read", "ai.data.write", "offline_access"]))
+        self.assertTrue(phone["publicClient"])
+        phone["optionalClientScopes"].append("notify.inbox.read")
+        self.assertEqual(identity.app_state(live, "ai"), (None, ["ai-android: optionalClientScopes"]))
+
     def test_apps_do_not_share_names(self):
         names = [n for app in self.apps.values() for n in (*app["clients"], *app["scopes"])]
         self.assertEqual(len(names), len(set(names)))

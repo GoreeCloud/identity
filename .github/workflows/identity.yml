@@ -286,6 +286,21 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = 1a8f030e81d7a82de9741f4454b43a8721d8c402
           PATH="$(dirname "$PYTHON"):$PATH" ci/setup.sh "$RUNNER_TEMP/dav"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/ai
+          ref: dd6ff639171dbb3ecc7e8b4079a01a0df0b6fc27
+          path: .ai-review
+          persist-credentials: false
+      - name: Prepare the pinned AI server
+        working-directory: .ai-review
+        env:
+          PYTHON: ${{ steps.dav-python.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = dd6ff639171dbb3ecc7e8b4079a01a0df0b6fc27
+          "$PYTHON" -m venv "$RUNNER_TEMP/ai"
+          "$RUNNER_TEMP/ai/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-test.txt
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -307,6 +322,8 @@ jobs:
           IDENTITY_CI_OPEN_SYNC_PROGRAMS: ${{ runner.temp }}/open-sync
           IDENTITY_CI_DAV_CHECKOUT: ${{ github.workspace }}/.dav-review
           IDENTITY_CI_DAV_PYTHON: ${{ runner.temp }}/dav/test/bin/python
+          IDENTITY_CI_AI_CHECKOUT: ${{ github.workspace }}/.ai-review
+          IDENTITY_CI_AI_PYTHON: ${{ runner.temp }}/ai/bin/python
         run: python3 tools/smoke.py
       - name: MariaDB authentication, persistence and isolated recovery
         env:
@@ -323,6 +340,8 @@ jobs:
           IDENTITY_CI_OPEN_SYNC_PROGRAMS: ${{ runner.temp }}/open-sync
           IDENTITY_CI_DAV_CHECKOUT: ${{ github.workspace }}/.dav-review
           IDENTITY_CI_DAV_PYTHON: ${{ runner.temp }}/dav/test/bin/python
+          IDENTITY_CI_AI_CHECKOUT: ${{ github.workspace }}/.ai-review
+          IDENTITY_CI_AI_PYTHON: ${{ runner.temp }}/ai/bin/python
         run: python3 tools/smoke-mariadb.py
       - name: Rehearse the private trial
         env:

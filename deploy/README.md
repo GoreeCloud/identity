@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.9 |
+| Internal document revision | rev.10 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-26T10:38:43+00:00 |
+| Last edited | 2026-12-26T23:47:00+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -193,6 +193,22 @@ python3 identity.py connect dav --keys FOLDER --yes     # FOLDER holds dav-api.j
 - **The token** names only DAV, lasts 5 minutes, and allows only `dav.devices.manage`. DAV asks Identity about it each time.
 - **An account here is not yet an account in DAV.** The person who runs DAV links the two with DAV's own admin tool.
 - **After `disconnect`, phones keep syncing** with the passwords that they already have. End those in DAV.
+
+## GoreeCloud AI
+
+A person's chats, projects, files, agents and tasks, kept on your own GoreeCloud AI server and the same on every phone.
+
+```sh
+python3 identity.py connect ai --keys FOLDER --yes     # FOLDER holds ai-api.json, the public key of the AI server
+```
+
+`python3 -m goreecloud_ai server … make-identity-key FILE` makes that key on the AI server and shows its public half.
+
+- **The phone app has no key.** It learns the person's account name for its own pages. The AI server gets no name or address from Identity, only a number that stays the same.
+- **The token** names only the AI server, lasts 5 minutes, and allows only `ai.data.read` and `ai.data.write`. The AI server asks Identity about it each time, so signing out works at once.
+- **The phone app stays signed in** until it was not used for 30 days, or until the person ends it.
+- **The package name is the one of the development app.** When the app gets its final name, this record changes with it.
+- **After `disconnect`, what people saved stays on the AI server.** Remove it there.
 
 ## An app for the people you choose
 

@@ -166,5 +166,34 @@
         ]
       }
     }
+  },
+  "ai": {
+    "title": "GoreeCloud AI",
+    "about": "Your assistant",
+    "may": [
+      "show the person's account name",
+      "read and change that person's own chats, projects and other things in GoreeCloud AI, and nothing else",
+      "stay signed in on the phone, until 30 days without use"
+    ],
+    "scopes": [
+      "ai.data.read",
+      "ai.data.write"
+    ],
+    "clients": {
+      "ai-api": {
+        "kind": "api",
+        "service": "ai"
+      },
+      "ai-android": {
+        "kind": "phone",
+        "package": "com.goreecloud.ai.preview.connected",
+        "callback": "/signed-in",
+        "account_name": true,
+        "scopes": [
+          "ai.data.read",
+          "ai.data.write"
+        ]
+      }
+    }
   }
 }
