@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +30,7 @@ class IdentityActivity : ComponentActivity() {
     private val model: IdentityModel by viewModels()
     private var asked: ((Boolean) -> Unit)? = null
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { asked?.invoke(it); asked = null }
+    private val picture = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { model.chose(it) }
     private val lockScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (it.resultCode == RESULT_OK) model.unlocked() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,7 +67,7 @@ class IdentityActivity : ComponentActivity() {
         { browse(it) },
         { app -> try { startActivity(opens(this, app)) } catch (_: ActivityNotFoundException) { model.problem = "Nothing on this phone opens ${app.title}." } },
         { getSystemService(AppWidgetManager::class.java).run { isRequestPinAppWidgetSupported && requestPinAppWidget(ComponentName(this@IdentityActivity, PrintWidget::class.java), null, null) } },
-        identity.screenshots)
+        identity.screenshots) { model.choosing(); picture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
     /** Android itself asks for the fingerprint, face or PIN. This app only hears yes or no. */
     private fun unlock() {

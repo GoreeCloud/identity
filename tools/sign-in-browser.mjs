@@ -181,6 +181,12 @@ const actions = {
         return see(page);
     },
     // Fills fields, then presses. Marks the page first, so that "the same page again" is noticed.
+    async choose({ name, selector, file }) {
+        const page = pages.get(name);
+        const { result } = await page.send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(selector)})` });
+        await page.send("DOM.setFileInputFiles", { files: [file], objectId: result.objectId });
+        return {};
+    },
     async press({ name, fields = {}, selector, text }) {
         const page = pages.get(name);
         await count(page);

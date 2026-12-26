@@ -45,6 +45,7 @@ internal class Keeper(private val app: IdentityApp, private val http: Http, priv
     @Volatile private var tokens: Tokens? = vault.session?.let { Tokens(signIn, null, it, { s -> vault.session = s }) }
     @Volatile var seen: Seen? = vault.seen?.let { try { readSeen(parseObject(it)) } catch (_: Exception) { null } }
         private set
+    @Volatile var photo: Photo? = vault.photo?.let(Photo::load); private set
     val signedIn: Boolean get() = tokens != null
     val server: String? get() = tokens?.held?.origin?.removePrefix("https://")
     private fun door() = Door(http, tokens ?: fail("session", "You are signed out. Sign in again."))
@@ -74,6 +75,8 @@ internal class Keeper(private val app: IdentityApp, private val http: Http, priv
         val text = door().look()
         val now = readSeen(text)
         vault.seen = text.toString()
+        // Without the photo everything else still works.
+        if (now.me.photo != (photo?.at ?: 0)) try { put(if (now.me.photo == 0L) null else Photo(now.me.photo, door().photo())) } catch (e: Trouble) { if (e.code == "session") throw e }
         seen = now
         // What was there before this phone was signed in waits in the app. It is no news.
         if (first) choices.told = now.open.map { it.id }.toSet()
@@ -84,8 +87,9 @@ internal class Keeper(private val app: IdentityApp, private val http: Http, priv
     fun <T> act(what: Door.() -> T): T = checking { door().what() }
     private fun <T> checking(what: () -> T): T = try { what() } catch (e: Trouble) { if (e.code == "session") forget(); throw e }
 
+    private fun put(next: Photo?) { vault.photo = next?.save(); photo = next }
     private fun forget() {
-        tokens = null; seen = null
+        tokens = null; seen = null; put(null)
         vault.session = null; vault.pending = null; vault.seen = null
         choices.told = emptySet()
         Watch.end(app); Alerts.clear(app); Widgets.draw(app)

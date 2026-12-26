@@ -14,9 +14,9 @@ android {
         applicationId = "com.goreecloud.identity"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
+        versionCode = 2
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionName = "0.1.0-dev"
+        versionName = "0.2.0-dev"
         buildConfigField("String", "DEFAULT_SERVER", "\"$identityServer\"")
     }
     // The invented server is for the tests and for looking at the screens. It is in no release.
