@@ -101,6 +101,9 @@ private val SECOND = listOf(true, true, true, false, false)
 @Composable private fun ColumnScope.Push() = Spacer(Modifier.weight(1f).heightIn(min = 24.dp))
 @Composable private fun Gap(n: Int) = Spacer(Modifier.height(n.dp))
 @Composable private fun ColumnScope.Middle(width: Dp, lines: List<Boolean>?, label: String, top: Dp = 48.dp) = Print(lines, width, label, Modifier.padding(top = top).align(Alignment.CenterHorizontally))
+/** The print of the person who is signed in. Right after signing in, it closes around that person's picture first. */
+@Composable private fun ColumnScope.Mine(model: IdentityModel, me: Me?, width: Dp, lines: List<Boolean>?, label: String, top: Dp) =
+    if (model.met && me != null) Meeting(me.name.ifEmpty { me.username }, model.photo, width, label, Modifier.padding(top = top).align(Alignment.CenterHorizontally), model::greeted) { Print(lines, width, label) } else Middle(width, lines, label, top)
 @Composable private fun Brand(end: @Composable () -> Unit = {}) = Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Tile(36.dp); Words("Identity", 17, 24, weight = Half, modifier = Modifier.weight(1f)); end() }
 @Composable private fun Head(model: IdentityModel) = Brand {
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Open settings and profile", role = Role.Button) { model.open(Page.Settings) }.semantics { contentDescription = "Settings and profile" }, Alignment.Center) {
@@ -145,7 +148,10 @@ private val SECOND = listOf(true, true, true, false, false)
                     }
                     Plain("Back", enabled = !model.busy) { model.problem = null; model.step = Setup.WELCOME }
                 }
-                Setup.SIGN_IN -> {
+                Setup.SIGN_IN -> if (model.parted && !model.again) {
+                    Brand(); Resting(226.dp, "The lines of your print are at rest", Modifier.padding(top = 48.dp).align(Alignment.CenterHorizontally)); Title("You are signed out", 34, 40.dp); Lead("This app needs your passkey again."); Said(model); Push()
+                    Main(if (model.busy) "One moment" else "Sign in again", 26.dp, true, !model.busy) { model.leave(Step.SignIn) }; Plain("My passkey is on another phone", enabled = !model.busy) { model.problem = null; model.step = Setup.OTHER_PHONE }
+                } else {
                     StepBar(model, 2); Middle(226.dp, if (me != null) me.lines.mapIndexed { i, on -> on && i < 3 } else FIRST, "One line of your print is lit", 20.dp); Push()
                     Title("Sign in with your fingerprint, face or PIN", 34)
                     if (model.again) { Lead("You are signed in as ${me?.username}. This phone can have a passkey of its own, so that it lets you in by itself."); Main("Go on", 26.dp) { model.step = Setup.ALERTS }; Plain("Add a passkey on this phone") { model.leaveSetup(); model.leave(Step.Passkey) } } else {
@@ -160,7 +166,7 @@ private val SECOND = listOf(true, true, true, false, false)
                     Note("No passkey at all? Sign in with your password and a recovery code. Then add a passkey here.", 14.dp)
                 }
                 Setup.ALERTS -> {
-                    StepBar(model, 3); Middle(226.dp, SECOND, "Three lines of your print are lit", 20.dp); Push(); Title("Know when your account changes", 34)
+                    StepBar(model, 3); Mine(model, me, 226.dp, SECOND, "Three lines of your print are lit", 20.dp); Push(); Title("Know when your account changes", 34)
                     Lead("A new passkey, a new password, a new device: this phone tells you, and asks if it was you. The lock screen shows no details.")
                     Main("Turn on alerts", 26.dp) { doors.askForAlerts { model.alertsChosen(it) } }; Plain("Not now") { model.alertsChosen(false) }
                 }
@@ -254,7 +260,7 @@ private val SECOND = listOf(true, true, true, false, false)
 }
 @Composable private fun ColumnScope.You(model: IdentityModel, doors: Doors) {
     val me = model.seen?.me ?: return Waiting(model)
-    Middle(208.dp, me.lines, if (me.complete) "Your print is complete" else "A line of your print is dark", 26.dp)
+    Mine(model, me, 208.dp, me.lines, if (me.complete) "Your print is complete" else "A line of your print is dark", 26.dp)
     if (model.tip == 0) { Gap(44); Tip(model, "Every line has a meaning", "The lines show your password, your passkeys and your recovery codes. If one goes dark, the words below say what is missing.", null) }
     Hello(model, me); Gap(38); Ways(model, me)
     if (me.apps.isNotEmpty()) { Gap(38); Apps(me, doors) }
@@ -287,7 +293,7 @@ private val SECOND = listOf(true, true, true, false, false)
         CompositionLocalProvider(LocalShade provides Dark) {
             // Android has one color for the clock and the signs beside it, so the dark side starts below them.
             Column(Modifier.weight(.46f).fillMaxHeight().windowInsetsPadding(WindowInsets.statusBars).background(Dark.ground).verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)).padding(start = 140.dp, end = 40.dp, top = 16.dp, bottom = 32.dp)) {
-                Brand(); if (me != null) { Middle(280.dp, me.lines, if (me.complete) "Your print is complete" else "A line of your print is dark", 44.dp); Hello(model, me) } else Waiting(model)
+                Brand(); if (me != null) { Mine(model, me, 280.dp, me.lines, if (me.complete) "Your print is complete" else "A line of your print is dark", 44.dp); Hello(model, me) } else Waiting(model)
                 if (me != null && model.tip == 0) { Gap(36); Tip(model, "Every line has a meaning", "The lines show your password, your passkeys and your recovery codes. If one goes dark, the words say what is missing.", null) }
             }
         }

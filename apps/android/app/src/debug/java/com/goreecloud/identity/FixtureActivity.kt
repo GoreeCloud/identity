@@ -17,7 +17,7 @@ class FixtureActivity : Activity() {
         val server = FixtureServer(scene)
         val vault = FixtureVault { state -> Handler(Looper.getMainLooper()).postDelayed({ app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$REDIRECT?code=fixture&state=$state&kc_action_status=success")).setPackage(packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }, 2500) }
         server.nonce = { vault.pending?.nonce ?: vault.last }
-        app.choices.apply { server_(""); ready = scene != "setup"; tip = intent.getIntExtra("tip", TIPS); lock = intent.getBooleanExtra("lock", false); details = intent.getBooleanExtra("details", false); told = emptySet(); if (intent.hasExtra("alerts")) alerts = intent.getBooleanExtra("alerts", false) }
+        app.choices.apply { server_(if (scene == "setup") "" else "identity.example.org"); ready = scene != "setup"; tip = intent.getIntExtra("tip", TIPS); lock = intent.getBooleanExtra("lock", false); details = intent.getBooleanExtra("details", false); told = emptySet(); if (intent.hasExtra("alerts")) alerts = intent.getBooleanExtra("alerts", false) }
         if (scene != "setup") vault.session = Session("https://identity.example.org", "robin", "", "r", 0, 0)
         app.keeper = Keeper(app, server, vault, app.choices)
         if (intent.getBooleanExtra("widgets", false) || scene != "setup") Thread { try { app.keeper.look() } catch (_: Trouble) { }; if (scene == "offline") server.down = true }.apply { start(); join(3000) }

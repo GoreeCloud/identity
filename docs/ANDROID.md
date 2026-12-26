@@ -29,6 +29,10 @@ It looks when it is opened, after each step, and about every 15 minutes while th
 
 The person chooses a picture with Android's own chooser, so the app needs no permission and sees no other picture. It places and cuts the picture itself, in memory, and sends only the finished square. The server draws it anew. The app keeps the photo encrypted, like everything else.
 
+## Identity's own movements
+
+After signing in, a line of light goes up the print, its lines light up, and they close into a ring around the person's picture. Then the print comes back. After signing out, the lines go to rest, from the outside in. Both are in `Moves.kt` and need no file from outside. Each plays once. The page below is complete from the start. When Android's animations are off, the finished ring shows for a moment, and the lines simply are at rest.
+
 ## Widgets
 
 Print (small and wide), Changes and Apps. Each has a state for "not signed in", "no connection", "nothing to show" and "needs you".

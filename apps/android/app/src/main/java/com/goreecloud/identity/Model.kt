@@ -60,6 +60,10 @@ internal class IdentityModel(app: Application) : AndroidViewModel(app) {
     var outside by mutableStateOf<String?>(null)
     var tip by mutableIntStateOf(choices.tip); private set
     var again by mutableStateOf(false); private set
+    /** Somebody has just signed in, and Identity's own movement has not been shown yet. */
+    var met by mutableStateOf(false); private set
+    /** Signed out here, by the person's own wish. */
+    var parted by mutableStateOf(false); private set
     var alerts by mutableStateOf(choices.alerts); private set
     var lock by mutableStateOf(choices.lock); private set
     var details by mutableStateOf(choices.details); private set
@@ -127,7 +131,7 @@ internal class IdentityModel(app: Application) : AndroidViewModel(app) {
         val inside = keeper.signedIn
         abroad = false
         work({ val a = keeper.arrive(answer); keeper.look(!inside); a }) { a ->
-            online = true
+            online = true; parted = false; met = !inside
             if (!inside) { if (choices.ready) enter() else { phase = Phase.Setup; step = Setup.ALERTS } } else {
                 phase = Phase.Inside
                 if (a.done && a.then.isEmpty()) notice = "Done."
@@ -169,7 +173,8 @@ internal class IdentityModel(app: Application) : AndroidViewModel(app) {
     fun removePhoto() = work({ keeper.act { removePhoto() }; keeper.look() }) { online = true; notice = "Your photo is removed." }
     fun signOut(place: Place) = work({ keeper.act { signOut(place.id) }; keeper.look() }) { online = true; notice = "Signed out: ${place.title}." }
     fun signOutOthers() = work({ keeper.act { signOutOthers() }; keeper.look() }) { online = true; pages = emptyList(); notice = "Every other device is signed out." }
-    fun signOutHere() = work({ keeper.signOut() }) { phase = Phase.Setup; step = Setup.SIGN_IN; pages = emptyList(); online = true }
+    fun signOutHere() = work({ keeper.signOut() }) { phase = Phase.Setup; step = Setup.SIGN_IN; pages = emptyList(); online = true; address = choices.server; parted = true; met = false }
+    fun greeted() { met = false }
 
     fun choose(alerts: Boolean = this.alerts, lock: Boolean = this.lock, details: Boolean = this.details, glass: Boolean = this.glass) {
         this.alerts = alerts; this.lock = lock; this.details = details; this.glass = glass
