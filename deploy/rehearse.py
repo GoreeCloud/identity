@@ -225,7 +225,7 @@ class Browsers:
         self.on(name, SIGNED_IN)
 
     def comes_back(self, name, like, limit=60):
-        """After a database crash, the engine may first answer with an error from a lost connection."""
+        """The engine itself needs some time until it answers again."""
         began, attempt = time.monotonic(), 0
         while True:
             attempt += 1
@@ -235,6 +235,24 @@ class Browsers:
             if "timeout" not in seen:
                 return print(f"     {name}: signed in at attempt {attempt}, {time.monotonic() - began:.0f}s after it was ready again", flush=True)
             assert time.monotonic() - began < limit, seen
+
+
+def hold_connections():
+    """Many ask at once, so that Identity keeps several connections to its database."""
+    admin, wrong = identity.operator(), []
+
+    def ask():
+        try:
+            for _ in range(5):
+                admin.sign_in()
+        except Exception as error:
+            wrong.append(error)
+    many = [threading.Thread(target=ask) for _ in range(12)]
+    for one in many:
+        one.start()
+    for one in many:
+        one.join()
+    assert not wrong, wrong
 
 
 def ask_entrance(path, method="GET", address="198.51.100.7", port=8080):
@@ -1545,6 +1563,8 @@ def people(web, on, install, restart_docker, shield):
     passed("the machine's key can be replaced, and the old one stops working")
 
     for part in identity.PARTS:
+        if part == "database":
+            hold_connections()
         pid = int(docker("inspect", "-f", "{{.State.Pid}}", f"{identity.PROJECT}-{part}-1"))
         os.kill(pid, signal.SIGKILL)
         for _ in range(60):
@@ -1554,6 +1574,10 @@ def people(web, on, install, restart_docker, shield):
         else:
             raise AssertionError(part + " did not start again")
         identity.healthy()
+        if part == "database":
+            admin = identity.operator()
+            for _ in range(20):  # Fails at the first error, as a person would see it.
+                admin.sign_in()
         on.comes_back(f"after a {part} crash", "new phone")
     if restart_docker:
         docker("update", "--restart", "unless-stopped", WEB)

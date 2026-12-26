@@ -271,7 +271,7 @@ Some password apps save a new passkey but never tell the browser. The page would
 - **Real devices, screen readers** and a public certificate. The rehearsal uses its own certificate authority.
 - **An upgrade to a different version.** Only the steps were rehearsed, with one version.
 - **Apps.** Adding one needs a separate, reviewed step. Services on the same server were rehearsed with the machine's own key, not with a real app.
-- **Database crashes.** Identity recovers by itself, but visitors may see an error page for up to about 20 seconds.
+- **Database restarts or crashes.** Identity recovers by itself. Visitors may see an error page while the database starts again, usually for a few seconds. Whoever comes after that gets no error.
 - **A patient or large attack.** Someone who knows a username can still pause that account now and then, passkey included: with patience from one address, or faster from many. The account stays safe, but its owner may have to wait up to 15 minutes. `unpause` ends it at once.
 - **A household shares one internet address**, so everyone at home shares the 8 password tries. That matters mainly when several people set up their accounts on the same evening.
 - **Machines without systemd**, or where this account may not keep timers running. There, `start` says so, and `expire` has to be run some other way.

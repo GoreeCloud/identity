@@ -38,6 +38,9 @@ services:
     pull_policy: never
     environment:
       JAVA_OPTS_KC_HEAP: "-Xms256m -Xmx768m"
+      # Test a connection to the database before using it. Otherwise the first people after
+      # a restart of the database get an error from connections that ended with it.
+      QUARKUS_DATASOURCE_JDBC_VALIDATE_ON_BORROW: "true"
       # Believe the entrance about a visitor's address, and nobody else.
       KC_PROXY_TRUSTED_ADDRESSES: "${IDENTITY_PROXIES:?}"
     volumes:
