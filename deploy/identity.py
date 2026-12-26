@@ -38,6 +38,8 @@ SPACE, TITLE, PAGE, OPERATOR = "personal", "GoreeCloud Identity", "identity-page
 ADMIN, KEEPER, ADMINISTRATOR = "identity-admin", "identity-admin-keeper", "administrator"
 WISHES = ("backup", "check", "contact")
 ACCOUNT, ACCOUNT_ROLES, REMOVING = "identity-account", ("manage-account", "view-profile"), "delete_credential"
+# My account as an app on a phone.
+PHONE, PHONE_PACKAGE = "identity-android", "com.goreecloud.identity"
 # How the engine's sign-in pages look. The files are in theme/.
 THEME = "goreecloud"
 # Enough to look after people. Not enough to change the account rules or add an app.
@@ -98,7 +100,8 @@ def compose(*args, extra=None, **kwargs):
            "ADMIN_SETTINGS": json.dumps(admin_settings()) if own else "", "IDENTITY_UID": str(os.getuid()), "IDENTITY_GID": str(os.getgid()), "IDENTITY_STATE": str(state()),
            "IDENTITY_IMAGE": IMAGE, "ENTRANCE_IMAGE": ENTRANCE_IMAGE, "IDENTITY_NETWORK": NETWORK, "IDENTITY_INSIDE": INSIDE,
            "IDENTITY_HOST": settings()["host"], "IDENTITY_SPACE": SPACE,
-           "IDENTITY_CONTACT": settings().get("contact", ""), "IDENTITY_APPS": json.dumps(shown_apps()), "IDENTITY_PROXIES": ",".join(addresses(INSIDE)), **(extra or {})}
+           "IDENTITY_CONTACT": settings().get("contact", ""), "IDENTITY_APPS": json.dumps(shown_apps()), "IDENTITY_PROXIES": ",".join(addresses(INSIDE)),
+           "IDENTITY_RECORD": "http://admin-inside:8092/" if settings().get("admin") else "", **(extra or {})}
     return run("docker", "compose", "-p", PROJECT, "-f", HOME / "compose.yaml", *args, env=env, timeout=900, **kwargs)
 
 
@@ -390,39 +393,49 @@ def put_operator(admin, name, public):
         admin(f"{at}/{holder}/clients/{rights['id']}", payload=roles, expected=(204,))
 
 
-def account_roles(admin):
-    """The roles that My account's token may carry, by client: looking after oneself, and the person's own roles in apps."""
+def own_records():
+    """My account in the browser, and the same as an app on a phone."""
+    library()
+    from service_access import build_account_page, build_account_phone
+    return {ACCOUNT: {**build_account_page(ACCOUNT, settings()["host"]), "name": "My account", "enabled": True},
+            PHONE: {**build_account_phone(PHONE, PHONE_PACKAGE, "/signed-in"), "name": "Identity on the phone", "enabled": True}}
+
+
+def account_roles(admin, own):
+    """The roles that such a token may carry, by client: looking after oneself, and the person's own roles in apps."""
     clients = {c["clientId"]: c for c in admin.get("/clients")}
     wanted = {"account": set(ACCOUNT_ROLES), **{people_client(app): set(app["roles"].values()) for app in approved_apps().values() if "roles" in app and people_client(app) in clients}}
-    mine = clients.get(ACCOUNT)
+    mine = clients.get(own)
     held = {name: {r["name"] for r in admin.get(f"/clients/{mine['id']}/scope-mappings/clients/{c['id']}")} for name, c in clients.items()} if mine else {}
     return clients, wanted, {name: roles for name, roles in held.items() if roles}
 
 
 def account_differences(admin):
-    library()
-    from service_access import build_account_page
-    clients, wanted, held = account_roles(admin)
-    if ACCOUNT not in clients:
-        return ["missing"]
-    found = unlike({**build_account_page(ACCOUNT, settings()["host"]), "name": "My account", "enabled": True}, clients[ACCOUNT])
-    return found + (["roles"] if wanted != held else [])
+    problems = []
+    for own, record in own_records().items():
+        clients, wanted, held = account_roles(admin, own)
+        found = unlike(record, clients[own]) + (["roles"] if wanted != held else []) if own in clients else ["missing"]
+        problems += [("" if own == ACCOUNT else "on the phone: ") + what for what in found]
+    return problems
 
 
 def put_account(admin):
-    """Create My account's record, or bring it up to date."""
-    library()
-    from service_access import build_account_page
-    at, record = "/" + SPACE, {**build_account_page(ACCOUNT, settings()["host"]), "name": "My account", "enabled": True}
+    """Create the records of My account, or bring them up to date."""
+    for own, record in own_records().items():
+        put_own(admin, own, record)
+
+
+def put_own(admin, own, record):
+    at = "/" + SPACE
     clients = {c["clientId"]: c for c in admin.get("/clients")}
-    if ACCOUNT in clients and unlike(record, clients[ACCOUNT]):
-        admin(f"{at}/clients/{clients[ACCOUNT]['id']}", method="DELETE", expected=(204,))
-        del clients[ACCOUNT]
-    if ACCOUNT not in clients:
+    if own in clients and unlike(record, clients[own]):
+        admin(f"{at}/clients/{clients[own]['id']}", method="DELETE", expected=(204,))
+        del clients[own]
+    if own not in clients:
         admin(at + "/clients", payload=record, expected=(201,))
-    clients, wanted, held = account_roles(admin)
+    clients, wanted, held = account_roles(admin, own)
     for name in {*wanted, *held}:
-        where = f"/clients/{clients[ACCOUNT]['id']}/scope-mappings/clients/{clients[name]['id']}"
+        where = f"/clients/{clients[own]['id']}/scope-mappings/clients/{clients[name]['id']}"
         roles = {r["name"]: r for r in admin.get(f"/clients/{clients[name]['id']}/roles")}
         if surplus := held.get(name, set()) - wanted.get(name, set()):
             admin(at + where, method="DELETE", payload=[roles[r] for r in sorted(surplus)], expected=(204,))
@@ -544,6 +557,7 @@ def admin_app(args):
         if now.get("admin"):
             compose("rm", "--force", "--stop", "admin")
         remember(admin=None)
+        compose("up", "--detach", "--no-build")  # The entrance stops asking for the record.
         (HOME / "identity-admin.caddy").unlink(missing_ok=True)
         state("admin-key/admin.key").unlink(missing_ok=True)
         unschedule_wishes()
@@ -1332,7 +1346,7 @@ def findings():
     problems = areas["apps"]
     if settings().get("apps", {}) != connected_apps(admin):
         problems.append("My account shows other apps than are connected: update-rules corrects that")
-    apps, known = [], {PAGE, ACCOUNT, OPERATOR, ADMIN, KEEPER, "account", "broker", "realm-management", *UNUSED_CLIENTS}
+    apps, known = [], {PAGE, ACCOUNT, PHONE, OPERATOR, ADMIN, KEEPER, "account", "broker", "realm-management", *UNUSED_CLIENTS}
     for name, app in approved_apps().items():
         if found := app_state(admin, name):
             senders = [c for c in records if c["clientId"] not in app["clients"] and "senders" in app and is_sender(app, c)]

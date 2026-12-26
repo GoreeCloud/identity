@@ -71,6 +71,8 @@ services:
       ENTRANCE_APPS: '${IDENTITY_APPS:-}'
       # Only from there does anybody ask from which device a sign-in came.
       ENTRANCE_INSIDE: "${IDENTITY_PROXIES:?}"
+      # The record of changes, if the admin app is switched on. A person sees only the own ones.
+      ENTRANCE_RECORD: "${IDENTITY_RECORD:-}"
       GOMEMLIMIT: 48MiB
     networks:
       inside: {aliases: [entrance-inside]}
@@ -102,12 +104,14 @@ services:
       ADMIN_SETTINGS: '${ADMIN_SETTINGS:-}'
       # A name of its own there, because both also meet on the web server's network.
       ADMIN_DEVICES: http://entrance-inside:8082/
+      # Only from there does anybody ask for a person's own changes.
+      ADMIN_INSIDE: "${IDENTITY_PROXIES:?}"
       GOMEMLIMIT: 96MiB
     volumes:
       - "${IDENTITY_STATE:?}/admin:/admin"
       - "${IDENTITY_STATE:?}/admin-key:/run/admin:ro"
     networks:
-      inside: {}
+      inside: {aliases: [admin-inside]}
       ingress: {aliases: [goreecloud-identity-admin]}
     mem_limit: 128m
     pids_limit: 64

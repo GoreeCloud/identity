@@ -59,6 +59,11 @@ function received({ data }) {
     if (message.method === "Network.requestWillBeSent") page.asked.set(requestId, message.params.request.url.split("?")[0]);
     if (message.method === "Network.responseReceived" && response.status >= 400) page.trouble.push(`${response.status} ${response.url.split("?")[0]}`);
     if (message.method === "Network.loadingFailed" && !canceled) page.trouble.push(`${errorText} ${page.asked.get(requestId)}`);
+    if (message.method === "Network.responseReceivedExtraInfo" && page.app) {
+        // No browser opens an app's own address here. The answer that names it is enough.
+        const [, at] = Object.entries(message.params.headers).find(([name]) => name.toLowerCase() === "location") ?? [];
+        if (at?.startsWith(page.app)) page.landed = at;
+    }
     if (message.method === "Fetch.requestPaused") {
         if (page.without && message.params.request.url.startsWith(page.without)) {
             page.without = undefined;
@@ -117,17 +122,17 @@ const actions = {
     // altered: a browser that uses that device's key directly and reports "present", which means
     // no fingerprint, face or PIN, "verified", or "copied", which is verified but with an old
     // use counter. Only the server is left to refuse.
-    // catches: another address whose visits this browser only reports.
+    // catches: another address whose visits this browser only reports. It may belong to an app on a phone.
     // without: a file that does not arrive the first time, as when a phone changes its network.
     // silent: the first request for a new passkey gets no answer at all, as with some password apps.
     async open({ name, device = false, like, altered, silent = false, catches, without }) {
         const { browserContextId } = await send("Target.createBrowserContext");
         const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
         const { sessionId: session } = await send("Target.attachToTarget", { targetId, flatten: true });
-        const page = { name, session, without, altered, asked: new Map(), trouble: [], send: (method, params) => send(method, params, session) };
+        const page = { name, session, without, altered, app: catches?.startsWith("https:") ? undefined : catches, asked: new Map(), trouble: [], send: (method, params) => send(method, params, session) };
         pages.set(name, page);
         for (const domain of ["Page", "Runtime", "Network"]) await page.send(domain + ".enable");
-        await page.send("Fetch.enable", { patterns: [callback, ...(catches ? [catches] : []), ...(without ? [without] : [])].map(start => ({ urlPattern: start + "*" })) });
+        await page.send("Fetch.enable", { patterns: [callback, ...(catches?.startsWith("https:") ? [catches] : []), ...(without ? [without] : [])].map(start => ({ urlPattern: start + "*" })) });
         if (device || like) {
             await page.send("WebAuthn.enable");
             page.device = (await page.send("WebAuthn.addVirtualAuthenticator", { options: {

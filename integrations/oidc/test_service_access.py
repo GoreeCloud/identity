@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from service_access import api_id, build_account_page, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_scope, build_service_client
+from service_access import api_id, build_account_page, build_account_phone, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_scope, build_service_client
 
 SCOPE = "mesh.status.read"
 CALLBACK = "http://127.0.0.1:18772/callback"
@@ -266,6 +266,18 @@ class AccountPage(unittest.TestCase):
         # The page asks Identity for the name and the email address. No token holds them.
         self.assertEqual([m["name"] for m in page["protocolMappers"]], ["client-id", "account-audience", "roles", "sign-in-level"])
         self.assertEqual({m["config"].get("id.token.claim") for m in page["protocolMappers"]}, {"false"})
+
+    def test_the_same_on_a_phone(self):
+        page, phone = build_account_page("identity-account", "identity.example.org"), build_account_phone("identity-android", "org.example.identity", "/signed-in")
+        self.assertTrue(phone["publicClient"] and not phone["fullScopeAllowed"] and not phone["enabled"] and not phone["directAccessGrantsEnabled"])
+        self.assertEqual((phone["redirectUris"], phone["webOrigins"], phone["optionalClientScopes"], phone["attributes"]["pkce.code.challenge.method"]),
+                         (["org.example.identity:/signed-in"], [], ["offline_access"], "S256"))
+        # Its token says the same as the page's, apart from its own name.
+        self.assertEqual([m for m in phone["protocolMappers"] if m["name"] != "client-id"], [m for m in page["protocolMappers"] if m["name"] != "client-id"])
+        self.assertEqual(phone["attributes"]["access.token.lifespan"], page["attributes"]["access.token.lifespan"])
+        for package, callback in (("identity", "/signed-in"), ("org.example.identity", "signed-in"), ("https://example.org", "/x"), (None, "/x"), ("org.example.identity", "/*")):
+            with self.subTest(package), self.assertRaises(ValueError):
+                build_account_phone("identity-android", package, callback)
 
 
 if __name__ == "__main__":

@@ -265,6 +265,20 @@ def build_account_page(client_id, host):
     """
     client = build_client(client_id, "native", f"https://{host}/account/", f"https://{host}/signed-out")
     client["webOrigins"] = [f"https://{host}"]
+    return _for_the_account(client)
+
+
+def build_account_phone(client_id, package, callback):
+    """My account as an app on a phone. It has no key either, but it stays signed in."""
+    client = build_client(client_id, "native", _on_phone(package, callback)[0])
+    client["redirectUris"] = [_on_phone(package, callback)[1]]
+    client["optionalClientScopes"].append("offline_access")
+    return _for_the_account(client)
+
+
+def _for_the_account(client):
+    """The token is for the engine's account interface."""
+    client_id = client["clientId"]
     _token_policy(client)
     client["protocolMappers"] = [
         _client_id_claim(client_id),
