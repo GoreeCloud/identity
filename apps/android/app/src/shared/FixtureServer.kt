@@ -13,6 +13,7 @@ internal class FixtureServer(private val scene: String = "complete", private val
     var fresh = false
     var refuse: Int? = null
     var record = true
+    var photo: ByteArray? = null; var placed = 0L
     val asked = mutableListOf<String>()
     private val base = "https://identity.example.org/realms/personal"
     private val day = 86_400_000L
@@ -30,7 +31,7 @@ internal class FixtureServer(private val scene: String = "complete", private val
     private fun change(id: String, ago: Long, kind: String, by: String, about: String = "") = JSONObject().put("id", id).put("at", now() - ago).put("kind", kind).put("by", by).put("about", about)
     private fun said(status: Int, body: JSONObject) = Answer(status, "application/json", body.toString().toByteArray())
     private fun wrong(status: Int, why: String) = said(status, JSONObject().put("error", why))
-    private fun me() = JSONObject().put("username", "robin").put("first", "Robin").put("name", "Robin Morgan").put("email", "robin@example.org").put("contact", "alex@example.org").put("allCodes", 12)
+    private fun me() = JSONObject().put("username", "robin").put("first", "Robin").put("name", "Robin Morgan").put("email", "robin@example.org").put("contact", "alex@example.org").put("allCodes", 12).put("photos", true).put("photo", placed)
         .put("ways", JSONObject().put("passkeys", JSONArray(keys)).put("password", now() - 5 * day).put("codes", codes)).put("sessions", JSONArray(places))
         .put("apps", JSONArray(listOf(Triple("GoreeCloud Drive", "Your files", "drive"), Triple("GoreeCloud Notify", "Your alerts", "notify"), Triple("GoreeCloud Search", "Your private search", "search"))
             .map { (t, a, i) -> JSONObject().put("title", t).put("about", a).put("icon", i).put("url", "https://$i.example.org/") }))
@@ -57,6 +58,8 @@ internal class FixtureServer(private val scene: String = "complete", private val
             path.endsWith("/me") -> said(200, me())
             !record && (path.endsWith("/changes") || path.endsWith("-me")) -> wrong(404, "not-found")
             path.endsWith("/changes") -> said(200, list())
+            path.endsWith("/photo") -> if (ask.method == "GET") photo?.let { Answer(200, "image/jpeg", it) } ?: wrong(404, "not-found") else if (ask.headers["Content-Type"] != "image/jpeg" || ask.body!!.size > 512 * 1024) wrong(422, "photo") else { photo = ask.body; placed = now(); Answer(204, null) }
+            path.endsWith("/remove-photo") -> { photo = null; placed = 0; Answer(204, null) }
             path.endsWith("/it-was-me") -> { changes.first { it.getString("id") == id }.put("asks", false).put("mine", "yes"); said(200, list()) }
             path.endsWith("/not-me") -> if (!fresh) wrong(403, "sign-in-again") else {
                 val one = changes.first { it.getString("id") == id }.put("asks", false).put("mine", "no")

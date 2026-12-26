@@ -17,6 +17,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.parse
@@ -322,7 +323,7 @@ def install(args):
         if found not in ("", f"true {PROJECT}"):
             fail(f"a different network named {name} exists")
     os.umask(0o077)
-    for folder in (HOME, HOME / "bin", HOME / "lib", state(), state("database"), state("database-secrets"), state("identity"), state("handover"), state("admin"), state("admin/wishes"), state("admin/by-hand"), state("admin-key")):
+    for folder in (HOME, HOME / "bin", HOME / "lib", state(), state("database"), state("database-secrets"), state("identity"), state("handover"), state("admin"), state("admin/wishes"), state("admin/by-hand"), state("admin-key"), state("photos")):
         folder.mkdir(parents=True, mode=0o700)
     for name in DOCUMENTS:
         shutil.copyfile(SOURCE / name, HOME / name)
@@ -1114,12 +1115,39 @@ def end_first_passwords(admin, days=FIRST_PASSWORD_DAYS):
     return ended
 
 
+def forget_photos(admin):
+    """A photo goes with its account, whoever deleted that and however."""
+    here = {person["id"] for person in everyone(admin)}
+    for photo in state("photos").glob("*.jpg"):
+        if photo.stem not in here:
+            photo.unlink()
+
+
+def save_photos(target):
+    with tarfile.open(target, "w") as tar:
+        for photo in sorted(state("photos").glob("*.jpg")):
+            tar.add(photo, photo.name)
+
+
+def put_photos(source):
+    """Only what save_photos could have written. The time stays, because people see it."""
+    with tarfile.open(source) as tar:
+        for entry in tar:
+            if not entry.isreg() or not PHOTO.fullmatch(entry.name) or entry.size > 1 << 20:
+                fail("the photos in this backup are not as they should be")
+            path = state("photos", entry.name)
+            path.write_bytes(tar.extractfile(entry).read())
+            os.utime(path, (entry.mtime, entry.mtime))
+
+
 def expire(args):
     """Runs every hour, so it says nothing about anybody, and a stopped Identity is no error."""
     if not state("ready").exists() or run("docker", "inspect", f"{PROJECT}-identity-1", "--format", "{{.State.Health.Status}}", check=False).strip() != "healthy":
         print("Identity is not running. Nothing has changed.")
         return
-    print("Unused first passwords ended:", end_first_passwords(operator(), args.days))
+    admin = operator()
+    print("Unused first passwords ended:", end_first_passwords(admin, args.days))
+    forget_photos(admin)
     save_health()
 
 
@@ -1271,6 +1299,7 @@ def start_over(args):
 
 # The admin app's key and its record of changes, by their names in a backup.
 ADMIN_FILES = {"admin.key": "admin-key/admin.key", "changes.jsonl": "admin/changes.jsonl", "known.json": "admin/known.json", "guides.json": "admin/guides.json"}
+PHOTO = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jpg")
 
 
 def database(command, **kwargs):
@@ -1312,7 +1341,8 @@ def backup(args):
     for name_there, path in ADMIN_FILES.items():
         if state(path).exists():
             shutil.copyfile(state(path), part / name_there)
-    sums = {n: hashlib.sha256((part / n).read_bytes()).hexdigest() for n in ("identity.sql.gz", "operator.key", *ADMIN_FILES) if (part / n).exists()}
+    save_photos(part / "photos.tar")
+    sums = {n: hashlib.sha256((part / n).read_bytes()).hexdigest() for n in ("identity.sql.gz", "operator.key", "photos.tar", *ADMIN_FILES) if (part / n).exists()}
     private(part / "manifest.json", json.dumps({**settings(), "space": SPACE, "made": name, "sha256": sums}, indent=2))
     part.rename(BACKUPS / name)
     for old in saved()[:-KEEP_BACKUPS]:
@@ -1332,7 +1362,7 @@ def restore(args):
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     if (manifest["host"], manifest["space"]) != (here, SPACE):
         fail(f"this backup belongs to {manifest['host']}, and its passkeys work only there")
-    for name in ("identity.sql.gz", "operator.key", *(n for n in ADMIN_FILES if n in manifest["sha256"] or (folder / n).exists())):
+    for name in ("identity.sql.gz", "operator.key", *(n for n in ("photos.tar", *ADMIN_FILES) if n in manifest["sha256"] or (folder / n).exists())):
         if hashlib.sha256((folder / name).read_bytes()).hexdigest() != manifest["sha256"].get(name):
             fail(f"{name} is damaged")
     nothing_ended = untouched().exists() and untouched().read_text(encoding="utf-8") == folder.resolve().name and folder.resolve().parent == BACKUPS.resolve()
@@ -1342,6 +1372,8 @@ def restore(args):
     for name, path in ADMIN_FILES.items():
         if name in manifest["sha256"]:
             private(state(path), (folder / name).read_text(encoding="utf-8"))
+    if "photos.tar" in manifest["sha256"]:
+        put_photos(folder / "photos.tar")
     private(state("ready"), "")
     remember(**{name: manifest[name] for name in ("contact", "apps", "admin") if name in manifest})
     if settings().get("admin"):
