@@ -370,7 +370,9 @@ def check_account(web, on, other, word, codes, signed_in):
     tool("allow", "casey", "drive")
     assert re.search(r"Your apps\s+Drive\s+Your files", mine.open("casey phone", "Your apps")), "the new app is missing"
     text = mine.open("casey phone", "Report a security problem", "settings", "/account/#settings")
-    assert "casey@example.invalid" in text and "One you. Every app." in text and "no AI feature" in text, text
+    assert "Casey Made-Up" in text and "One you. Every app." in text and "no AI feature" in text, text
+    text = mine.open("casey phone", "Used to sign in", "profile", "/account/#profile")
+    assert "casey@example.invalid" in text and re.search(r"Username\s+casey", text) and "None yet" in text, text
     passed("a person sees the own sign-in methods, devices and only the apps that the owner allows")
 
     # Its script does not arrive. The page still offers a way out, and that works.
