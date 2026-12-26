@@ -1250,7 +1250,9 @@ def check_update(web, on, install, device, who, word, codes):
 
 def check_program_part(web, folder):
     """A program of the owner that uses an app of people: a key, an account of its own, one role, and nothing else."""
-    services, keys = web.services, folder.parent / "drive-keys"
+    # As above: a restart of Docker can give the web server another address there.
+    services = docker("inspect", WEB, "--format", '{{(index .NetworkSettings.Networks "' + identity.SERVICES + '").IPAddress}}')
+    keys = Path(folder) / "drive-keys"
     keys.mkdir(mode=0o700)
     tool("connect", "drive", "--host", APP_HOST, "--keys", keys, refused="drive-programs.json")
     (keys / "drive-programs.json").write_text(identity.run(identity.HOME / "bin/client-key", "new", "--out", keys / "drive-programs.key"))
