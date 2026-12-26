@@ -132,14 +132,15 @@ class Apps(unittest.TestCase):
 
     def live(self, name):
         app = self.apps[name]
-        host = None if identity.on_phone(app) else "app.example.org"
+        host = None if identity.only_programs(app) or identity.on_phone(app) else "app.example.org"
         return Live(*identity.app_records(app, host, {c: {"keys": [key(chr(65 + n))]} for n, c in enumerate(identity.with_keys(app))}), app.get("roles"))
 
     def test_every_app_in_the_list_can_be_built(self):
         for name, app in self.apps.items():
             self.assertTrue(app["title"] and app["may"] and app["about"])
-            self.assertTrue((identity.SOURCE / f"entrance/page/icons/{name}.svg").is_file(), "My account shows this app's icon")
-            self.assertEqual(identity.app_state(self.live(name), name), (None if identity.on_phone(app) else "app.example.org", []))
+            if not identity.only_programs(app):
+                self.assertTrue((identity.SOURCE / f"entrance/page/icons/{name}.svg").is_file(), "My account shows this app's icon")
+            self.assertEqual(identity.app_state(self.live(name), name), (None if identity.only_programs(app) or identity.on_phone(app) else "app.example.org", []))
             for scope in app["scopes"]:
                 self.assertTrue(any(how.get("service") == scope.split(".")[0] for how in app["clients"].values()), scope)
 
@@ -204,6 +205,45 @@ class Apps(unittest.TestCase):
                           "more in the token": {"protocolMappers": [{"name": "x", "protocolMapper": "y", "config": {"a": "b"}}]}}.items():
             with self.subTest(name):
                 self.assertFalse(identity.is_sender(app, live(**new)))
+
+    def test_an_app_that_only_programs_use(self):
+        app = self.apps["database"]
+        good = {client: {"keys": [key("A")]} for client in app["clients"]}
+        self.assertEqual(identity.with_keys(app), ["database-api", "database-check"])
+
+        def program(live):
+            return next(c for c in live.answers["/clients"] if c["clientId"] == "database-check")
+
+        def client(**new):
+            return lambda live: program(live).update(new)
+
+        # The engine adds a scope of its own for a program that signs in as itself.
+        live = self.live("database")
+        program(live)["defaultClientScopes"].append("service_account")
+        self.assertEqual(identity.app_state(live, "database"), (None, []))
+        self.assertEqual(identity.connected_apps(live), {}, "My account and the admin app do not offer it to people")
+
+        for name, change in {
+            "people sign in": client(standardFlowEnabled=True, redirectUris=["https://app.example.org/x"]), "a password in the app": client(directAccessGrantsEnabled=True),
+            "a public client": client(publicClient=True), "a shared secret": client(clientAuthenticatorType="client-secret"), "every right": client(fullScopeAllowed=True), "switched off": client(enabled=False),
+            "another permission": client(optionalClientScopes=[*app["scopes"], "databaseadmin.projects.write"]), "administration": client(defaultClientScopes=["basic", "service_account", "kc-admin-api"]),
+            "a longer token": lambda live: program(live)["attributes"].update({"access.token.lifespan": "86400"}), "more in the token": client(protocolMappers=[{"name": "x", "protocolMapper": "y", "config": {"a": "b"}}]),
+            "the API gets tokens of its own": lambda live: live.answers["/clients"][0].update(serviceAccountsEnabled=True),
+            "a scope for another service": lambda live: live.answers["/client-scopes"][0]["protocolMappers"][0]["config"].update({"included.client.audience": "other-api"}),
+            "a missing scope": lambda live: live.answers["/client-scopes"].pop(), "a missing program": lambda live: live.answers["/clients"].remove(program(live)),
+        }.items():
+            live = self.live("database")
+            change(live)
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "database")[1])
+
+        for host, keys in (("app.example.org", good), (None, {**good, "database-check": None}), (None, {**good, "database-api": {"keys": []}}), (None, {**good, "database-check": {"keys": [{**key("A"), "d": "x"}]}})):
+            with self.subTest(str(keys)[-60:]), self.assertRaises(ValueError):
+                identity.app_records(app, host, keys)
+        with self.assertRaises(ValueError):
+            identity.app_records({**app, "clients": {"another-name": app["clients"]["database-api"]}}, None, {"another-name": {"keys": [key("A")]}})
+        for name, other in self.apps.items():
+            self.assertEqual(identity.only_programs(other), name == "database", name)
 
     def test_an_app_behind_the_gate(self):
         def client(**new):

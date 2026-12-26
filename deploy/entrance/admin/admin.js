@@ -421,9 +421,44 @@ function setup(step) {
 const outside = (name, heading, words, ...more) => sheet(name, null, NONE, heading, words, more);
 const missing = () => outside("Not here", "This is not here", ["It may have changed in the meantime."], make("a", { href: "#", class: "main" }, "Go to People"));
 const unavailable = () => outside("Not available", "Identity is not available", ["Nothing has changed. Check your connection, or try again in a few minutes."], button("Try again", () => location.reload(), "main"));
+// A password with a code does not open this app, and each try with it uses up a code. So these pages lead to a passkey.
+const HERE = navigator.userAgentData?.mobile || /iPhone|Android.*Mobile/.test(navigator.userAgent) ? "phone" : /iPad|Android/.test(navigator.userAgent) ? "tablet" : "computer";
+const usePasskey = () => button("Sign in with a passkey", () => location.assign("/sign-in?again=1"), "main passkey");
+function refused(lit, { picture = () => print(lit), dim = false, ...given }) {
+    guide({ name: "Identity Admin", picture, ...given });
+    root.classList.add("door");
+    if (dim) root.querySelector(".print").classList.add("off");
+}
+const DOOR = {
+    passkey: () => refused(NONE, { dim: true, title: "Use your passkey", heading: "Use your passkey", words: ["This app opens only with a passkey. A password and a code are not enough here."], body: [usePasskey(),
+        section(`No passkey on this ${HERE}?`, lined(leads(HERE === "computer" ? "Use your phone" : "Use your other phone", "It scans a square code and lets you in here", "#other-phone"),
+            leads(`Add a passkey on this ${HERE}`, "Opens Identity, then you come back", "/sign-in?add=1"))),
+        make("p", { class: "soft note" }, "Your password does not open this app, and each try with it uses up a recovery code.")] }),
+    "other-phone": () => refused(ALL, { picture: twoDevices, title: "Use another phone", heading: HERE === "computer" ? "Use your phone" : "Use your other phone", words: ["Keep both close, with Bluetooth on."],
+        body: make("ol", {}, ["Press the button below, and choose a different phone.", `This ${HERE} shows a square code. Scan it with the ${HERE === "computer" ? "phone" : "other phone"}'s camera.`, "Use your fingerprint, face or PIN there."]
+            .map((text, n) => make("li", {}, make("span", { class: "now", "aria-hidden": "true" }, n + 1), make("div", {}, text)))),
+        does: [usePasskey(), make("a", { href: "#passkey", class: "after" }, "Back")] }),
+    "no-passkey": () => refused([1, 0, 0, 0, 0], { title: "You need a passkey first", heading: "You need a passkey first", words: ["This app opens only with a passkey, and your account has none yet. Add one, then you come back here."],
+        body: [button("Add a passkey", () => location.assign("/sign-in?add=1"), "main passkey"), make("p", { class: "soft note" }, "It may ask for your password and one more recovery code.")] }),
+    "passkey-ready": () => refused([1, 1, 1, 0, 0], { title: "Your passkey is ready", heading: "Your passkey is ready", words: ["Use it once, and this app opens."], body: usePasskey() }),
+};
+const leads = (title, about, href) => make("li", {}, make("a", { href }, make("div", {}, make("strong", {}, title), make("span", { class: "soft" }, about)), arrow()));
+// Two devices: one shows a square code, the other has the print. The code is a picture only.
+function twoDevices() {
+    const wide = HERE === "computer", corner = (x, y) => x < 8 && y < 8 || x > 16 && y < 8 || x < 8 && y > 16, dots = [];
+    for (let y = 0; y < 25; y++) for (let x = 0; x < 25; x++) if (!corner(x, y) && (x * 7 + y * 13 + x * y * 3 + (x ^ y) * 5) % 11 < 5) dots.push(`M${x} ${y}h1v1h-1z`);
+    for (const [x, y] of [[0, 0], [18, 0], [0, 18]]) dots.push(`M${x} ${y}h7v7h-7zM${x + 1} ${y + 1}v5h5v-5zM${x + 2} ${y + 2}h3v3h-3z`);
+    const other = print(ALL), at = wide ? 100 : 0;
+    for (const [name, value] of Object.entries({ x: 155 + at, y: 48, width: 64, height: 67 })) other.setAttribute(name, value);
+    return draw("svg", { viewBox: `0 0 ${236 + at} 150`, class: "two-devices", "aria-hidden": "true" },
+        draw("rect", { x: 8, y: wide ? 14 : 4, width: 82 + at, height: wide ? 112 : 142, rx: wide ? 12 : 17, class: "frame-lit" }), wide && draw("path", { d: "M62 143h74", class: "frame-lit" }) || "",
+        draw("path", { d: dots.join(""), transform: wide ? "translate(74 45) scale(2)" : "translate(24 50) scale(2)", class: "lit" }),
+        ...[106, 118, 130].map(x => draw("circle", { cx: x + at, cy: 75, r: 4.5, class: "dim" })), draw("rect", { x: 146 + at, y: 4, width: 82, height: 142, rx: 17, class: "frame-lit" }), other);
+}
 function left() {
     const why = location.hash.slice(1), again = button("Sign in again", () => location.assign("/sign-in?again=1"), "main");
-    if (why === "passkey") return outside("Use a passkey", "Use your passkey", ["This app opens only after a sign-in with a passkey. A password and a code are not enough here."], again);
+    const page = DOOR[why];
+    if (page) return page();
     if (why === "not-allowed") return outside("Not for this account", "This app is not for you", ["It is for the person who runs this GoreeCloud. Your own account is in My account."], again);
     if (why === "unavailable") return unavailable();
     if (why === "unfinished") return outside("Not finished", "Sign-in did not finish", ["Nothing has changed. Start again from the beginning."], button("Sign in", () => location.assign("/sign-in"), "main"));
@@ -448,7 +483,7 @@ async function load(to) {
 }
 const failed = error => error.message === "sign-in" ? signIn() : ["not-allowed", "passkey"].includes(error.message) ? location.assign("/signed-out#" + error.message) : unavailable();
 
-addEventListener("hashchange", route);
+addEventListener("hashchange", location.pathname === "/signed-out" ? left : route);
 addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 addEventListener("beforeunload", event => { if (handed) event.preventDefault(); });
 // Look again now and then, but never while somebody types or holds a password.

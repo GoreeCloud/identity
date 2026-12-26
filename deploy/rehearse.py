@@ -647,6 +647,56 @@ def check_admin(web, on, owner, name):
     on.leave(owner)
 
 
+def check_without_passkey(web, on, word, codes, shot=lambda name, what: None):
+    """An administrator on a device without a passkey: the app stays shut, says why, and leads to a passkey."""
+    who, page = "borrowed phone", "main:not([aria-busy]) h1"
+
+    def sees(wants):
+        end = time.monotonic() + 20
+        while wants not in (text := (found := on.ask("wait", who, selector=page)).get("text", "")):
+            assert time.monotonic() < end, (wants, text[:600], found.get("trouble"))
+            time.sleep(0.2)
+        return text
+
+    def shut(then):
+        """What the app's own requests get in this browser. Then back to the page."""
+        on.ask("go", who, url=f"https://{ADMIN_HOST}/api/everything")
+        answer = on.ask("wait", who, selector="body")["text"]
+        on.ask("go", who, url=f"https://{ADMIN_HOST}/{then}")
+        return '"sign-in"' in answer and "people" not in answer
+
+    on.ask("open", who, device=True)
+    on.ask("go", who, url=f"https://{ADMIN_HOST}/sign-in")
+    on.use_code(who, "alex", word, codes)
+    text = sees("Use your passkey")
+    assert "Sign in with a passkey" in text and "uses up a recovery code" in text and "Add a passkey on this" in text, text
+    assert shut("signed-out#passkey"), "a password and a code opened the admin app"
+    sees("Use your passkey")
+    shot(who, "1-passkey")
+    on.press(who, "a[href='#other-phone']")
+    assert "square code" in sees("Use your")
+    shot(who, "2-other")
+    on.press(who, "a[href='#passkey']")
+    sees("No passkey on this")
+    on.press(who, "a[href='/sign-in?add=1']")
+    on.on(who, NEW_PASSKEY)
+    on.press(who, NEW_PASSKEY)
+    sees("Your passkey is ready")
+    assert shut("signed-out#passkey-ready"), "making a passkey opened the admin app"
+    sees("Your passkey is ready")
+    shot(who, "3-ready")
+    on.press(who, "button.passkey")
+    if "timeout" not in on.ask("wait", who, selector=PASSKEY_BUTTON, seconds=4):
+        on.service.ask({"do": "press", "name": who, "selector": PASSKEY_BUTTON, "fields": {}})
+    sees("Alex")
+    assert not shut("")
+    on.ask("go", who, url=f"https://{ADMIN_HOST}/signed-out#no-passkey")
+    assert "one more recovery code" in sees("You need a passkey first")
+    shot(who, "4-none")
+    passed("without a passkey, the admin app stays shut and leads to one")
+    on.leave(who)
+
+
 def check_guessing(web, on):
     """A stranger who knows a username must not lock out the family."""
     fresh_allowance()
@@ -851,7 +901,7 @@ class Shield:
 
     def connects(self, folder):
         connect = ["connect", "goreeshield", "--host", APP_HOST, "--keys", self.keys]
-        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: dav, drive, goreeshield, notify, search")
+        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: database, dav, drive, goreeshield, notify, search")
         tool("connect", "goreeshield", "--host", "https://" + APP_HOST, "--keys", self.keys, refused="--host is a full host name")
         tool("connect", "goreeshield", "--host", APP_HOST, "--keys", folder, refused="public keys: shield-api.json, shield-web.json")
         wrong = folder / "wrong-keys"
@@ -911,6 +961,47 @@ def check_app(on):
     assert "1 of " in on.on("app", ".count")
     passed("a person signs in to a real app with only the passkey, makes a choice, signs out and finds it again")
     return sign_in
+
+
+def check_programs(web, folder):
+    """GoreeCloud Database: an API and one program, with no page and no person."""
+    # Docker was restarted since the web server started, which can give it another address there.
+    services = docker("inspect", WEB, "--format", '{{(index .NetworkSettings.Networks "' + identity.SERVICES + '").IPAddress}}')
+    keys = Path(folder) / "database-keys"
+    keys.mkdir()
+    public = {}
+    for client in ("database-api", "database-check"):
+        public[client] = identity.run(identity.HOME / "bin/client-key", "new", "--out", keys / (client + ".key"))
+        (keys / (client + ".json")).write_text(public[client])
+    tool("connect", "database", "--host", APP_HOST, "--keys", keys, refused="nobody opens this app in a browser")
+    tool("connect", "database", refused="--keys is needed")
+    assert "never sign a person in" in tool("connect", "database", "--keys", keys)
+    tool("connect", "database", "--keys", keys, "--yes")
+    assert "GoreeCloud Database for programs" in tool("check")
+    tool("allow", "alex", "database", refused="nobody signs in to GoreeCloud Database")
+
+    def ask(client, where, **form):
+        proof = identity.run(identity.HOME / "bin/client-key", "proof", "--key", keys / (client + ".key"), "--client", client, "--issuer", f"https://{HOST}{AT}").strip()
+        status, _, body = web.ask(f"{AT}/protocol/openid-connect/{where}", "POST", urllib.parse.urlencode({
+            **form, "client_id": client, "client_assertion": proof, "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"}),
+            {"Content-Type": "application/x-www-form-urlencoded"}, services)
+        return status, json.loads(body)
+
+    status, given = ask("database-check", "token", grant_type="client_credentials", scope="database.rows.read database.rows.write")
+    assert status == 200 and set(given["scope"].split()) == {"database.rows.read", "database.rows.write"}, (status, sorted(given))
+    status, seen = ask("database-api", "token/introspect", token=given["access_token"])
+    assert status == 200 and seen["active"] and seen["aud"] == "database-api" and seen["client_id"] == "database-check", (status, sorted(seen))
+    for client, scope in (("database-check", "shield.choices.read"), ("database-check", "databaseadmin.projects.read"), ("database-api", "database.rows.read")):
+        status, refused = ask(client, "token", grant_type="client_credentials", scope=scope)
+        assert status in (400, 401) and "access_token" not in refused, (client, scope, status)
+    # New keys replace the old ones, and connecting again keeps the record.
+    tool("connect", "database", "--keys", keys, "--yes")
+    tool("check")
+    tool("disconnect", "database", "--yes")
+    status, seen = ask("database-api", "token/introspect", token=given["access_token"])
+    assert status == 401, (status, "a disconnected API still gets answers")
+    assert "Database" not in tool("check")
+    passed("an app that only programs use is connected without a page, gets only its own permissions, and can be disconnected")
 
 
 def check_phone_app(keys):
@@ -1132,6 +1223,7 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
             passed("an app can be disconnected")
             check_phone_app(shield.keys)
             check_phone_part()
+            check_programs(web, folder)
     finally:
         WebServer.remove()
     shield.remove()
@@ -1277,6 +1369,9 @@ def people(web, on, install, restart_docker, shield):
 
     check_update(web, on, install, "new phone", "alex", word, codes)
     check_admin(web, on, "new phone", "alex")
+    fresh_allowance()
+    check_without_passkey(web, on, word, codes)
+    tool("remove-device", "alex", "borrowed phone")
     for old in identity.saved():
         shutil.rmtree(old)
 
