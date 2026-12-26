@@ -4,8 +4,47 @@
 <svg class="${kind}" viewBox="16 14 96 100" aria-hidden="true"><defs><clipPath id="lit"><path d="M0 0h128v68H0z"/></clipPath><clipPath id="rest"><path d="M0 74h128v54H0z"/></clipPath><g id="ridges" fill="none" stroke-width="9" stroke-linecap="round"><path d="M24.5 84V60A39.5 39.5 0 0 1 103.5 60V92"/><path d="M40 104V60A24 24 0 0 1 88 60V98"/><path d="M64 60V106"/></g></defs><g clip-path="url(#lit)"><use href="#ridges" class="lit"/></g><g clip-path="url(#rest)"><use href="#ridges" class="rest"/></g></svg>
 </#macro>
 
-<#macro registrationLayout bodyClass="" displayInfo=false displayMessage=true displayRequiredFields=false>
+<#-- The print as in My account: its lines light up for what already protects the account. -->
+<#macro growing lit kind>
+<svg class="growing ${kind}" viewBox="16 14 96 100" aria-hidden="true"><path class="arch" d="M24.5 68v-8a39.5 39.5 0 0 1 79 0v8M40 68v-8a24 24 0 0 1 48 0v8"/><path class="on" d="M59.5 68v-8a4.5 4.5 0 0 1 9 0v8z"/><#list ["M20 74h9v10a4.5 4.5 0 0 1-9 0z", "M35.5 74h9v30a4.5 4.5 0 0 1-9 0z", "M59.5 74h9v32a4.5 4.5 0 0 1-9 0z", "M83.5 74h9v24a4.5 4.5 0 0 1-9 0z", "M99 74h9v18a4.5 4.5 0 0 1-9 0z"] as line><path class="${(line?index lt lit)?then("on", "off")}" d="${line}"/></#list></svg>
+</#macro>
+
+<#-- What somebody sees before the first step, or after a break in the middle. Without a script, the step itself shows. -->
+<#macro intro step lit>
+<section class="intro" aria-labelledby="hello">
+    <p class="brand"><img src="${url.resourcesPath}/img/icon.svg" alt="">${realm.displayName!''}</p>
+    <@growing lit "big"/>
+    <h1 id="hello" tabindex="-1">${msg("setupHello" + step)}</h1>
+    <p class="lead">${msg("setupAbout" + step)}</p>
+    <#if step = 1><p class="lead">${msg("setupSeen")}</p></#if>
+    <button type="button" class="main" id="begin">${msg((step = 1)?then("setupBegin", "setupGoOn"))}</button>
+</section>
+<script>
+    <#outputformat "JavaScript">
+    (() => {
+        // This tab remembers that somebody is in the middle of it. Nothing else is kept.
+        const place = "identity-setup", tab = { get: () => { try { return sessionStorage.getItem(place); } catch { return "1"; } }, set: () => { try { sessionStorage.setItem(place, "1"); } catch { } } };
+        if (tab.get()) return;
+        const name = document.title;
+        document.body.classList.add("greets");
+        document.title = document.getElementById("hello").textContent + " - " + ${(realm.displayName!'')?c};
+        document.getElementById("begin").addEventListener("click", () => {
+            tab.set();
+            document.body.classList.remove("greets");
+            document.title = name;
+            const heading = document.getElementById("kc-page-title");
+            heading.tabIndex = -1;
+            heading.focus({ preventScroll: true });
+            scrollTo(0, 0);
+        });
+    })();
+    </#outputformat>
+</script>
+</#macro>
+
+<#macro registrationLayout step=0 bodyClass="" displayInfo=false displayMessage=true displayRequiredFields=false>
 <#local heading><#nested "header"></#local>
+<#local lit = [0, 0, 1, 3][step]>
 <!DOCTYPE html>
 <html lang="${lang}">
 <head>
@@ -57,12 +96,17 @@
     </#if>
 </head>
 
-<body class="${bodyClass}" data-page-id="login-${pageId}">
-<div class="art" aria-hidden="true"><p class="brand"><img src="${url.resourcesPath}/img/icon.svg" alt="">${realm.displayName!''}</p></div>
+<body class="${bodyClass}<#if step gt 0> first</#if>" data-page-id="login-${pageId}">
+<div class="art" aria-hidden="true"><p class="brand"><img src="${url.resourcesPath}/img/icon.svg" alt="">${realm.displayName!''}</p><#if step gt 0><@growing lit "large"/></#if></div>
 <main>
+    <#if step gt 0 && !(message?has_content && message.type = 'error') && !messagesPerField.existsError('password','password-confirm')><@intro step lit/></#if>
     <p class="brand"><img src="${url.resourcesPath}/img/icon.svg" alt="">${realm.displayName!''}</p>
-    <#nested "step">
-    <@print/>
+    <#if step gt 0>
+        <p class="step"><@growing lit "mini"/>${msg("setupStep", step)}</p>
+        <@growing lit "big"/>
+    <#else>
+        <@print/>
+    </#if>
     <h1 id="kc-page-title">${heading}</h1>
 
     <#if auth?has_content && auth.showUsername() && !auth.showResetCredentials()>

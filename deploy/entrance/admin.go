@@ -78,15 +78,15 @@ type sittingHere struct {
 }
 
 type admin struct {
-	host, contact string
-	near          []netip.Prefix // Who may open this at all.
-	engine        *keeper
-	record        *record
-	apps          []offered
-	steps         []string // What a new person has to do first.
-	days          int      // How long a first password works.
-	folder        string
-	now           func() time.Time
+	host   string
+	near   []netip.Prefix // Who may open this at all.
+	engine *keeper
+	record *record
+	apps   []offered
+	steps  []string // What a new person has to do first.
+	days   int      // How long a first password works.
+	folder string
+	now    func() time.Time
 
 	mu       sync.Mutex
 	tries    map[string]try
@@ -94,6 +94,7 @@ type admin struct {
 	requests *allowance
 
 	working sync.Mutex // One change at a time.
+	guides  guides
 	clients map[string]string
 }
 
@@ -477,6 +478,7 @@ type wish struct {
 	Passkey  string            `json:"passkey"`
 	Change   string            `json:"change"`
 	Sure     bool              `json:"sure"`
+	Guide    string            `json:"guide"`
 }
 
 type act struct {
@@ -487,7 +489,7 @@ type act struct {
 var acts = map[string]act{
 	"add": {(*admin).addPerson, true}, "app": {(*admin).setApp, true}, "lost": {(*admin).lostDevice, true}, "sign-out": {(*admin).signOut, false},
 	"unpause": {(*admin).unpause, false}, "start-over": {(*admin).startOver, true}, "protect": {(*admin).protect, true}, "known": {(*admin).knownChange, false},
-	"contact": {(*admin).setContact, true}, "backup": {(*admin).wantBackup, false}, "check": {(*admin).wantCheck, false},
+	"contact": {(*admin).setContact, true}, "backup": {(*admin).wantBackup, false}, "check": {(*admin).wantCheck, false}, "guide": {(*admin).seenGuide, false},
 }
 
 func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (any, error) {
@@ -572,7 +574,7 @@ func runAdmin() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := &admin{host: own, contact: os.Getenv("ENTRANCE_CONTACT"), near: near, engine: newEngine(host, space, keeperClient, at, key), folder: "/admin", now: time.Now,
+	a := &admin{host: own, near: near, engine: newEngine(host, space, keeperClient, at, key), folder: "/admin", now: time.Now,
 		tries: map[string]try{}, sessions: map[[32]byte]*sittingHere{}, requests: newAllowance(requestBurst, requestRefill), clients: map[string]string{}}
 	var set struct {
 		Apps  []offered `json:"apps"`

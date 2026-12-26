@@ -12,6 +12,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import pty
 import re
 import secrets
 import shutil
@@ -188,11 +189,17 @@ class Browsers:
         self.ask("open", name, device=True, silent=silent)
         self.visit(name)
         self.password(name, who, temporary)
-        self.on(name, NEW_PASSWORD)
+        # A beginning, before the first step. It shows once.
+        self.on(name, "body.greets #begin")
+        assert "Welcome" in self.on(name, "#begin") and "Choose a password" not in self.on(name, "#begin")
+        self.press(name, "#begin")
+        assert "Step 1 of 3" in self.on(name, "body:not(.greets) " + NEW_PASSWORD)
         self.press(name, NEW_PASSWORD + " [type=submit]", {"[name=password-new]": chosen, "[name=password-confirm]": chosen})
-        self.on(name, NEW_PASSKEY)
-        self.ask("closed", name)  # The phone closed the browser. The set-up goes on where it was.
-        self.on(name, NEW_PASSKEY)
+        assert "Step 2 of 3" in self.on(name, "body:not(.greets) " + NEW_PASSKEY)
+        self.ask("closed", name)  # The phone closed the browser. The set-up goes on where it was, and says so.
+        assert "Two steps are left" in self.on(name, "body.greets #begin")
+        self.press(name, "#begin")
+        self.on(name, "body:not(.greets) " + NEW_PASSKEY)
         self.press(name, NEW_PASSKEY)
         if silent:  # Nobody answers. The page notices, and the next try works.
             assert "did not answer" not in self.on(name, NEW_PASSKEY)
@@ -203,6 +210,9 @@ class Browsers:
         codes = ONE_CODE.findall(self.on(name, NEW_CODES))
         self.press(name, "#kcRecoveryCodesConfirmationCheck")
         self.press(name, "#saveRecoveryAuthnCodesBtn")
+        seen = self.on(name, "main.guide h1")
+        assert "Your print is complete" in seen and "Look at my account" in seen, seen
+        self.visit(name)
         assert "You are signed in" in self.on(name, SIGNED_IN)
         assert self.ask("passkeys", name) == {"count": 1, "sites": [HOST]}
         return chosen, codes
@@ -328,6 +338,26 @@ def check_account(web, on, other, word, codes, signed_in):
     text = mine.open("casey phone", "Hello, Casey", "home")
     assert all(part in text for part in ("Your print is complete", "casey phone", "12 of 12 left", "This browser")) and "Your apps" not in text and "alex" not in text, text
     assert re.search(r"casey phone\s+Passkey, added", text), text
+
+    # Three tips, each at the thing that it explains. The browser remembers how far somebody is.
+    on.on("casey phone", "li:has([data-tip=codes]) + .tip")
+    assert "1 of 3" in text and "Each code works once" in text, text
+    mine.press("casey phone", "Next tip")
+    text = on.on("casey phone", "li:has([data-tip=session]) + .tip")
+    assert "2 of 3" in text and "Each code works once" not in text, text
+    text = mine.open("casey phone", "2 of 3")
+    mine.press("casey phone", "Next tip")
+    assert "3 of 3" in on.on("casey phone", "[data-tip=passkey] + .tip")
+    mine.press("casey phone", "Done")
+    assert "of 3" not in mine.open("casey phone", "Hello, Casey")
+    mine.open("casey phone", "1 of 3", "tips again", "/account/#tips")
+    mine.press("casey phone", "No more tips")
+    assert "of 3" not in mine.open("casey phone", "Hello, Casey")
+    for step, wants in (("", "Welcome, Casey"), ("=1", "Your password"), ("=2", "Your fingerprint, face or PIN"), ("=3", "12 of 12 are left")):
+        mine.open("casey phone", wants, "setup" + step, "/account/#setup" + step)
+    on.press("casey phone", ".does a.main")
+    mine.shows("casey phone", "Your print is complete, Casey")
+    passed("three tips show at the right places, stop when somebody wants, and come back on request; setup can be looked at again")
 
     said = tool("connect", "drive", "--host", DRIVE, "--yes")
     assert "Nobody can use it until you allow it" in said
@@ -527,17 +557,44 @@ def check_admin(web, on, owner, name):
     sees(owner, "This app is not for you")
     tool("administrator", name)
     passkey(owner)
-    sees(owner, "People")
+    sees(owner, "You hold the door, Alex")
     passed("only a chosen administrator gets into the admin app, with a passkey")
 
-    go(owner, "#add")
-    sees(owner, "Create the account")
+    # The first time, it leads through the setup. Adding a person is its last step.
+    on.press(owner, ".does a.main")
+    assert "Everyone with an account can see it" in sees(owner, "Step 1 of 3")
+    contact = "reports@example.invalid"
+    on.press(owner, "form [type=submit]", {"[name=email]": contact})
+    sees(owner, "Step 2 of 3")
+    for _ in range(60):
+        if identity.settings().get("contact") == contact:
+            break
+        if not identity.scheduled():
+            tool("wishes")
+        time.sleep(1)
+    assert identity.settings()["contact"] == contact
+    settle()
+    on.press(owner, ".does a.main")
+    sees(owner, "Step 3 of 3")
     on.press(owner, "form [type=submit]", {"[name=first]": "Robin", "[name=last]": "Made-Up", "[name=username]": "robin", "[name=email]": "robin@example.invalid"})
     word = re.search(r"First password\s+([a-z0-9-]{24})", sees(owner, "Robin's account is ready"))[1]
     # Only the page ever shows this word. The note of the command line is missing on purpose.
     assert not identity.state("handover", "robin.txt").exists() and not any(word in p.read_text(errors="replace") for p in identity.state("admin").rglob("*") if p.is_file())
     on.press(owner, "button.main")
-    sees(owner, "Robin Made-Up")
+    assert "Robin can sign in now" in sees(owner, "Everything is ready, Alex")
+    on.press(owner, ".does a.main")
+    assert "1 of 3" in sees(owner, "Robin Made-Up")
+    # On any other device it does not begin again. The tips go from page to page.
+    go(owner)
+    sees(owner, "Each person has a print")
+    on.press(owner, "button", text="Next tip")
+    sees(owner, "Did you expect this?")
+    on.press(owner, "button", text="Next tip")
+    sees(owner, "The server checks itself")
+    on.press(owner, ".tip button")
+    go(owner)
+    assert "of 3" not in sees(owner, "Robin Made-Up")
+    passed("the admin app leads a new administrator through the setup once, and then shows three tips")
     identity.private(identity.state("handover", "robin.txt"), f"Temporary password: {word}\n")
     robin, codes = on.enroll("robin phone", "robin")
     passed("a person who was added in the admin app sets up the account alone")
@@ -1084,6 +1141,9 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
     changed = {kind: sorted(set(before[kind]) ^ set(after[kind])) for kind in before if before[kind] != after[kind]}
     assert identity.saved() and not identity.HOME.exists() and not changed, ("something was left behind", changed)
     passed("removed with nothing left behind except the backups")
+    check_setup(options)
+    after = surroundings()
+    assert {kind: sorted(set(before[kind]) ^ set(after[kind])) for kind in before} == {kind: [] for kind in before}, after
 
 
 def check_logs(word, codes):
@@ -1268,6 +1328,38 @@ def people(web, on, install, restart_docker, shield):
     tool("admin", "none")
     assert "Admin app" not in tool("check") and not identity.state("admin-key/admin.key").exists()
     passed("the logs name nobody and hold no secret")
+
+
+def check_setup(options):
+    """The same installation, with questions in a real terminal, from an empty machine."""
+    def answer(*pairs, more=()):
+        mine, theirs = pty.openpty()
+        running = subprocess.Popen([sys.executable, "-I", "-B", str(HERE / "identity.py"), "setup", *map(str, more)], stdin=theirs, stdout=theirs, stderr=theirs, start_new_session=True)
+        os.close(theirs)
+        text, end = "", time.monotonic() + 900
+        for question, given in (*pairs, (None, "")):
+            seen = len(text)
+            while question is None or question not in text[seen:]:
+                assert time.monotonic() < end, text[-1500:]
+                try:
+                    text += os.read(mine, 65536).decode(errors="replace")
+                except OSError:  # It has ended.
+                    assert question is None, (question, text[-1500:])
+                    break
+            if question:
+                os.write(mine, (given + "\n").encode())
+        os.close(mine)
+        return running.wait(60), text
+
+    code, text = answer(("Address", "https://" + HOST), ("Only the name", HOST), ("First name", "Alex"), ("Last name", "Made-Up"), ("Username", "Alex"), ("begins with a letter", "alex"), ("Email", "alex@example.invalid"), ("Go on with step 4?", "n"), more=options)
+    word = identity.state("handover", "alex.txt").read_text().split("Temporary password: ")[1].split()[0]
+    assert code == 0 and "Step 3 of 4" in text and word not in text and "\x1b[" in text, (code, text[-1500:])
+    code, text = answer(("Is that done?", "y"), ("Is that done?", "n"))
+    # Another Identity answers at the real address. That is not this one.
+    assert code == 0 and "does not lead to this server's Identity yet" in text and "First name" not in text, (code, text[-1500:])
+    assert "alex: still setting up" in tool("people") and "Last backup" in tool("check")
+    tool("remove", "--confirm", HOST)
+    passed("setup in the terminal asks, installs, makes the first account, and goes on later where it stopped")
 
 
 def main():

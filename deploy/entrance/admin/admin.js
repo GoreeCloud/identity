@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // The admin app. This page holds no key and no token: the server behind it checks each
 // step again. The drawings are on the canvas "Identity: Admin".
-import { root, make, draw, print, arrow, named, row, button, section, lead, date, ago, show, announce } from "/parts.js";
+import { root, make, draw, print, arrow, named, row, button, section, lead, date, ago, show, announce, guide, tip } from "/parts.js";
 
-let all = null, notice = "", handed = null, asked = 0, filled = null;
+let all = null, notice = "", handed = null, asked = 0, filled = null, added = "";
 const go = to => { if (location.hash === "#" + to || !to && !location.hash) route(); else location.hash = to; };
 const ALL = [1, 1, 1, 1, 1], NONE = [0, 0, 0, 0, 0];
 
@@ -130,11 +130,13 @@ function people() {
     const open = all.people.map(p => [p, needs(p)]).filter(([, n]) => n), odd = fresh().filter(strange), count = open.length + odd.length;
     const words = [...open.map(([p, n]) => `${p.first} ${n[1]}.`), odd.length === 1 ? `${who(odd[0])}'s account changed in an unusual way.` : odd.length ? `${some(odd.length, "unusual change")}.` : ""].filter(Boolean).slice(0, 3).join(" ");
     const lately = [...open.filter(([p]) => p.paused).map(([p]) => row(`${p.first}: ${some(p.tries, "wrong password")}`, when(p.triedAt), pressable("End the pause", async () => { await ask("unpause", { id: p.id }); notice = `${p.first} can try again now.`; await load(); }))), ...fresh().sort((x, y) => !!strange(y) - !!strange(x)).slice(0, 4).map(change)];
+    const shown = all.people.find(p => p.setup) ?? all.people.at(-1);
     frame("", dim(count), count ? counted(count, "thing to look at", "things to look at") : "All is well", count ? words : "Nothing needs you.",
         make("section", {}, make("div", { class: "head" }, make("h2", {}, "People"), make("a", { href: "#add", class: "main fit" }, "Add a person")),
-            lined(all.people.map(p => make("li", {}, make("a", { href: "#person=" + p.id }, small(p), make("div", {}, make("strong", {}, p.name, p.you && make("span", { class: "you" }, " (you)")), make("span", { class: needs(p) ? "odd" : "soft" }, state(p))),
+            lined(all.people.map(p => make("li", {}, make("a", { href: "#person=" + p.id }, marked(p === shown && "people", small(p)), make("div", {}, make("strong", {}, p.name, p.you && make("span", { class: "you" }, " (you)")), make("span", { class: needs(p) ? "odd" : "soft" }, state(p))),
                 make("span", { class: "soft wide" }, list(uses(p))), arrow())))), make("a", { href: "#add", class: "main narrow" }, "Add a person")),
         lately.length > 0 && section("Lately", lined(lately)));
+    showTip("people");
 }
 const uses = p => all.apps.filter(a => p.apps[a.name]).map(a => a.title);
 
@@ -143,6 +145,9 @@ function changes() {
     const kept = make("p", { class: "soft note" }, "Nobody can change or remove an entry. Kept for one year, the network address for 30 days.");
     frame("changes", dim(now.length), now.length ? counted(now.length, "new change", "new changes") : "Nothing new", now.length ? (now.some(strange) ? "Something about them is unusual." : "Have a look at them.") : "You have looked at every change. The next one waits here for you.",
         now.length > 0 && section("New", lined(now.map(change))), seen.length > 0 && section("You have looked at these", lined(seen.map(change))), kept);
+    const first = root.querySelector(".body li a");
+    if (first) marked("changes", first, 22);
+    showTip("changes");
 }
 
 function oneChange(id) {
@@ -214,16 +219,21 @@ function choice(p, a, picked) {
 }
 
 function add() {
+    sheet("Add a person", ["", "Cancel"], null, "Add a person", ["Only you can do this. Nobody can sign up alone."], personForm("Create the account"));
+}
+// "after" is where the page goes when the first password has been handed over.
+function personForm(press, after = "") {
     const picked = filled?.apps ?? {}, field = (label, name, more = {}, hint) => {
         const input = make("input", { name, required: "", autocomplete: "off", ...more });
         input.value = filled?.[name] ?? "";
         return make("label", { class: "field" }, label, input, hint && make("span", { class: "soft" }, hint));
     };
+    const open = all.apps.filter(a => !a.roles && a.client !== "search-web").map(a => a.title);
     const form = make("form", {}, make("div", { class: "pair" }, field("First name", "first", { maxlength: 60 }), field("Last name", "last", { maxlength: 60 })),
         field("Username", "username", { pattern: "[a-z][a-z0-9\\-]{2,63}", autocapitalize: "none", spellcheck: "false", title: "3 or more lowercase letters, digits or hyphens. It begins with a letter" }, "Lowercase letters and digits. It can be changed later"),
         field("Email address", "email", { type: "email", spellcheck: "false" }),
-        section("Apps this person may use", lined(all.apps.filter(a => a.roles).map(a => choice(null, a, picked))), make("p", { class: "soft note" }, `${list(all.apps.filter(a => !a.roles && a.client !== "search-web").map(a => a.title))} is for everyone with an account.`)),
-        make("button", { type: "submit", class: "main" }, "Create the account"));
+        all.apps.some(a => a.roles) && section("Apps this person may use", lined(all.apps.filter(a => a.roles).map(a => choice(null, a, picked))), open.length > 0 && make("p", { class: "soft note" }, `${list(open)} ${open.length > 1 ? "are" : "is"} for everyone with an account.`)),
+        make("button", { type: "submit", class: "main" }, press));
     form.addEventListener("submit", event => {
         event.preventDefault();
         const given = Object.fromEntries([...new FormData(form)].filter(([name]) => ["first", "last", "username", "email"].includes(name)).map(([name, value]) => [name, value.trim()]));
@@ -231,13 +241,13 @@ function add() {
         // A new sign-in leaves this page, so what was typed waits in this tab. It holds no secret.
         sessionStorage.setItem("identity-admin-new", JSON.stringify(filled));
         attempt({ currentTarget: form.querySelector("[type=submit]") }, async () => {
-            handed = await ask("add", filled);
+            handed = { ...await ask("add", filled), after };
             filled = null;
             sessionStorage.removeItem("identity-admin-new");
             handOver();
         });
     });
-    sheet("Add a person", ["", "Cancel"], null, "Add a person", ["Only you can do this. Nobody can sign up alone."], form);
+    return form;
 }
 
 function handOver() {
@@ -247,7 +257,7 @@ function handOver() {
         make("dl", { class: "slip" }, [["Address", address], ["Username", username], ["First password", password]].map(([what, value]) => make("div", {}, make("dt", {}, what), make("dd", { class: what === "First password" && "secret" }, value)))),
         make("div", { class: "pair" }, button("Copy all", async event => { const pressed = event.currentTarget; await navigator.clipboard.writeText(text); pressed.textContent = "Copied"; announce("Copied"); }, "quiet"), button("Print", () => window.print(), "quiet")),
         make("p", { class: "soft note" }, `It ends on ${until(ends)} if ${first} does not use it. After that, you can make a new one.`),
-        button("Done", () => { handed = null; all = null; history.replaceState(null, "", "/"); load(); }, "main"));
+        button("Done", () => { const { after = "", first: name } = handed; if (after) added = name; handed = null; all = null; history.replaceState(null, "", "/" + after); load(); }, "main"));
 }
 
 function over(id) {
@@ -279,22 +289,28 @@ function health() {
         ["first", "First passwords", `Unused ones end after ${all.days} days`], ["closed", "Closed to the internet", "Administration cannot be reached"]];
     const lit = CHECKS.map(([name]) => !old && !h.areas[name].length), wrong = lit.filter(one => !one).length;
     frame("health", lit, old ? "The last check is old" : wrong ? counted(wrong, "problem", "problems") : "Everything is in order", old ? `The server last checked itself ${lower(when(h.checked))}. It should do that every hour.` : "Each line of the print stands for one of the five checks. A dark line needs you.",
-        section("Checks", lined(CHECKS.map(([name, text, good]) => { const bad = h.areas[name]; return row(text, bad.length ? upper(list(bad)) : good, make("span", { class: bad.length ? "odd" : "now" }, bad.length ? "Look at this" : "In order")); })),
+        section("Checks", lined(CHECKS.map(([name, text, good]) => { const bad = h.areas[name]; return row(text, bad.length ? upper(list(bad)) : good, marked(name === "closed" && "health", make("span", { class: bad.length ? "odd" : "now" }, bad.length ? "Look at this" : "In order"))); })),
             make("p", { class: "soft note" }, asked ? "Asked. The result appears here by itself." : `Checked ${lower(when(h.checked))}.`)),
         section("Identity", lined(row("Running since", when(h.since))), make("div", { class: "two" }, pressable("Back up now", wants("backup"), "link"), pressable("Check now", wants("check"), "link"))));
+    showTip("health");
 }
 // The server does these by itself, a moment later. So look again until it has.
 const wants = what => async () => {
+    const here = location.hash;
     ({ asked } = await ask(what, {}));
     route();
+    await answered();
+    if (location.hash !== here) return void (asked = 0);
+    notice = all.health?.checked > asked ? { backup: "The backup is ready.", check: "Checked just now." }[what] : "The server has not answered yet. Look again later.";
+    asked = 0;
+    route();
+};
+async function answered() {
     for (let tries = 0; tries < 60 && asked && !(all?.health?.checked > asked); tries++) {
         await new Promise(done => setTimeout(done, 3000));
         all = await ask("everything");
     }
-    notice = all.health?.checked > asked ? { backup: "The backup is ready.", check: "Checked just now.", contact: "The address is changed." }[what] : "The server has not answered yet. Look again later.";
-    asked = 0;
-    route();
-};
+}
 
 function settings() {
     const me = all.people.find(p => p.you), mail = (subject, body) => `mailto:${all.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
@@ -303,7 +319,7 @@ function settings() {
         const input = make("input", { type: "email", name: "email", spellcheck: "false", autocomplete: "off" }), form = make("form", {}, make("label", { class: "field" }, "Problem reports go to", input, make("span", { class: "soft" }, "Leave it empty for nobody. Everyone with an account can see this address")), make("p", { class: "problem", role: "alert" }),
             make("div", { class: "pair" }, make("button", { type: "submit", class: "main" }, "Save"), button("Cancel", shown, "quiet")));
         input.value = all.contact;
-        form.addEventListener("submit", event => { event.preventDefault(); attempt({ currentTarget: form.querySelector("[type=submit]") }, async () => { ({ asked } = await ask("contact", { email: input.value.trim() })); place.replaceChildren(make("p", { class: "soft" }, "The server changes this now. It takes about a minute.")); }); });
+        form.addEventListener("submit", event => { event.preventDefault(); attempt({ currentTarget: form.querySelector("[type=submit]") }, async () => { ({ asked } = await ask("contact", { email: input.value.trim() })); place.replaceChildren(make("p", { class: "soft" }, "The server changes this now. It takes about a minute.")); answered().catch(() => {}).then(() => { asked = 0; }); }); });
         place.replaceChildren(form);
         input.focus();
     };
@@ -313,9 +329,91 @@ function settings() {
         section("Who runs this", lined(row(me.name, "Administrator, that is you")), place, make("p", { class: "soft note" }, "Tip: a second administrator keeps the family from being locked out. Only a command on the server makes one.")),
         section("AI", make("p", { class: "soft" }, "Identity Admin has no AI feature and sends nothing to one. If that changes, you connect your own GoreeCloud AI server or OpenRouter key here. Until then it stays off.")),
         section("Support", lined(all.contact && line("Report a problem", "Opens your mail app. You see everything before you send it", mail("Identity Admin: a problem", `What happened?\n\n\nWhat did you expect?\n\n\nBrowser: ${navigator.userAgent}`)),
+            line("Show the tips again", "Three short tips in this app", "#tips"), line("Go through setup again", "Shows each step. Changes nothing by itself", "#setup"),
             all.contact && line("Report a security problem", "Goes only to you and stays private", mail("Identity Admin: a security problem", "What did you notice? Please leave out passwords and codes.\n\n")), line("Source code and licenses", "Opens GitHub", "https://github.com/GoreeCloud/identity", true))),
         pressable("Sign out", async () => location.assign((await ask("leave", {})).to), "quiet"),
         make("div", { class: "about" }, make("img", { src: "/icon.svg", alt: "", width: 64, height: 64 }), make("div", {}, make("strong", {}, "GoreeCloud Identity Admin"), make("span", { class: "soft" }, "One you. Every app."))));
+}
+
+// --- Setup and tips -----------------------------------------------------------
+
+// Something that a tip can point at, and how far from its left edge at most.
+const marked = (name, element, reach) => { if (name) element.dataset.tip = name; if (reach) element.dataset.reach = reach; return element; };
+// The server keeps who has seen what, so that nobody is asked again on another device.
+const saw = what => { if (!all.guides.includes(what)) { all.guides.push(what); ask("guide", { guide: what }).catch(() => {}); } };
+
+const TIPS = [
+    ["people", "", "Each person has a print", "It lights up while they set up their account. A dark line later on means that something is missing, and the words beside it say what."],
+    ["changes", "changes", "Did you expect this?", "Open a change to see what it was before and where it came from. Then say that you know about it. Or lock the account with one press, if it was somebody else."],
+    ["health", "health", "The server checks itself", "If something is wrong, a line of the print goes dark, and the row beside it says what."],
+];
+let tour = 0, moving = false;
+function showTip(at) {
+    const n = TIPS.findIndex(([name]) => name === at), target = root.querySelector(`[data-tip=${at}]`), focus = moving;
+    moving = false;
+    if (all.guides.includes("tips") && !tour || n !== Math.max(0, tour - 1) || !target) return;
+    const end = () => { tour = 0; saw("tips"); root.querySelector(".tip").remove(); root.querySelector("h1").focus({ preventScroll: true }); };
+    tip({ at: target, n: n + 1, of: TIPS.length, heading: TIPS[n][2], words: TIPS[n][3], stop: end, focus,
+        next: () => { if (n + 1 === TIPS.length) return end(); tour = n + 2; moving = true; go(TIPS[n + 1][1]); } });
+}
+function tips() {
+    tour = 1;
+    moving = true;
+    history.replaceState(null, "", "/");
+    people();
+}
+
+const SIDE = ["M30 98V91.7A12.5 10.5 0 0 1 55 91.7V98A5 5 0 0 1 50 103H35A5 5 0 0 1 30 98z", "M73 98V91.7A12.5 10.5 0 0 1 98 91.7V98A5 5 0 0 1 93 103H78A5 5 0 0 1 73 98z"];
+let doors = 0;
+// The doorway of this app's icon. Its arch lights up with each step, and the people beside the administrator at the end.
+function door(done) {
+    const id = "door" + ++doors, arch = (kind, more = {}) => draw("path", { class: kind, d: "M23 103V62A41 41 0 0 1 105 62V103", pathLength: 3, ...more });
+    return draw("svg", { viewBox: "16 13 96 98", class: "door", "aria-hidden": "true" },
+        draw("defs", {}, draw("clipPath", { id: id + "a" }, draw("path", { "clip-rule": "evenodd", d: "M0 0H128V128H0zM49.5 57.5a14.5 14.5 0 1 0 29 0a14.5 14.5 0 1 0-29 0z" })),
+            draw("clipPath", { id: id + "b" }, draw("path", { "clip-rule": "evenodd", d: "M0 0H128V128H0zM43.5 104V85.86a20.5 17.86 0 0 1 41 0V104z" }))),
+        draw("g", { "clip-path": `url(#${id}a)` }, draw("g", { "clip-path": `url(#${id}b)`, class: done === 3 ? "lit" : "dim" }, draw("circle", { cx: 42.5, cy: 69.6, r: 7.6 }), draw("circle", { cx: 85.5, cy: 69.6, r: 7.6 }), ...SIDE.map(d => draw("path", { d })))),
+        draw("circle", { class: "lit", cx: 64, cy: 57.5, r: 10.5 }), draw("path", { class: "lit", d: "M47.5 98V85.86A16.5 13.86 0 0 1 80.5 85.86V98A5 5 0 0 1 75.5 103H52.5A5 5 0 0 1 47.5 98z" }),
+        arch(done === 3 ? "frame-lit" : "frame-dim"), done === 1 || done === 2 ? arch("frame-lit", { "stroke-dasharray": `${done} 9` }) : "");
+}
+function setup(step) {
+    const me = all.people.find(p => p.you), to = (text, href, kind, press) => { const link = make("a", { href: "#" + href, class: kind }, text); if (press) link.addEventListener("click", press); return link; };
+    const over = () => saw("setup"), page = (done, more) => guide({ name: "Identity Admin", step, picture: () => door(done), leave: step && to("Leave setup", "", "done", over), words: [], ...more });
+    if (step === "1") {
+        const input = make("input", { type: "email", name: "email", spellcheck: "false", autocomplete: "off" }), save = make("button", { type: "submit", class: "main" }, "Save and go on");
+        const form = make("form", { class: "whole" }, make("label", { class: "field" }, "Your address for reports", input, make("span", { class: "soft" }, "Everyone with an account can see it. Leave it empty for nobody.")), make("div", { class: "does" }, save, to("Back", "setup", "after")));
+        input.value = all.contact;
+        form.addEventListener("submit", event => {
+            event.preventDefault();
+            const email = input.value.trim();
+            if (email === all.contact) return go("setup=2");
+            attempt({ currentTarget: save }, async () => {
+                ({ asked } = await ask("contact", { email }));
+                go("setup=2");
+                answered().catch(() => {}).then(() => { asked = 0; });
+            });
+        });
+        return page(0, { title: "Problem reports", heading: "Where do problem reports go?", words: ["My account has a button for reporting a problem. It writes an email to this address."], body: form });
+    }
+    if (step === "2") {
+        const h = all.health, bad = h?.areas.backup ?? [], said = notice;
+        notice = "";
+        return page(1, { title: "Backup", heading: "If this server is lost", words: ["A backup brings every account back, with passkeys and recovery codes. Under Health you always see when the last one was made."], notice: said,
+            body: [lined(row("Last backup", asked ? "The server is working on it" : h?.backup ? when(h.backup) : "Never", !asked && h?.backup && make("span", { class: bad.length ? "odd" : "now" }, bad.length ? "Look at this" : "In order")),
+                row("Kept on this server", "Copy it to a second place too. Without that, it is lost together with the server.")), pressable("Back up now", wants("backup"), "quiet")],
+            does: [to("Go on", "setup=3", "main"), to("Back", "setup=1", "after")] });
+    }
+    if (step === "3") {
+        const form = personForm("Add this person", "#setup=done"), press = form.querySelector("[type=submit]");
+        form.className = "whole";
+        form.append(make("p", { class: "soft note" }, "Next you see the first password, once. Hand it over yourself."), make("div", { class: "does" }, press, to("Later", "setup=done", "after")));
+        return page(2, { title: "The first person", heading: all.people.length > 1 ? "Who comes in next?" : "Who comes in first?", words: ["Only you can add people. Nobody can sign up alone."], body: form });
+    }
+    if (step === "done") {
+        step = undefined;
+        return page(3, { title: "Ready", leave: false, heading: `Everything is ready, ${me.first}`, words: [`${added ? `${added} can sign in now. ` : ""}From here on, every change to an account waits for you under Changes.`], does: to("Open Identity Admin", "", "main", over) });
+    }
+    page(0, { title: "Setup", heading: `You hold the door, ${me.first}`, words: ["Here you look after the people who sign in to your GoreeCloud, and see every change to their accounts.", "This app opens only on your private network, and only with your passkey."],
+        does: [to("Begin", "setup=1", "main"), to("Skip setup", "", "after", over)] });
 }
 
 // --- Without an account -------------------------------------------------------
@@ -338,10 +436,13 @@ function route() {
     if (!all) return;
     if (handed) return handOver(); // The password is shown only once, so nothing takes it away by accident.
     const [at, id] = location.hash.slice(1).split("=");
-    ({ "": people, changes, apps, health, settings, add, change: () => oneChange(id), protect: () => protect(id), person: () => person(id), over: () => over(id) }[at] ?? missing)();
+    ({ "": people, changes, apps, health, settings, add, tips, setup: () => setup(id), change: () => oneChange(id), protect: () => protect(id), person: () => person(id), over: () => over(id) }[at] ?? missing)();
 }
 async function load(to) {
+    const first = !all && !handed;
     all = await ask("everything");
+    // Somebody who opens this app for the first time.
+    if (first && to === undefined && !location.hash && !all.guides.includes("setup")) history.replaceState(null, "", "#setup");
     if (to !== undefined && location.hash.slice(1) !== to) location.hash = to; // Which shows it.
     else route();
 }

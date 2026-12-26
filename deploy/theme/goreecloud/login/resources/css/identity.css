@@ -87,12 +87,41 @@ form + form, .main + form, .main + .quiet, form + .quiet { margin-top: 1rem; }
 .choices strong, .choices span { display: block; }
 .choices span { color: var(--soft); font-size: .9375rem; }
 
-/* The first sign-in */
+/* The first sign-in. The print shows how far somebody is; the words say the same. */
+.growing { display: block; flex-shrink: 0; }
+.arch { fill: none; stroke: var(--lit); stroke-width: 9; }
+.on { fill: var(--lit); }
+.off { fill: var(--rest); }
+.big { width: 13.375rem; margin: auto; }
+.intro .big { width: min(14.75rem, 60vw); }
+.large { display: none; }
+.first .step { display: flex; align-items: center; gap: .875rem; min-height: 3rem; margin-bottom: 1.5rem; font-size: 1rem; }
+.mini { width: 2.5rem; }
+.setup .mini, .plain > main > .big { display: none; }
+.first > main > .brand { display: none; }
+.first > main > form.form { flex: 1; }
+.first .actions, .first form > .main { margin-top: auto; }
+.first .lead + .form { margin-top: 0; }
+.intro { display: none; }
+.greets > main > :not(.intro) { display: none; }
+.greets .intro { display: flex; flex: 1; flex-direction: column; }
+.intro h1 { font-size: 2.5rem; margin-top: 2rem; }
+.intro h1:focus, #kc-page-title:focus { outline: none; }
+.intro .lead { margin-bottom: 0; }
+.intro .main { margin-top: 1.875rem; }
+.next { margin-top: .875rem; color: var(--soft); font-size: .9375rem; }
+.enough { display: flex; align-items: center; gap: .75rem; min-height: 1.375rem; margin-top: .625rem; color: var(--focus); font-size: .9375rem; line-height: 1.375rem; font-weight: 600; }
+.enough svg { height: .375rem; fill: var(--rest); }
+.enough .there { fill: var(--ink); }
+.enough.done .there { fill: currentColor; }
+@media (prefers-color-scheme: dark) { .enough { color: var(--lit); } }
 .setup .brand { margin-bottom: 1.5rem; }
 .setup .mark { display: block; width: 13.375rem; margin: auto; }
 .setup h1 { margin-top: 1.5rem; }
 .plain .mark { display: none; }
-#kc-recovery-codes-list { margin: 0; padding-inline-start: 2.5rem; font: 500 1.0625rem/1.9 var(--mono); }
+#kc-recovery-codes-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.75rem, 1fr)); gap: .5rem .875rem; margin: 0; padding: .875rem 0; border-block: 1px solid var(--line); list-style: none; counter-reset: code; font: 500 .875rem/1.375rem var(--mono); }
+#kc-recovery-codes-list li { display: flex; white-space: nowrap; counter-increment: code; }
+#kc-recovery-codes-list li::before { content: counter(code) / ""; flex: 0 0 1.5rem; color: var(--soft); }
 .row { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.25rem 0 .75rem; }
 .small { flex: 1; min-height: 3rem; padding: 0 .5rem; border: 1.5px solid var(--edge); border-radius: .75rem; background: none; color: inherit; font: 600 .9375rem/1.4 var(--sans); cursor: pointer; }
 
@@ -108,13 +137,23 @@ form + form, .main + form, .main + .quiet, form + .quiet { margin-top: 1rem; }
     .art p { margin: 0; padding: 2.75rem 3rem; color: #fff; font-weight: 600; font-size: 1.125rem; }
     main { width: 100%; justify-content: center; padding: 3rem 1.5rem; }
     h1 { font-size: 2.75rem; }
-    .mark, .setup .mark { display: none; }
+    .mark, .setup .mark, .big, .mini { display: none; }
+    .first .art { display: flex; flex-direction: column; background-image: none; --lit: #5ef2c0; --rest: #3b5964; }
+    .large { display: block; width: min(76%, 26rem); max-height: 64vh; margin: auto; }
+    .first main { max-width: 38rem; justify-content: flex-start; padding: 2.75rem 1.5rem 3rem; }
+    .first .step { margin-bottom: 1rem; }
+    .greets .intro { flex: none; margin-block: auto; }
+    .intro h1 { margin-top: 0; font-size: 2.75rem; }
+    .first .main { max-width: 22rem; }
+    .first > main > form.form { flex: none; max-width: 28rem; }
+    .first .actions, .first form > .main { margin-top: 1.25rem; }
+    #kc-recovery-codes-list { font-size: .9375rem; line-height: 1.625rem; }
     .setup h1 { margin-top: 0; }
     .help { margin-top: 0; }
 }
-@media (forced-colors: active) { .main, .group { border-color: ButtonText; } .main svg { stroke: ButtonText; } }
+@media (forced-colors: active) { .arch { stroke: CanvasText; } .on, .there { fill: CanvasText; } .off { fill: GrayText; } .main, .group { border-color: ButtonText; } .main svg { stroke: ButtonText; } }
 @media print {
     body { display: block; background: #fff; color: #000; }
-    .art, .mark, .step, .row, form { display: none !important; }
+    .art, .mark, .big, .step, .row, .intro, form { display: none !important; }
     main { min-height: 0; justify-content: flex-start; }
 }

@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.10 |
+| Internal document revision | rev.11 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-23T18:45:00+00:00 |
+| Last edited | 2026-12-25T21:50:00+00:00 |
 | Status | Development candidate; not release-qualified |
 | Owning source | GoreeCloud/identity/docs/FEATURES.md |
 
@@ -28,6 +28,7 @@ Exact development revision `e9725a4497e40b72ec43640dd2d3105500507ab4` passed bot
 | Access-token profile for services | Approved rules, offline registration generator, reference check, and an engine fixture that also tests Mesh's, Notify's and Open Sync's verifiers; see [Access tokens for services](SERVICE-ACCESS-TOKENS.md); no real service uses it |
 | Account security | Approved rules for passkeys, recovery codes, lockout and starting an account over; offline generator; tested in Chromium with a simulated passkey device; see [Account security](ACCOUNT-SECURITY.md); no Space uses them |
 | My account | People change their password, add and remove passkeys, make new codes, sign out other devices and open their apps; removing a passkey needs a recent sign-in and never the last way in; rehearsed with made-up people; see [Run Identity on your own server](../deploy/README.md) |
+| Setup and tips | A welcome, an end and a way back in at a person's first sign-in; a short setup for a new administrator; `identity.py setup` in the terminal; three tips each in My account and the admin app; all can be skipped where nothing protects the account, and shown again; rehearsed with made-up people; see [Run Identity on your own server](../deploy/README.md) |
 | Installation for one server | Sign-in from anywhere without a VPN, private administration, limited password tries, no administrator password, account commands, backup and restore; a separate way in for services on the same machine; rehearsed with the real host name on disposable machines; see [Run Identity on your own server](../deploy/README.md); not deployed |
 | SAML and federation | Imported engine capabilities; not independently product-qualified |
 | Actual app integration, production session store, native UI and MIPS | Not accepted; qualification fixtures must not be deployed |

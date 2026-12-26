@@ -35,6 +35,97 @@ class Live:
         return copy.deepcopy(self.answers[path])
 
 
+class Guide(unittest.TestCase):
+    """The questions of setup, without installing anything."""
+
+    def answer(self, *given, tty=True, **options):
+        given, said = iter(given), []
+
+        def reply(question):
+            said.append(question)
+            answer = next(given)
+            if answer is KeyboardInterrupt:
+                raise KeyboardInterrupt
+            return answer
+        args = identity.argparse.Namespace(**{"host": None, "identity_zip": None, "client_key": None, "entrance": None, "again": False, "no_tips": False, **options})
+        with unittest.mock.patch("builtins.input", reply), unittest.mock.patch("builtins.print", lambda *what, **_: said.append(" ".join(map(str, what)))), unittest.mock.patch.object(identity.sys, "stdin", unittest.mock.Mock(isatty=lambda: tty)):
+            try:
+                identity.setup(args)
+            except SystemExit as error:
+                said.append(f"ended: {error.code}")
+        return "\n".join(said), args
+
+    def test_it_asks_until_the_answers_are_usable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file, done = Path(folder) / "file", []
+            file.write_text("x")
+            home = Path(folder) / "home"
+
+            def install(args):
+                done.append(("install", args.host))
+                (home / "state/handover").mkdir(parents=True)
+                (home / "state/admin").mkdir()
+                (home / "state/settings.json").write_text(json.dumps({"host": args.host}))
+
+            def start():
+                done.append(("start",))
+                (home / "state/ready").write_text("")
+            made = []
+            with unittest.mock.patch.multiple(identity, HOME=home, install=install, start=start, missing_programs=lambda: [], everyone=lambda _: made, operator=lambda: None, library=lambda: identity.sys.path.insert(0, str(identity.SOURCE.parent / "integrations/oidc")),
+                                              add=lambda args: (done.append(("add", args.name, args.email, args.first, args.last)), made.append({"username": args.name})), contact=lambda args: done.append(("contact", args.email)), answers=lambda host: len(done) > 5):
+                text, _ = self.answer(str(file), "nowhere", str(file), str(file), "https://identity.example.org", "identity.example.org", "Alex", "", "Morgan", "Al", "alex", "alex@", "alex@example.org", "n")
+                self.assertEqual(done, [("install", "identity.example.org"), ("start",), ("add", "alex", "alex@example.org", "Alex", "Morgan"), ("contact", "alex@example.org")])
+                for part in ("There is no such file.", "Only the name", "Please type something here.", "3 or more lowercase letters", "One email address, please.", "alex.txt", "Run setup again to go on."):
+                    self.assertIn(part, text)
+                self.assertNotIn("word: ", text)
+
+                # The next time it goes on with the web server, and believes only what it sees.
+                self.assertIn("Stopped. Run setup again", self.answer(KeyboardInterrupt)[0])
+                done.append("the address works now")
+                self.assertIn("does not lead to this server's Identity yet", self.answer("y", "n")[0])
+                done.append("really")
+                text = self.answer("")[0]
+                self.assertIn("It works.", text)
+                self.assertNotIn("First name", text)
+                self.assertIn("Everything is set up: https://identity.example.org/", self.answer()[0])
+                self.assertIn("docker network connect", self.answer("n", again=True)[0])
+
+    def test_only_this_very_server_counts(self):
+        keys = lambda *names: json.dumps({"keys": [{"kid": name} for name in names]}).encode()  # noqa: E731
+        for there, here, wanted in ((keys("a", "b"), keys("b", "a"), True), (keys("other"), keys("a", "b"), False), (b"<html>", keys("a"), False), (b"[]", keys("a"), False), (OSError(), keys("a"), False), (keys("a"), RuntimeError(), False)):
+            page = unittest.mock.MagicMock()
+            page.__enter__.return_value.read.return_value = there
+            with unittest.mock.patch.object(identity.urllib.request, "urlopen", side_effect=there if isinstance(there, OSError) else None, return_value=page) as opened, \
+                    unittest.mock.patch.object(identity, "request", side_effect=here if isinstance(here, RuntimeError) else None, return_value=here):
+                self.assertIs(identity.answers("identity.example.org"), wanted, there)
+                self.assertTrue(opened.call_args[0][0].startswith("https://identity.example.org/"))
+
+    def test_without_a_terminal_it_asks_nothing(self):
+        self.assertIn("needs a terminal", self.answer(tty=False)[0])
+
+    def test_it_names_what_is_missing(self):
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.multiple(identity, HOME=Path(folder) / "none", missing_programs=lambda: ["Docker Compose"]):
+            text = self.answer()[0]
+        self.assertIn("  - Docker Compose", text)
+        self.assertIn("ended: 1", text)
+
+    def test_a_tip_shows_once_and_can_be_switched_off(self):
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(identity, "HOME", Path(folder)):
+            (Path(folder) / "state").mkdir()
+            said = []
+            with unittest.mock.patch("builtins.print", lambda *what, **_: said.append(what)), unittest.mock.patch.object(identity.sys, "stdout", unittest.mock.Mock(isatty=lambda: False)):
+                identity.tip("backup", "x")
+            self.assertEqual(said, [], "a script gets no tips")
+            with unittest.mock.patch("builtins.print", lambda *what, **_: said.append(what)), unittest.mock.patch.object(identity.sys, "stdout", unittest.mock.Mock(isatty=lambda: True)):
+                identity.tip("backup", "x")
+                identity.tip("backup", "x")
+                self.assertEqual(len(said), 1)
+            self.answer(no_tips=True)
+            with unittest.mock.patch("builtins.print", lambda *what, **_: said.append(what)), unittest.mock.patch.object(identity.sys, "stdout", unittest.mock.Mock(isatty=lambda: True)):
+                identity.tip("browser", "x")
+            self.assertEqual(len(said), 1)
+
+
 class Apps(unittest.TestCase):
     def setUp(self):
         self.apps = identity.approved_apps()
