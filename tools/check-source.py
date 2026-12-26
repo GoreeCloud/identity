@@ -108,3 +108,12 @@ for path in own.rglob("*"):
         text = path.read_text(encoding="utf-8").replace("http://www.w3.org/2000/svg", "")
         assert not re.search(r"(?:https?:)?//[a-z0-9-]+\.[a-z]", text), ("a page loads something from elsewhere", path)
 print("Identity's own sign-in pages match the engine pages they were adapted from.")
+
+# The app for Android carries an exact copy of GoreeCloud UI's Android part.
+ui = root / "third_party/gc-ui"
+pinned = json.loads((ui / "SOURCE.json").read_text())["files"]
+for name, want in pinned.items():
+    assert hashlib.sha256((ui / name).read_bytes()).hexdigest() == want, name
+built = {"build", ".gradle", ".kotlin"}
+assert {str(path.relative_to(ui)) for path in ui.rglob("*") if path.is_file() and not built & set(path.relative_to(ui).parts)} == {*pinned, "SOURCE.json"}
+print("The copy of GoreeCloud UI in the Android app is unchanged.")

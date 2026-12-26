@@ -64,6 +64,20 @@ func (o *office) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(map[string]any{"id_token": "e30." + plainText.EncodeToString(claims) + ".x"})
 		return
 	}
+	if r.URL.Path == "/realms/personal/protocol/openid-connect/userinfo" {
+		var claims struct {
+			ID string `json:"sub"`
+		}
+		_, text, _ := strings.Cut(r.Header.Get("Authorization"), ".")
+		text, _, _ = strings.Cut(text, ".")
+		body, _ := plainText.DecodeString(text)
+		if json.Unmarshal(body, &claims); o.people[claims.ID] == nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		answer(map[string]string{"sub": claims.ID})
+		return
+	}
 	if r.Header.Get("Authorization") != "Bearer keeper" {
 		w.WriteHeader(http.StatusUnauthorized)
 		return

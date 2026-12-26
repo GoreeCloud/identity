@@ -54,7 +54,7 @@ const until = at => `${weekday.format(at)}, ${date(at)} at ${clock.format(at)}`;
 const list = words => new Intl.ListFormat("en").format(words);
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const HOW = { "webauthn-passwordless": "A passkey", "recovery-authn-codes": "Password and a recovery code", password: "Password", "just-before": "A complete sign-in just before" };
-const WHERE = { "identity-account": "My account", "identity-page": "Identity's own page" };
+const WHERE = { "identity-account": "My account", "identity-android": "the Identity app", "identity-page": "Identity's own page" };
 
 const who = c => all.people.find(p => p.id === c.person)?.first ?? c.name;
 function title(c) {
@@ -77,7 +77,7 @@ function title(c) {
     }
     return `${name}'s account changed`;
 }
-const strange = c => c.by === "unknown" ? "Identity did not record who did this" : c.newDevice ? `From a device that is new for ${who(c)}` : c.newAddress ? `From a network address that is new for ${who(c)}` : "";
+const strange = c => c.mine === "no" ? `${who(c)} says that this was somebody else` : c.by === "unknown" ? "Identity did not record who did this" : c.newDevice ? `From a device that is new for ${who(c)}` : c.newAddress ? `From a network address that is new for ${who(c)}` : "";
 const change = c => make("li", {}, make("a", { href: "#change=" + c.id }, !c.seen && make("span", { class: "new", role: "img", "aria-label": "New" }),
     make("div", {}, make("strong", {}, title(c)),
         make("span", { class: "soft" }, when(c.at), c.about && c.kind.startsWith("passkey") ? `: ${c.about}` : "", { admin: ", in this app", server: ", with a command on the server" }[c.by] ?? "", c.before && c.after && c.kind !== "app" ? `. ${c.before} is now ${c.after}` : ""),
@@ -159,7 +159,7 @@ function oneChange(id) {
     sheet(title(c), ["changes", "Changes"], null, title(c), [odd ? `${odd}. If you did not expect this, ask ${name} in person, or on a call that you start.` : c.by === "admin" ? "You or another administrator did this." : c.by === "server" ? "Somebody with access to the server itself did this." : `If you did not expect this, ask ${name} in person, or on a call that you start.`],
         make("dl", {}, fact(c.kind === "app" ? "Before" : "Before", c.kind === "app" ? AS[c.before] : c.before), fact("Now", c.kind === "app" ? AS[c.after] : c.after), fact("Passkey", c.kind.startsWith("passkey") && (c.about || "Without a name")), fact("When", `${when(c.at)}${midnight(c.at) >= midnight(Date.now()) - 86400000 ? ` (${date(c.at)})` : ""}`),
             fact("Who and where", did), c.by === "person" && fact("Device", c.device || "Not known", c.newDevice && `New for ${name}`), c.by === "person" && fact("Network address", c.address || "No longer kept", c.newAddress && `New for ${name}`),
-            c.by === "person" && fact(`How ${name} proved it`, HOW[c.how] ?? "Not known"), c.seen > 0 && c.by !== "admin" && fact("You looked at it", when(c.seen))),
+            c.by === "person" && fact(`How ${name} proved it`, HOW[c.how] ?? "Not known"), c.told > 0 && fact(`What ${name} says`, `${c.mine === "no" ? "It was somebody else" : "It was me"}, ${lower(when(c.told))}`), c.seen > 0 && c.by !== "admin" && fact("You looked at it", when(c.seen))),
         waits && pressable("I know about this", async () => { await ask("known", { change: c.id }); all = null; await load("changes"); }, "main"),
         c.by !== "admin" && c.answer !== "protected" && there && !there.you && make("a", { href: "#protect=" + c.id, class: "quiet" }, `This was not ${name}`),
         there?.you && waits && make("p", { class: "soft note" }, "Was this not you? Then open My account, change your password and sign out everywhere else."));

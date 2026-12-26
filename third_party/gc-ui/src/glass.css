@@ -1,0 +1,187 @@
+/* Optional GoreeCloud UI atmospheric materials. Import after tokens.css and components.css.
+ * This stylesheet adds visual roles; it does not replace Cloud Canvas/Surface/Lens
+ * or impose a global brand color. Every role starts with a readable solid surface.
+ */
+.gc-glass-base,
+.gc-glass-elevated,
+.gc-glass-overlay,
+.gc-glass-solid {
+  color: var(--gc-text);
+  background: var(--gc-lens-solid, var(--gc-surface));
+  border: 1px solid var(--gc-outline-soft);
+  border-radius: var(--gc-radius-lg);
+}
+.gc-glass-base {
+  box-shadow: var(--gc-shadow-1);
+}
+.gc-glass-elevated {
+  box-shadow: var(--gc-shadow-2);
+}
+.gc-glass-overlay {
+  box-shadow: var(--gc-shadow-3);
+}
+.gc-glass-solid {
+  background: var(--gc-surface);
+}
+/* Opt in to translucency explicitly, not automatically for every readable panel. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .gc-glass-base[data-gc-translucent="true"],
+  .gc-glass-elevated[data-gc-translucent="true"],
+  .gc-glass-overlay[data-gc-translucent="true"] {
+    background: var(--gc-lens-fill, var(--gc-lens-solid));
+    -webkit-backdrop-filter: blur(var(--gc-blur-lens, 0px)) saturate(1.12);
+    backdrop-filter: blur(var(--gc-blur-lens, 0px)) saturate(1.12);
+  }
+}
+/* A restrained optical rim makes genuine frosted Cloud Lens surfaces
+ * distinct without a fixed brand hue. Color mixes derive from existing
+ * semantic tokens; the plain border/shadow declarations above are fallbacks.
+ * This treatment is opt-in and decorative, never a contrast indicator. */
+@supports (color: color-mix(in srgb, white, transparent)) {
+  .gc-glass-base[data-gc-translucent="true"] {
+    box-shadow:var(--gc-shadow-1), inset 0 1px 0 color-mix(in srgb, var(--gc-text) 12%, transparent);
+  }
+  .gc-glass-elevated[data-gc-translucent="true"] {
+    box-shadow:var(--gc-shadow-2), inset 0 1px 0 color-mix(in srgb, var(--gc-text) 12%, transparent);
+  }
+  .gc-glass-overlay[data-gc-translucent="true"] {
+    box-shadow:var(--gc-shadow-3), inset 0 1px 0 color-mix(in srgb, var(--gc-text) 12%, transparent);
+  }
+}
+/* Solid material is required for system accessibility preferences. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .gc-glass-base,
+  .gc-glass-elevated,
+  .gc-glass-overlay,
+  .gc-glass-solid {
+    background: var(--gc-lens-solid, var(--gc-surface));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+}
+:is(:root, .gc-app[data-gc-theme])[data-gc-contrast="more"] :is(.gc-glass-base, .gc-glass-elevated, .gc-glass-overlay, .gc-glass-solid) {
+  background: var(--gc-lens-solid, var(--gc-surface));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+@media (forced-colors: active) {
+  .gc-glass-base,
+  .gc-glass-elevated,
+  .gc-glass-overlay,
+  .gc-glass-solid {
+    color: CanvasText;
+    background: Canvas;
+    border-color: CanvasText;
+  }
+}
+
+/* Keep this override last: the opt-in @supports declaration has higher
+ * specificity than the generic fallback selector. Match that specificity
+ * here so accessibility preferences always win the cascade. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :is(.gc-glass-base, .gc-glass-elevated, .gc-glass-overlay)[data-gc-translucent="true"] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--gc-lens-solid, var(--gc-surface));
+    box-shadow: none;
+  }
+}
+:is(:root, .gc-app[data-gc-theme])[data-gc-contrast="more"] :is(.gc-glass-base, .gc-glass-elevated, .gc-glass-overlay)[data-gc-translucent="true"] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--gc-lens-solid, var(--gc-surface));
+  box-shadow: none;
+}
+@media (forced-colors: active) {
+  :is(.gc-glass-base, .gc-glass-elevated, .gc-glass-overlay)[data-gc-translucent="true"] {
+    color: CanvasText;
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+}
+
+/* User/app-level transparency preference, independent of browser support for
+ * prefers-reduced-transparency. Explicitly restores opaque painted surfaces.
+ * Keep selector specificity at least as high as the translucent opt-in rules. */
+:is(:root, .gc-app[data-gc-theme])[data-gc-transparency="reduce"] :is(.gc-glass-base, .gc-glass-elevated, .gc-glass-overlay, .gc-glass-solid) {
+  background: var(--gc-lens-solid, var(--gc-surface));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+:is(:root, .gc-app[data-gc-theme])[data-gc-transparency="reduce"] :is(.gc-glass-base, .gc-glass-elevated, .gc-glass-overlay)[data-gc-translucent="true"] {
+  background: var(--gc-lens-solid, var(--gc-surface));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* Forced-colors always has final authority, including when the application
+ * simultaneously requests reduced transparency. Never let a later semantic
+ * solid override conceal operating-system Canvas/CanvasText colors. */
+@media (forced-colors: active) {
+  :is(:root, .gc-app[data-gc-theme])[data-gc-transparency="reduce"] :is(.gc-glass-base, .gc-glass-elevated, .gc-glass-overlay, .gc-glass-solid),
+  :is(:root, .gc-app[data-gc-theme])[data-gc-transparency="reduce"] :is(.gc-glass-base, .gc-glass-elevated, .gc-glass-overlay)[data-gc-translucent="true"] {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+}
+
+/* Frosted glass for the whole app: applyTheme(root, { glass: "on" }).
+ * Only floating parts change. Pages, cards, forms and tables stay solid.
+ * Bars show more of what is behind them and use full-strength text. Panels can also hold
+ * colored text, so they are denser. Both keep 4.5:1 over any background, even plain black or white. */
+:is(:root, .gc-app[data-gc-theme])[data-gc-glass] {
+  --gc-glass-bar: var(--gc-lens-fill);
+  --gc-glass-bar-text: var(--gc-text-soft);
+  --gc-glass-bar-filter: blur(var(--gc-blur-lens)) saturate(1.14);
+  --gc-glass-panel: var(--gc-surface);
+  --gc-glass-panel-filter: none;
+  --gc-glass-rim: transparent;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, white, transparent)) {
+  :is(:root, .gc-app[data-gc-theme])[data-gc-glass="on"] {
+    --gc-glass-bar: color-mix(in srgb, var(--gc-lens-solid) 72%, transparent);
+    --gc-glass-bar-text: var(--gc-text);
+    --gc-glass-bar-filter: blur(24px) saturate(1.5);
+    --gc-glass-panel: color-mix(in srgb, var(--gc-lens-solid) 88%, transparent);
+    --gc-glass-panel-filter: blur(24px) saturate(1.5);
+    --gc-glass-rim: color-mix(in srgb, var(--gc-surface) 70%, transparent);
+  }
+}
+/* These always win over the app's choice. */
+@media (prefers-reduced-transparency: reduce) {
+  :is(:root, .gc-app[data-gc-theme])[data-gc-glass] {
+    --gc-glass-bar: var(--gc-lens-solid); --gc-glass-panel: var(--gc-lens-solid);
+    --gc-glass-bar-filter: none; --gc-glass-panel-filter: none; --gc-glass-rim: transparent;
+  }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  :is(:root, .gc-app[data-gc-theme])[data-gc-glass] {
+    --gc-glass-bar: var(--gc-lens-solid); --gc-glass-panel: var(--gc-lens-solid);
+    --gc-glass-bar-filter: none; --gc-glass-panel-filter: none; --gc-glass-rim: transparent;
+  }
+}
+:is(:root, .gc-app[data-gc-theme])[data-gc-glass]:is([data-gc-transparency="reduce"], [data-gc-contrast="more"]) {
+  --gc-glass-bar: var(--gc-lens-solid); --gc-glass-panel: var(--gc-lens-solid);
+  --gc-glass-bar-filter: none; --gc-glass-panel-filter: none; --gc-glass-rim: transparent;
+}
+:is(:root, .gc-app[data-gc-theme])[data-gc-glass="on"] .gc-bottom-nav {
+  --gc-text-soft: var(--gc-glass-bar-text);
+  background: var(--gc-glass-bar);
+  -webkit-backdrop-filter: var(--gc-glass-bar-filter);
+  backdrop-filter: var(--gc-glass-bar-filter);
+  box-shadow: var(--gc-shadow-3), inset 0 1px 0 var(--gc-glass-rim);
+}
+:is(:root, .gc-app[data-gc-theme])[data-gc-glass="on"] :is(.gc-lens, .gc-menu, .gc-combobox__list, .gc-dialog, .gc-drawer, .gc-command, .gc-toast, .gc-glass-base, .gc-glass-elevated, .gc-glass-overlay) {
+  background: var(--gc-glass-panel);
+  -webkit-backdrop-filter: var(--gc-glass-panel-filter);
+  backdrop-filter: var(--gc-glass-panel-filter);
+}
