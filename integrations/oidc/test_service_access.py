@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from service_access import api_id, build_account_page, build_account_phone, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_scope, build_service_client
+from service_access import api_id, build_account_page, build_account_phone, build_api, build_browser_app, build_gate_client, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_scope, build_service_client
 
 SCOPE = "mesh.status.read"
 CALLBACK = "http://127.0.0.1:18772/callback"
@@ -16,6 +16,19 @@ KEYS = [{"alg": "ES256", "crv": "P-256", "kid": "MBre3tAh_HitI8SzUbzA2KISfZuhKzv
 
 
 class ServiceAccessTests(unittest.TestCase):
+    def test_a_gate_may_keep_a_browser_signed_in_for_days(self):
+        def gate(**days):
+            return build_gate_client("app-web", "https://app.example.org/sign-in/callback", "https://app.example.org/sign-in/left", {"keys": KEYS[:1]}, **days)
+
+        short, long = gate(), gate(days=14)
+        self.assertEqual((short["optionalClientScopes"], long["optionalClientScopes"]), ([], ["offline_access"]))
+        self.assertEqual(long["attributes"].pop("client.offline.session.max.lifespan"), "1209600")
+        self.assertEqual({**long, "optionalClientScopes": []}, short, "nothing else is different")
+        self.assertEqual(gate(days=0), short)
+        for days in (-1, 31, True, "14", 14.0, None):
+            with self.subTest(days), self.assertRaises(ValueError):
+                gate(days=days)
+
     def test_operator_signs_in_only_with_a_key(self):
         operator = build_operator_client("an-operator", {"keys": KEYS[:1]})
         self.assertEqual(operator["clientAuthenticatorType"], "client-jwt")

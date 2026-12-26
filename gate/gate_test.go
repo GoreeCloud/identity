@@ -44,6 +44,9 @@ type standIn struct {
 	down     bool
 	posts    int
 	revoked  int
+	scope    string
+	ahead    time.Duration // How far its clock is ahead of the real one.
+	hurried  bool          // Its answers last so shortly that the gate has to ask each time.
 }
 
 func newStandIn(t *testing.T) *standIn {
@@ -51,7 +54,7 @@ func newStandIn(t *testing.T) *standIn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &standIn{t: t, key: key, codes: map[string]url.Values{}, refresh: map[string]string{}}
+	s := &standIn{t: t, key: key, scope: "openid", codes: map[string]url.Values{}, refresh: map[string]string{}}
 	s.server = httptest.NewTLSServer(s)
 	t.Cleanup(s.server.Close)
 	return s
@@ -108,7 +111,7 @@ func (s *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		access, renewal := random(), random()
 		s.refresh[renewal] = who
-		sum, now := sha256.Sum256([]byte(access)), time.Now()
+		sum, now := sha256.Sum256([]byte(access)), time.Now().Add(s.ahead)
 		claims := map[string]any{"iss": s.issuer(), "aud": "app-web", "sub": who, "iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(), "at_hash": base64.RawURLEncoding.EncodeToString(sum[:16])}
 		if nonce != "" {
 			claims["nonce"] = nonce
@@ -116,9 +119,13 @@ func (s *standIn) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.spoil != nil {
 			s.spoil(claims)
 		}
+		lasts := 300
+		if s.hurried {
+			lasts = 1
+		}
 		signer, _ := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: s.key, KeyID: "k"}}, nil)
 		id, _ := jwt.Signed(signer).Claims(claims).Serialize()
-		s.answer(w, 200, map[string]any{"access_token": access, "refresh_token": renewal, "id_token": id, "token_type": "Bearer", "expires_in": 300})
+		s.answer(w, 200, map[string]any{"access_token": access, "refresh_token": renewal, "id_token": id, "token_type": "Bearer", "expires_in": lasts})
 	default:
 		w.WriteHeader(404)
 	}
@@ -133,7 +140,7 @@ func (s *standIn) visit(address string) string {
 		s.t.Fatalf("not sent to Identity: %.80s", address)
 	}
 	asked := u.Query()
-	if asked.Get("redirect_uri") != app+CallbackPath || asked.Get("scope") != "openid" || asked.Get("client_id") != "app-web" {
+	if asked.Get("redirect_uri") != app+CallbackPath || asked.Get("scope") != s.scope || asked.Get("client_id") != "app-web" {
 		s.t.Fatal("asked for something else")
 	}
 	result := url.Values{"state": {asked.Get("state")}, "iss": {s.issuer()}}

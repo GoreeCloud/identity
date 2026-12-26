@@ -10,6 +10,9 @@ services:
       - --client=${GATE_CLIENT}
       - --key=/run/key/client.key
       - --roots=/run/roots.pem
+      # Days that one sign-in lasts, as this app's entry in deploy/apps.json allows. Leave GATE_DAYS out to follow the sign-in at Identity.
+      - --days=${GATE_DAYS:-0}
+      - --keep=${GATE_DAYS:+/run/kept}
     user: "${GATE_USER:?user and group as numbers}"
     # Leads only to Identity, and not to the internet.
     networks: [identity]
@@ -21,6 +24,8 @@ services:
     pids_limit: 64
     volumes:
       - {type: bind, source: "${GATE_SOCKET_FOLDER:?}", target: /run/gate, bind: {create_host_path: false}}
+      # A private folder that survives a restart. It stays empty without GATE_DAYS.
+      - {type: bind, source: "${GATE_KEEP_FOLDER:?}", target: /run/kept, bind: {create_host_path: false}}
       - {type: bind, source: "${GATE_KEY:?}", target: /run/key/client.key, read_only: true, bind: {create_host_path: false}}
       - {type: bind, source: "${GATE_ROOTS:-/etc/ssl/certs/ca-certificates.crt}", target: /run/roots.pem, read_only: true, bind: {create_host_path: false}}
     healthcheck:

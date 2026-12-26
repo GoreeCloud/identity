@@ -120,6 +120,7 @@
     "about": "Your private search",
     "may": [
       "know which account signed in, and nothing else about the person",
+      "keep a browser signed in for 14 days, until the person signs out there",
       "be used only by people on Search's own list"
     ],
     "scopes": [],
@@ -127,7 +128,8 @@
       "search-web": {
         "kind": "gate",
         "callback": "/sign-in/callback",
-        "left": "/sign-in/left"
+        "left": "/sign-in/left",
+        "days": 14
       }
     }
   },

@@ -36,6 +36,8 @@ func main() {
 	client := flag.String("client", "", "the app's name in Identity")
 	keyFile := flag.String("key", "", "file with the app's private key")
 	roots := flag.String("roots", "", "optional file with the certificates to trust")
+	days := flag.Int("days", 0, "days that one sign-in lasts, 30 at most; 0 follows the sign-in at Identity")
+	keep := flag.String("keep", "", "with --days: private folder that keeps the sessions over a restart")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		log.Fatal("unexpected arguments")
@@ -53,7 +55,8 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	gate, err := New(ctx, Config{Origin: *origin, Issuer: *issuer, ClientID: *client, Key: key, RootCAs: pool})
+	gate, err := New(ctx, Config{Origin: *origin, Issuer: *issuer, ClientID: *client, Key: key, RootCAs: pool,
+		Days: *days, Keep: *keep, Say: func(what string) { log.Print(what) }})
 	if err != nil {
 		log.Fatal(err)
 	}

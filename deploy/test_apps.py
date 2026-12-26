@@ -254,11 +254,13 @@ class Apps(unittest.TestCase):
 
         _, clients = identity.app_records(self.apps["search"], "app.example.org", {"search-web": {"keys": [key("A")]}})
         record = clients["search-web"]
-        self.assertEqual((record["defaultClientScopes"], record["optionalClientScopes"], record["publicClient"]), (["basic"], [], False))
+        self.assertEqual((record["defaultClientScopes"], record["optionalClientScopes"], record["publicClient"]), (["basic"], ["offline_access"], False))
+        self.assertEqual(record["attributes"]["client.offline.session.max.lifespan"], str(14 * 86400))
         self.assertEqual([m["name"] for m in record["protocolMappers"]], ["client-id"])
         for name, change in {
             "another address": client(redirectUris=["https://other.example/sign-in/callback"]), "a public client": client(publicClient=True), "the name and email address": client(defaultClientScopes=["basic", "profile"]),
-            "sessions that never end": client(optionalClientScopes=["offline_access"]), "a shared secret": client(clientAuthenticatorType="client-secret"), "every right": client(fullScopeAllowed=True),
+            "sessions that never end": attribute("client.offline.session.max.lifespan", ""), "a session of a year": attribute("client.offline.session.max.lifespan", "31536000"), "short sessions": client(optionalClientScopes=[]),
+            "a shared secret": client(clientAuthenticatorType="client-secret"), "every right": client(fullScopeAllowed=True), "more permissions": client(optionalClientScopes=["offline_access", "shield.choices.read"]),
             "another page after signing out": attribute("post.logout.redirect.uris", "https://other.example/"), "a longer token": attribute("access.token.lifespan", "86400"), "no proof key": attribute("pkce.code.challenge.method", ""),
         }.items():
             live = self.live("search")
