@@ -149,7 +149,7 @@ private val SECOND = listOf(true, true, true, false, false)
                     Plain("Back", enabled = !model.busy) { model.problem = null; model.step = Setup.WELCOME }
                 }
                 Setup.SIGN_IN -> if (model.parted && !model.again) {
-                    Brand(); Resting(226.dp, "The lines of your print are at rest", Modifier.padding(top = 48.dp).align(Alignment.CenterHorizontally)); Title("You are signed out", 34, 40.dp); Lead("This app needs your passkey again."); Said(model); Push()
+                    Brand(); Resting(226.dp, "The lines of your print are at rest", Modifier.padding(top = 48.dp).align(Alignment.CenterHorizontally)); Title("You are signed out", 34, 40.dp); Lead("This app no longer opens your account."); Said(model); Push()
                     Main(if (model.busy) "One moment" else "Sign in again", 26.dp, true, !model.busy) { model.leave(Step.SignIn) }; Plain("My passkey is on another phone", enabled = !model.busy) { model.problem = null; model.step = Setup.OTHER_PHONE }
                 } else {
                     StepBar(model, 2); Middle(226.dp, if (me != null) me.lines.mapIndexed { i, on -> on && i < 3 } else FIRST, "One line of your print is lit", 20.dp); Push()
