@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from service_access import api_id, build_account_page, build_account_phone, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_scope, build_service_client
+from service_access import api_id, build_account_page, build_account_phone, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_program_part, build_scope, build_service_client
 
 SCOPE = "mesh.status.read"
 CALLBACK = "http://127.0.0.1:18772/callback"
@@ -250,6 +250,26 @@ class PhonePart(unittest.TestCase):
                                        ("org.example.files", "/signed-in", None), ("org.example.files", "/signed-in", "Files*")):
             with self.subTest((package, callback, app)), self.assertRaises(ValueError):
                 build_phone_part("files-android", package, callback, app)
+
+
+class ProgramPart(unittest.TestCase):
+    def test_the_record(self):
+        page, program = build_browser_app("files-app", "https://files.example.org/open.html", ["filesUser"]), build_program_part("files-programs", "files-app", "Files Programs", {"keys": KEYS[:1]})
+        self.assertEqual((program["clientAuthenticatorType"], program["serviceAccountsEnabled"], program["defaultClientScopes"], program["optionalClientScopes"], program["redirectUris"], program["webOrigins"]),
+                         ("client-jwt", True, ["basic"], [], [], []))
+        for name in ("enabled", "publicClient", "standardFlowEnabled", "directAccessGrantsEnabled", "implicitFlowEnabled", "fullScopeAllowed"):
+            self.assertIs(program[name], False, name)
+        self.assertEqual((program["attributes"]["client_credentials.use_refresh_token"], program["attributes"]["access.token.lifespan"]), ("false", "300"))
+        # The app sees the same audience and roles as from its page, and only for itself a fixed name.
+        same = [m for m in page["protocolMappers"] if m["name"] in ("own-audience", "own-roles")]
+        self.assertEqual(program["protocolMappers"][:-1], same)
+        self.assertEqual({k: v for k, v in program["protocolMappers"][-1]["config"].items() if v != "false"}, {"claim.name": "name", "claim.value": "Files Programs", "jsonType.label": "String", "userinfo.token.claim": "true"})
+
+    def test_refusals(self):
+        good = ("files-programs", "files-app", "Files Programs", {"keys": KEYS[:1]})
+        for at, bad in ((0, "files-api"), (0, "account"), (1, "files-programs"), (1, None), (1, "Files*"), (2, "alex"), (2, "A" * 90), (2, "Alex <b>"), (2, None), (3, None), (3, {"keys": []}), (3, {"keys": [{**KEYS[0], "d": "x"}]})):
+            with self.subTest((at, bad)), self.assertRaises(ValueError):
+                build_program_part(*[bad if n == at else v for n, v in enumerate(good)])
 
 
 class BrowserApp(unittest.TestCase):

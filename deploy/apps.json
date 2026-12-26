@@ -76,6 +76,13 @@
         "package": "com.goreecloud.drive",
         "callback": "/signed-in",
         "of": "goreecloud-drive"
+      },
+      "drive-programs": {
+        "kind": "program part",
+        "name": "Drive Programs",
+        "of": "goreecloud-drive",
+        "role": "user",
+        "may": "let your own programs sign in to Drive with a key, as an account of its own that sees only what somebody opens for it there"
       }
     }
   },

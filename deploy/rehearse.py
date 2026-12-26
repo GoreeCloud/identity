@@ -1191,6 +1191,59 @@ def check_update(web, on, install, device, who, word, codes):
     passed("an update keeps a phone and a browser signed in; every other restore signs everybody out")
 
 
+def check_program_part(web, folder):
+    """A program of the owner that uses an app of people: a key, an account of its own, one role, and nothing else."""
+    services, keys = web.services, folder.parent / "drive-keys"
+    keys.mkdir(mode=0o700)
+    tool("connect", "drive", "--host", APP_HOST, "--keys", keys, refused="drive-programs.json")
+    (keys / "drive-programs.json").write_text(identity.run(identity.HOME / "bin/client-key", "new", "--out", keys / "drive-programs.key"))
+    said = tool("connect", "drive", "--host", APP_HOST, "--keys", keys)
+    assert "let your own programs sign in" in said and "Nothing has changed" in said
+    assert "let your own programs sign in" not in tool("connect", "drive", "--host", APP_HOST)
+    tool("connect", "drive", "--host", APP_HOST, "--keys", keys, "--yes")
+    assert "as approved" in tool("check") and "drive-programs" not in tool("people"), "a program is not a person"
+
+    def claims(token):
+        return json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
+
+    def ask(where, method="POST", token=None, **form):
+        proof = identity.run(identity.HOME / "bin/client-key", "proof", "--key", keys / "drive-programs.key", "--client", "drive-programs", "--issuer", f"https://{HOST}{AT}").strip()
+        body = None if token else urllib.parse.urlencode({**form, "client_id": "drive-programs", "client_assertion": proof, "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"})
+        status, _, answer = web.ask(f"{AT}/protocol/openid-connect/{where}", method, body, {"Authorization": "Bearer " + token} if token else {"Content-Type": "application/x-www-form-urlencoded"}, services)
+        return status, json.loads(answer or b"{}")
+
+    status, given = ask("token", grant_type="client_credentials", scope="openid")
+    assert status == 200 and "refresh_token" not in given and given["expires_in"] <= 300, (status, sorted(given))
+    held = claims(given["access_token"])
+    assert held["aud"] == "goreecloud-drive" and held["roles"] == ["driveUser"] and held["client_id"] == held["azp"] == "drive-programs", sorted(held)
+    assert not {"name", "email", "preferred_username", "clientHost", "clientAddress", "realm_access", "resource_access"} & set(held), sorted(held)
+    status, seen = ask("userinfo", "GET", token=given["access_token"])
+    assert status == 200 and seen["name"] == "Drive Programs" and seen["sub"] == held["sub"] and "email" not in seen, (status, sorted(seen))
+    for scope in ("openid offline_access", "openid shield.choices.read", "openid kc-admin-api"):
+        status, refused = ask("token", grant_type="client_credentials", scope=scope)
+        assert status in (400, 401) or not set(scope.split()[1:]) & set(refused["scope"].split()) and "refresh_token" not in refused, (scope, status)
+    with identity.full_access() as admin:
+        part, main = (admin.get("/clients?clientId=" + name)[0]["id"] for name in ("drive-programs", "goreecloud-drive"))
+        mine = f"/{identity.SPACE}/users/{held['sub']}/role-mappings/clients/{main}"
+        more = [r for r in admin.get(f"/clients/{main}/roles") if r["name"] == "driveAdmin"]
+        admin(mine, payload=more, expected=(204,))
+    tool("check", refused="drive-programs: may do something else")
+    with identity.full_access() as admin:
+        admin(mine, method="DELETE", payload=more, expected=(204,))
+    # Connecting again, with or without the key, keeps the account: what was opened for it in Drive stays.
+    for again in (("--keys", keys), ()):
+        tool("connect", "drive", "--host", APP_HOST, *again, "--yes")
+        assert claims(ask("token", grant_type="client_credentials", scope="openid")[1]["access_token"])["sub"] == held["sub"]
+    tool("disconnect", "drive", "--program", "drive-android", refused="no such program")
+    assert "Nothing has changed" in tool("disconnect", "drive", "--program", "drive-programs")
+    tool("disconnect", "drive", "--program", "drive-programs", "--yes")
+    assert ask("token", grant_type="client_credentials", scope="openid")[0] == 401
+    assert ask("userinfo", "GET", token=given["access_token"])[0] == 401, "its last token still gets answers"
+    assert f"Apps: GoreeCloud Drive at https://{APP_HOST}" in tool("check")
+    tool("disconnect", "drive", "--yes")
+    passed("a program of the owner gets into an app of people with its key, as an account of its own with one role, and can be ended alone")
+
+
 def check_phone_part():
     """Drive's page and its phone app are two records of one app. The engine must keep what the phone's token shows."""
     tool("connect", "drive", "--host", APP_HOST, "--yes")
@@ -1306,6 +1359,7 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
             check_phone_app(shield.keys)
             check_phone_part()
             check_programs(web, folder)
+            check_program_part(web, folder)
     finally:
         WebServer.remove()
     shield.remove()

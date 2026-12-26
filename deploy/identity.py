@@ -674,7 +674,7 @@ def app_records(app, host, keys):
     if only_programs(app):
         return program_records(app, host, keys)
     library()
-    from service_access import build_api, build_browser_app, build_gate_client, build_person_client, build_phone_app, build_phone_part, build_scope
+    from service_access import build_api, build_browser_app, build_gate_client, build_person_client, build_phone_app, build_phone_part, build_program_part, build_scope
     if on_phone(app):
         if host:
             raise ValueError("this app runs on a phone. Leave --host out")
@@ -692,6 +692,8 @@ def app_records(app, host, keys):
             record = build_gate_client(client, f"https://{host}{how['callback']}", f"https://{host}{how['left']}", keys[client])
         elif how["kind"] == "phone part":
             record = build_phone_part(client, how["package"], how["callback"], how["of"])
+        elif how["kind"] == "program part":
+            record = build_program_part(client, how["of"], how["name"], keys[client])
         elif how["kind"] == "phone":
             record = build_phone_app(client, how["package"], how["callback"], how["scopes"], account_name=how["account_name"],
                                      name_and_email=how.get("name_and_email", False), stays=how.get("stays", True))
@@ -739,8 +741,18 @@ def people_client(app):
 
 
 def phone_parts(app):
-    """Clients that show the roles of the app's main client in their own token."""
-    return [client for client, how in app["clients"].items() if "of" in how]
+    """Phone apps of an app that people also open in a browser."""
+    return [client for client, how in app["clients"].items() if how["kind"] == "phone part"]
+
+
+def program_parts(app):
+    """Programs of the owner that use an app of people. Each has an account of its own, with one role."""
+    return [client for client, how in app["clients"].items() if how["kind"] == "program part"]
+
+
+def without_programs(app, but=()):
+    """Programs are optional: an app is complete without them."""
+    return {**app, "clients": {client: how for client, how in app["clients"].items() if how["kind"] != "program part" or client in but}}
 
 
 def on_phone(app):
@@ -780,6 +792,7 @@ def app_state(admin, name):
     live = {c["clientId"]: c for c in admin.get("/clients") if c["clientId"] in app["clients"]}
     if not live:
         return None
+    app = without_programs(app, but=live)
     if missing := set(app["clients"]) - set(live):
         return None, [f"{client} is missing" for client in sorted(missing)]
     if only_programs(app):
@@ -790,15 +803,34 @@ def app_state(admin, name):
         scopes, clients = app_records(app, host, {client: json.loads(live[client]["attributes"].get("jwks.string", "null")) or {} for client in with_keys(app)})
     except ValueError as exc:
         return host, [str(exc)]
-    found = [f"{client}: {', '.join(wrong)}" for client in clients if (wrong := unlike(clients[client], live[client]))]
+    found = [f"{client}: {', '.join(wrong)}" for client in clients if (wrong := unlike(clients[client], without_own_scope(live[client]) if client in program_parts(app) else live[client]))]
     if "roles" in app and (names := sorted(r["name"] for r in admin.get(f"/clients/{live[web]['id']}/roles"))) != sorted(app["roles"].values()):
         found.append(f"{web}: roles {', '.join(names) or 'none'}")
-    for client in phone_parts(app):
+    for client in program_parts(app):
+        if (held := roles_of_program(admin, live[client]["id"])) != {web: [app["roles"][app["clients"][client]["role"]]]}:
+            found.append(f"{client}: may do something else in {', '.join(held) or 'no app'}")
+        if tells_where(admin):
+            found.append(f"{client}: its token tells the address of this machine")
+    for client in phone_parts(app) + program_parts(app):
         shown = {n: sorted(r["name"] for r in part["mappings"]) for n, part in (admin.get(f"/clients/{live[client]['id']}/scope-mappings").get("clientMappings") or {}).items()}
         if shown != {web: sorted(app["roles"].values())}:
             found.append(f"{client}: shows other roles")
     held = {s["name"]: s for s in admin.get("/client-scopes")}
     return host, found + [f"{scope}: {', '.join(wrong)}" for scope in scopes if (wrong := unlike(scopes[scope], held.get(scope, {})))]
+
+
+def tells_where(admin):
+    """The parts of the engine's own scope that write the address of a program into each of its tokens."""
+    library()
+    from service_access import CALLER_NETWORK_CLAIMS
+    own = next((s for s in admin.get("/client-scopes") if s["name"] == "service_account"), {})
+    return [f"/client-scopes/{own['id']}/protocol-mappers/models/{m['id']}" for m in own.get("protocolMappers") or [] if m["config"].get("claim.name") in CALLER_NETWORK_CLAIMS]
+
+
+def roles_of_program(admin, client):
+    """The roles that a program's own account holds, by client."""
+    account = admin.get(f"/clients/{client}/service-account-user")["id"]
+    return {n: sorted(r["name"] for r in part["mappings"]) for n, part in (admin.get(f"/users/{account}/role-mappings").get("clientMappings") or {}).items()}
 
 
 def program_differences(admin, app, live):
@@ -865,6 +897,13 @@ def connect(args):
         fail("not started yet")
     if how := app.get("registers_itself"):
         fail(f"{app['title']} registers itself with {how}")
+    programs = []
+    if program_parts(app):
+        if args.keys:
+            programs = [client for client in program_parts(app) if (Path(args.keys) / (client + ".json")).exists()]
+            if not programs:
+                fail("--keys is the folder with the public key of a program: " + ", ".join(client + ".json" for client in program_parts(app)))
+        app = without_programs(app, but=programs)
     try:
         if bool(args.keys) != bool(with_keys(app)):
             fail("--keys is needed" if with_keys(app) else "this app has no keys. Leave --keys out")
@@ -875,7 +914,7 @@ def connect(args):
     except ValueError as exc:
         fail("the public keys are not JSON" if isinstance(exc, json.JSONDecodeError) else str(exc))
     print(f"{app['title']} {place(app, args.host)} may:")
-    print("".join(f"- {what}\n" for what in app["may"]) + "".join(f"Key of {client}: {', '.join(k['kid'] for k in keys[client]['keys'])}\n" for client in keys), end="")
+    print("".join(f"- {what}\n" for what in [*app["may"], *(app["clients"][client]["may"] for client in programs)]) + "".join(f"Key of {client}: {', '.join(k['kid'] for k in keys[client]['keys'])}\n" for client in keys), end="")
     if not args.yes:
         print("Nothing has changed. Repeat this with --yes to connect it. Identity restarts then, and nobody can sign in for about a minute.")
         return
@@ -903,9 +942,16 @@ def connect(args):
                 if role not in present:
                     admin(at + mine, payload={"name": role}, expected=(201,))
             roles = [role for role in admin.get(mine) if role["name"] in app["roles"].values()]
-            for client in phone_parts(app):
+            for client in phone_parts(app) + programs:
                 part, main = (admin.get("/clients?clientId=" + name)[0]["id"] for name in (client, people_client(app)))
                 admin(f"{at}/clients/{part}/scope-mappings/clients/{main}", payload=roles, expected=(204,))
+            for part in tells_where(admin) if programs else ():
+                admin(at + part, method="DELETE", expected=(204,))
+            for client in programs:
+                part, main = (admin.get("/clients?clientId=" + name)[0]["id"] for name in (client, people_client(app)))
+                account = admin.get(f"/clients/{part}/service-account-user")["id"]
+                role = app["roles"][app["clients"][client]["role"]]
+                admin(f"{at}/users/{account}/role-mappings/clients/{main}", payload=[r for r in roles if r["name"] == role], expected=(204,))
             put_account(admin)
     host, wrong = app_state(operator(), args.app)
     if wrong or host != args.host:
@@ -958,13 +1004,18 @@ def disconnect(args):
     app, at = chosen_app(args.app), "/" + SPACE
     if how := app.get("registers_itself"):
         fail(f"{app['title']} removes itself with its own installer")
+    if args.program:
+        if args.program not in program_parts(app):
+            fail("this app has no such program" + "".join(f". Programs: {', '.join(names)}" for names in [program_parts(app)] if names))
+        # Its account in Identity goes with it. The app itself, and everyone who uses it, stay.
+        app = {**app, "title": f"{app['title']} for the program {args.program}", "scopes": [], "clients": {args.program: app["clients"][args.program]}}
     clients = operator().get("/clients")
     if not any(c["clientId"] in app["clients"] for c in clients):
         fail(f"{app['title']} is not connected")
     if others := sorted(c["clientId"] for c in clients if c["clientId"] not in app["clients"] and set(app["scopes"]) & {*c.get("defaultClientScopes", ()), *c.get("optionalClientScopes", ())}):
         fail(f"{', '.join(others)} uses {app['title']}. Disconnect that first")
     if not args.yes:
-        print(f"Nobody could sign in to {app['title']} any more. It keeps its own data. Nothing has changed. Repeat this with --yes. Identity restarts then, and nobody can sign in anywhere for about a minute.")
+        print(f"{'The program' if args.program else 'Nobody'} could {'not ' if args.program else ''}sign in to {app['title'].split(' for the program ')[0]} any more. It keeps its own data. Nothing has changed. Repeat this with --yes. Identity restarts then, and nobody can sign in anywhere for about a minute.")
         return
     with full_access() as admin:
         for client in admin.get("/clients"):
@@ -1627,6 +1678,7 @@ def main():
     connecting.add_argument("--keys", metavar="FOLDER", help="folder with the public keys of an app that has any")
     leaving = commands.add_parser("disconnect", help="end an app's access. Restarts Identity")
     leaving.add_argument("app")
+    leaving.add_argument("--program", metavar="NAME", help="end only the access of this program")
     for item in (connecting, leaving):
         item.add_argument("--yes", action="store_true", help="really do it; without this, only show what would happen")
     allowing = commands.add_parser("allow", help="let a person use an app that is not for everyone")
