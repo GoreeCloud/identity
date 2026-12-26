@@ -616,6 +616,15 @@ func runAdmin() {
 			wrong = err != nil
 		}
 	}()
+	inside, err := prefixes(os.Getenv("ADMIN_INSIDE"))
+	if err != nil {
+		log.Fatal("ADMIN_INSIDE is not a list of networks")
+	}
+	go func() {
+		door := &http.Server{Addr: ownPort, Handler: a.ownDoor(inside), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: time.Minute,
+			IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0)}
+		log.Fatal(door.ListenAndServe())
+	}()
 	server := &http.Server{Addr: adminPort, Handler: a, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute,
 		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	log.Fatal(server.ListenAndServe())

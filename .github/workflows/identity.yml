@@ -38,6 +38,47 @@ jobs:
         run: node integrations/web/browser-smoke.mjs .gc-ui-review
       - name: Session iframe security regression tests
         run: node --test tools/session-iframe.test.mjs tools/verify-id-token.test.mjs
+  client-android:
+    name: client-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.4.1'
+      - name: Install compatible Android SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1"'
+      - name: Build the app and run its unit tests
+        run: |
+          cmp LICENSE apps/android/app/src/main/assets/licenses/Identity-Apache-2.0.txt
+          cmp third_party/gc-ui/LICENSE apps/android/app/src/main/assets/licenses/GC-UI-MIT.txt
+          gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --no-daemon --max-workers=2
+      - name: Verify the permissions and that the invented account is in no release
+        shell: bash
+        run: |
+          set -euo pipefail
+          aapt=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt -perm -111 | sort -V | tail -1)
+          for apk in apps/android/app/build/outputs/apk/debug/app-debug.apk apps/android/app/build/outputs/apk/release/app-release-unsigned.apk; do
+            "$aapt" dump badging "$apk" | grep -F "package: name='com.goreecloud.identity'"
+            # The name that a phone shows never contains "GoreeCloud".
+            "$aapt" dump badging "$apk" | grep -x "application-label:'Identity'"
+            if "$aapt" dump badging "$apk" | grep -i label | grep GoreeCloud; then exit 1; fi
+            requested=$("$aapt" dump permissions "$apk" | sed -n "s/^[[:space:]]*uses-permission: name='\(.*\)'.*/\1/p" | sort)
+            expected=$(printf '%s\n' android.permission.ACCESS_NETWORK_STATE android.permission.INTERNET android.permission.POST_NOTIFICATIONS android.permission.RECEIVE_BOOT_COMPLETED android.permission.USE_BIOMETRIC com.goreecloud.identity.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION | sort)
+            diff <(echo "$expected") <(echo "$requested")
+          done
+          mkdir "$RUNNER_TEMP/release"
+          unzip -q apps/android/app/build/outputs/apk/release/app-release-unsigned.apk -d "$RUNNER_TEMP/release"
+          ! grep -rqE 'FixtureActivity|FixtureServer|WidgetsActivity' "$RUNNER_TEMP/release"
+          grep -rqF 'com/goreecloud/identity/IdentityActivity' "$RUNNER_TEMP/release"
   engine:
     name: engine-build-and-smoke
     runs-on: ubuntu-latest

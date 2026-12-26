@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The colors of the official icon. The same as on the sign-in pages. -->
+<resources>
+    <color name="ground">#0C1222</color><color name="ink">#F4F7FA</color><color name="soft">#AEB8C8</color><color name="line">#2A3548</color><color name="edge">#73819A</color>
+    <color name="main_">#5EF2C0</color><color name="on_main">#0C1222</color><color name="lit">#5EF2C0</color><color name="rest">#3B5964</color><color name="good">#5EF2C0</color><color name="bad">#FFB4AB</color><color name="behind">#152132</color>
+    <color name="icon_ground">#0C1222</color>
+</resources>

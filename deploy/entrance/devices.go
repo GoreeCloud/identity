@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -86,15 +87,20 @@ func (d *devices) find(id string) string {
 	return one.name
 }
 
+// near says whether somebody asks from this machine or from one of these networks.
+func near(r *http.Request, inside []netip.Prefix) bool {
+	from, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	address := from.Addr().Unmap()
+	return address.IsLoopback() || slices.ContainsFunc(inside, func(network netip.Prefix) bool { return network.Contains(address) })
+}
+
 // deviceDoor answers only the network that Identity and the admin app are on.
 func deviceDoor(d *devices, inside []netip.Prefix) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		from, err := netip.ParseAddrPort(r.RemoteAddr)
-		near := err == nil && from.Addr().Unmap().IsLoopback()
-		for _, network := range inside {
-			near = near || err == nil && network.Contains(from.Addr().Unmap())
-		}
-		if !near {
+		if !near(r, inside) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}

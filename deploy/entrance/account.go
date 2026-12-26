@@ -30,6 +30,7 @@ var pageFiles embed.FS
 
 const (
 	accountClient = "identity-account"
+	phoneClient   = "identity-android" // My account as an app on a phone.
 	passkeyType   = "webauthn-passwordless"
 	codesType     = "recovery-authn-codes"
 	totalCodes    = 12
@@ -38,6 +39,9 @@ const (
 	maxAnswer   = 1 << 20
 	accountRoot = "/account/"
 )
+
+// Whose tokens these pages accept: My account in the browser, and as an app.
+var ownClients = []string{accountClient, phoneClient}
 
 var plainID = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 
@@ -65,6 +69,9 @@ type app struct {
 
 // find says which app a client belongs to, and whether it is on a phone.
 func (a *account) find(client string) (*app, bool) {
+	if client == phoneClient {
+		return &app{Client: phoneClient, Title: "Identity"}, true
+	}
 	for i := range a.apps {
 		one := &a.apps[i]
 		if one.Client == client {
@@ -79,6 +86,7 @@ func (a *account) find(client string) (*app, bool) {
 
 type account struct {
 	host, space, contact string
+	record               string // Where the record of changes answers.
 	identity             *url.URL
 	apps                 []app
 	client               *http.Client
@@ -196,6 +204,13 @@ func (a *account) do(r *http.Request, action, visitor string) (any, error) {
 	if r.Method == http.MethodGet && action == "me" {
 		return who.me()
 	}
+	if r.Method == http.MethodGet && action == "changes" {
+		list, err := who.changes("", "")
+		if err != nil {
+			return nil, err
+		}
+		return shownChanges(list), nil
+	}
 	// A form on another site cannot send this content type, nor the token.
 	if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
 		return nil, errRequest
@@ -218,6 +233,14 @@ func (a *account) do(r *http.Request, action, visitor string) (any, error) {
 		return nil, who.ask(http.MethodDelete, "sessions", nil)
 	case "remove-passkey":
 		return nil, who.removePasskey(wanted.ID)
+	case "it-was-me":
+		list, err := who.changes(wanted.ID, "yes")
+		if err != nil {
+			return nil, err
+		}
+		return shownChanges(list), nil
+	case "not-me":
+		return who.notMe(wanted.ID)
 	}
 	return nil, errGone
 }
@@ -244,7 +267,7 @@ func (p *person) read() error {
 		return errSignIn
 	}
 	body, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil || json.Unmarshal(body, &p.claims) != nil || p.claims.Client != accountClient {
+	if err != nil || json.Unmarshal(body, &p.claims) != nil || !slices.Contains(ownClients, p.claims.Client) {
 		return errSignIn
 	}
 	return nil

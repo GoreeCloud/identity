@@ -697,6 +697,88 @@ def check_without_passkey(web, on, word, codes, shot=lambda name, what: None):
     on.leave(who)
 
 
+class IdentityApp:
+    """What the phone app does: it signs in through the browser and then talks to My account's own interface."""
+    BACK = f"{identity.PHONE_PACKAGE}:/signed-in"
+
+    def __init__(self, web, on, name, like):
+        self.web, self.on, self.name, self.like, self.held = web, on, name, like, {}
+        self.sign_in()
+
+    def tokens(self, **form):
+        status, _, body = self.web.ask(AT + "/protocol/openid-connect/token", "POST", urllib.parse.urlencode({"client_id": identity.PHONE, **form}), {"Content-Type": "application/x-www-form-urlencoded"})
+        if status == 200:
+            self.held = json.loads(body)
+        return status
+
+    def sign_in(self):
+        verifier = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        self.on.ask("open", self.name, like=self.like, catches=self.BACK)
+        self.on.visit(self.name, AT + "/protocol/openid-connect/auth?" + urllib.parse.urlencode({
+            "client_id": identity.PHONE, "response_type": "code", "scope": "openid offline_access", "redirect_uri": self.BACK, "code_challenge": challenge, "code_challenge_method": "S256"}))
+        landed = self.on.ask("wait", self.name).get("landed", "")
+        code = urllib.parse.parse_qs(urllib.parse.urlsplit(landed).query).get("code")
+        assert code, ("the app got no code", landed.split("?")[0])
+        assert self.tokens(grant_type="authorization_code", redirect_uri=self.BACK, code_verifier=verifier, code=code[0]) == 200
+
+    def renew(self):
+        return self.tokens(grant_type="refresh_token", refresh_token=self.held["refresh_token"])
+
+    def call(self, action, given=None):
+        assert self.renew() == 200
+        headers = {"Authorization": "Bearer " + self.held["access_token"], **({"Content-Type": "application/json"} if given is not None else {})}
+        status, _, body = self.web.ask("/account/api/" + action, "GET" if given is None else "POST", None if given is None else json.dumps(given), headers)
+        return status, json.loads(body) if body else None
+
+
+def check_app_without_record(web, on, like):
+    app = IdentityApp(web, on, "identity app", like)
+    status, me = app.call("me")
+    assert status == 200 and me["username"] == "alex" and [s for s in me["sessions"] if s["here"]], (status, me)
+    assert app.call("changes") == (404, {"error": "not-found"}), app.call("changes")
+    passed("the phone app signs in, stays signed in and shows the account; without the admin app there is no record of changes")
+
+
+def check_own_changes(web, on, owner, word, codes):
+    """Somebody with a stolen password and code adds a passkey. The phone app asks, and "Not me" ends it."""
+    app, other = IdentityApp(web, on, "identity app", owner), IdentityApp(web, on, "a second phone", owner)
+    thief = "stolen passkey"
+    on.ask("open", thief, device=True)
+    on.visit(thief, "/add-device")
+    on.use_code(thief, "alex", word, codes)
+    on.on(thief, NEW_PASSKEY)
+    on.press(thief, NEW_PASSKEY)
+    on.on(thief, SIGNED_IN)
+    status, answer = app.call("changes")
+    assert status == 200, (status, answer)
+    newest = answer["changes"][0]
+    assert (newest["kind"], newest["about"], newest["by"], newest.get("asks")) == ("passkey-added", thief, "person", True), newest
+    text = json.dumps(answer)
+    assert "robin" not in text.lower() and "address" not in text and '"key"' not in text, text[:2000]
+    assert "stolen passkey" in tool("people")
+    status, answer = app.call("not-me", {"id": newest["id"]})
+    assert status == 200 and answer["removed"], (status, answer)
+    said = {c["id"]: c for c in answer["changes"]}
+    assert said[newest["id"]]["mine"] == "no" and not [c for c in answer["changes"] if c["about" if "about" in c else "id"] == thief and c.get("asks")], answer
+    assert "stolen passkey" not in tool("people")
+    assert app.renew() == 200, "the phone that answered was signed out, too"
+    assert other.renew() == 400, "another phone is still signed in"
+    on.visit(thief)
+    on.on(thief, FORM)
+    # The administrator has to look at it.
+    on.ask("go", owner, url="about:blank")
+    on.ask("go", owner, url=f"https://{ADMIN_HOST}/sign-in?again=1&to=changes")
+    end = time.monotonic() + 20
+    while "says that this was somebody else" not in (text := on.ask("wait", owner, selector="main:not([aria-busy]) h1", seconds=3).get("text", "")):
+        if on.ask("has", owner, selector=PASSKEY_BUTTON)["found"]:
+            on.service.ask({"do": "press", "name": owner, "selector": PASSKEY_BUTTON, "fields": {}})
+        assert time.monotonic() < end, text[:800]
+        time.sleep(0.3)
+    on.leave(owner)
+    passed("the phone app shows a person's own changes; Not me removes the passkey, signs out every other device and tells the administrator")
+
+
 def check_guessing(web, on):
     """A stranger who knows a username must not lock out the family."""
     fresh_allowance()
@@ -1368,10 +1450,14 @@ def people(web, on, install, restart_docker, shield):
     passed("everything comes back by itself after a crash" + (" and after Docker restarts" if restart_docker else ""))
 
     check_update(web, on, install, "new phone", "alex", word, codes)
+    fresh_allowance()
+    check_app_without_record(web, on, "new phone")
     check_admin(web, on, "new phone", "alex")
     fresh_allowance()
     check_without_passkey(web, on, word, codes)
     tool("remove-device", "alex", "borrowed phone")
+    fresh_allowance()
+    check_own_changes(web, on, "new phone", word, codes)
     for old in identity.saved():
         shutil.rmtree(old)
 

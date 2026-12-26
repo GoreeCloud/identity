@@ -298,7 +298,7 @@ func main() {
 		runAdmin()
 	}
 	if len(os.Args) == 2 && os.Args[1] == "check-admin" {
-		answers(adminPort)
+		answers(adminPort, ownPort)
 		return
 	}
 	if len(os.Args) == 2 && os.Args[1] == "check" {
@@ -321,6 +321,7 @@ func main() {
 	if visitors.account, err = newAccount(host, space, os.Getenv("ENTRANCE_CONTACT"), os.Getenv("ENTRANCE_APPS"), identity); err != nil {
 		log.Fatal("ENTRANCE_APPS is not a list of apps")
 	}
+	visitors.account.record = os.Getenv("ENTRANCE_RECORD")
 	visitors.devices = newDevices()
 	inside, err := prefixes(os.Getenv("ENTRANCE_INSIDE"))
 	if err != nil {
