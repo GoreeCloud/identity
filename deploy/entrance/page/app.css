@@ -37,6 +37,26 @@ section { margin-top: 2.75rem; }
 .dim { fill: var(--rest); }
 .ink { fill: var(--ink); }
 
+/* The photo in the middle of a print. */
+.portrait { position: relative; width: 12.5rem; aspect-ratio: 1; margin: 1.75rem auto 0; }
+.portrait svg { display: block; width: 100%; fill: none; stroke: var(--lit); stroke-width: 8; }
+.portrait.none svg { stroke: var(--rest); }
+.portrait > :last-child { position: absolute; inset: 24.2%; width: 51.6%; height: 51.6%; border-radius: 50%; }
+.portrait span { display: grid; place-items: center; background: #11403f; color: #fff; font-size: 2.875rem; line-height: 1; font-weight: 650; }
+.above { margin: -.25rem 0 1rem; }
+.both { display: flex; flex: none !important; gap: 1.25rem; }
+/* Placing a photo. */
+.frame { position: relative; margin: 1.75rem -1.5rem 0; }
+.frame canvas { display: block; width: 100%; aspect-ratio: 1; touch-action: none; cursor: grab; }
+.frame canvas:active { cursor: grabbing; }
+.frame::before, .frame::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.frame::before { background: radial-gradient(circle closest-side, transparent 83%, rgb(12 18 34 / .72) calc(83% + 1px)); }
+.frame::after { inset: 8.5%; border: 3px solid #5ef2c0; border-radius: 50%; }
+.sizes { display: flex; align-items: center; gap: 1rem; margin-top: 1.25rem; font-weight: 600; }
+.sizes input { flex: 1; min-width: 0; height: 2.75rem; accent-color: var(--good); }
+.place .body > .soft { margin-top: .5rem; }
+.place .main { margin-top: 1.75rem; }
+
 button, .done, nav a { color: inherit; font: 600 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
 button { border: 0; background: none; cursor: pointer; }
 button:disabled { opacity: .45; cursor: default; }
@@ -145,6 +165,10 @@ li:has(+ .tip) { border-color: transparent; }
     section { margin-top: 3.5rem; }
     .body > .main, .body > .quiet { max-width: 22rem; }
     .short .print { max-height: 62vh; margin-block: auto; }
+    .portrait { width: min(100%, 21.25rem); margin-top: 3.5rem; }
+    .portrait span { font-size: 4.75rem; }
+    .place .frame { max-width: 28rem; margin: 0; }
+    .place .sizes, .place .soft { max-width: 28rem; }
     .short .body { max-width: 32rem; align-self: center; justify-self: center; }
     .short h1 { margin-top: 0; }
     .short .body > button { max-width: none; }
@@ -164,5 +188,5 @@ li:has(+ .tip) { border-color: transparent; }
     .does .main { width: auto; min-width: 16.25rem; }
     .after { width: auto; margin: 0; }
 }
-@media (forced-colors: active) { .tip { border-block: 2px solid CanvasText; } .reach path { fill: Canvas; stroke: CanvasText; } .main { border: 1.5px solid ButtonText; } .arch, .glyph { stroke: CanvasText; } .lit, .ink { fill: CanvasText; } .dim { fill: GrayText; } }
+@media (forced-colors: active) { .tip { border-block: 2px solid CanvasText; } .reach path { fill: Canvas; stroke: CanvasText; } .main { border: 1.5px solid ButtonText; } .arch, .glyph { stroke: CanvasText; } .lit, .ink { fill: CanvasText; } .dim { fill: GrayText; } .portrait svg { stroke: CanvasText; } .portrait span { border: 1px solid CanvasText; } }
 @media print { nav, button, .tip { display: none; } }
