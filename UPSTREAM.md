@@ -34,3 +34,5 @@ The update copies every upstream change between the two exact commits, except in
 An automated scan of the 26.8.2 distribution reported no findings while these fixes were already public. Check upstream releases directly as well; a clean scan is not evidence that the engine is current.
 
 A daily workflow now runs `tools/check-upstream-release.py` and fails when upstream has published a newer release.
+
+Security update after the import (December 26, 2026): `undertow.version` in the engine's root POM is 2.3.27.Final instead of the upstream 2.3.25.Final. It fixes three high-severity advisories. Only the legacy test suite and the legacy WildFly adapter use Undertow. The shipped server runs on Vert.x and does not contain it. The next upstream import may bring its own newer version.
