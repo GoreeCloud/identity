@@ -19,12 +19,14 @@ import shutil
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import urllib.parse
+import zlib
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -368,7 +370,9 @@ def check_account(web, on, other, word, codes, signed_in):
     tool("allow", "casey", "drive")
     assert re.search(r"Your apps\s+Drive\s+Your files", mine.open("casey phone", "Your apps")), "the new app is missing"
     text = mine.open("casey phone", "Report a security problem", "settings", "/account/#settings")
-    assert "casey@example.invalid" in text and "One you. Every app." in text and "no AI feature" in text, text
+    assert "Casey Made-Up" in text and "One you. Every app." in text and "no AI feature" in text, text
+    text = mine.open("casey phone", "Used to sign in", "profile", "/account/#profile")
+    assert "casey@example.invalid" in text and re.search(r"Username\s+casey", text) and "None yet" in text, text
     passed("a person sees the own sign-in methods, devices and only the apps that the owner allows")
 
     # Its script does not arrive. The page still offers a way out, and that works.
@@ -777,6 +781,59 @@ def check_own_changes(web, on, owner, word, codes):
         time.sleep(0.3)
     on.leave(owner)
     passed("the phone app shows a person's own changes; Not me removes the passkey, signs out every other device and tells the administrator")
+
+
+def drawn_picture(path):
+    """A made-up picture with a note about where it was taken, as a phone would leave one."""
+    def part(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    lines = b"".join(b"\0" + bytes(v for x in range(900) for v in (x * 255 // 900, y * 255 // 700, 120)) for y in range(700))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 900, 700, 8, 2, 0, 0, 0)) + part(b"tEXt", b"Comment\0taken at a secret place") + part(b"IDAT", zlib.compress(lines)) + part(b"IEND", b""))
+    return path
+
+
+def check_photo(web, on, like, folder):
+    """A person places a photo in My account. The phone app has it, too; nobody else does."""
+    file, notes = drawn_picture(Path(folder) / "picture.png"), Path(folder) / "notes.png"
+    notes.write_text("This is no picture")
+    for one in (file, notes):
+        one.chmod(0o644)
+    app = IdentityApp(web, on, "photo app", like)
+    assert app.call("me")[1]["photo"] == 0 and app.call("me")[1]["photos"] is True
+    who = "photo page"
+    on.ask("open", who, like=like)
+    on.visit(who, "/account/#profile")
+    assert "None yet" in on.on(who, ".portrait.none")
+    on.ask("choose", who, selector="input[type=file]", file=str(notes))
+    on.on(who, ".notice:not(:empty)")
+    assert "cannot be opened" in on.ask("wait", who, selector=".notice:not(:empty)")["text"]
+    on.ask("choose", who, selector="input[type=file]", file=str(file))
+    on.on(who, ".frame canvas")
+    on.press(who, ".sizes button", text="Turn")
+    on.press(who, "button.main", text="Use this photo")
+    assert "Your new photo is saved." in on.on(who, ".portrait:not(.none)")
+    me = app.call("me")[1]
+    assert abs(me["photo"] / 1000 - time.time()) < 120, me["photo"]
+    at = {"Authorization": "Bearer " + app.held["access_token"]}
+    status, headers, body = web.ask("/account/api/photo", headers=at)
+    assert status == 200 and headers["Content-Type"] == "image/jpeg" and headers["Cache-Control"] == "no-store" and "secret" not in body and len(body) > 3000, (status, len(body))
+    assert web.ask("/account/api/photo")[0] == 401
+    kept, = identity.state("photos").iterdir()
+    assert kept.stat().st_mode & 0o777 == 0o600 and b"secret" not in kept.read_bytes()
+    # A photo of an account that is gone goes, too.
+    lost = identity.state("photos", "00000000-0000-4000-8000-000000000000.jpg")
+    lost.write_bytes(kept.read_bytes())
+    tool("expire")
+    assert not lost.exists() and kept.exists()
+    on.leave(who)
+    passed("a person places a photo; hidden details are gone, only that person gets it, and it goes with the account")
+
+
+def check_photo_after_restore(web, on, like, when):
+    app = IdentityApp(web, on, "photo app after restore", like)
+    assert abs(app.call("me")[1]["photo"] - when) <= 1, (app.call("me")[1]["photo"], when)
+    assert app.call("remove-photo", {}) == (204, None) and app.call("me")[1]["photo"] == 0 and not list(identity.state("photos").iterdir())
+    passed("a restore brings the photo back, and removing it leaves nothing")
 
 
 def check_guessing(web, on):
@@ -1458,6 +1515,9 @@ def people(web, on, install, restart_docker, shield):
     tool("remove-device", "alex", "borrowed phone")
     fresh_allowance()
     check_own_changes(web, on, "new phone", word, codes)
+    fresh_allowance()
+    check_photo(web, on, "new phone", web.folder)
+    placed = int(next(identity.state("photos").glob("*.jpg")).stat().st_mtime * 1000)
     for old in identity.saved():
         shutil.rmtree(old)
 
@@ -1503,6 +1563,7 @@ def people(web, on, install, restart_docker, shield):
     assert "1 of " in on.on("after restore", ".count")
     on.ask("go", "after restore", url=f"https://{ADMIN_HOST}/")
     assert "People" in on.on("after restore", "main:not([aria-busy]) h1")
+    check_photo_after_restore(web, on, "new phone", placed)
     passed("after a total loss, a backup brings back people, passkeys and signing keys, but no old session; the app and the admin app work again without a change")
 
     check_logs(word, codes)

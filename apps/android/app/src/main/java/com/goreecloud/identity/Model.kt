@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.goreecloud.identity
 
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import android.net.Uri
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.app.Application
 import android.app.KeyguardManager
 import androidx.compose.runtime.getValue
@@ -18,7 +23,7 @@ internal enum class Tab(val label: String) { You("You"), Devices("Devices"), Cha
 internal enum class Phase { Setup, Locked, Inside }
 internal sealed interface Page {
     data object Settings : Page
-    data object Lost : Page
+    data object Place : Page; data object Lost : Page
     data class Remove(val id: String) : Page
     data class Question(val id: String) : Page
     data class Secured(val title: String, val removed: String?, val told: Boolean) : Page
@@ -45,6 +50,9 @@ internal class IdentityModel(app: Application) : AndroidViewModel(app) {
     var problem by mutableStateOf<String?>(null)
     var notice by mutableStateOf<String?>(null)
     var seen by mutableStateOf<Seen?>(null); private set
+    var photo by mutableStateOf<ImageBitmap?>(null); private set
+    /** A picture that the person chose and that has no place yet. It is only in memory. */
+    var chosen by mutableStateOf<Bitmap?>(null); private set
     var online by mutableStateOf(true); private set
     var tab by mutableStateOf(Tab.You)
     var pages by mutableStateOf<List<Page>>(emptyList()); private set
@@ -63,10 +71,17 @@ internal class IdentityModel(app: Application) : AndroidViewModel(app) {
     private var next: String? = null
 
     init {
-        seen = keeper.seen
+        refresh()
         if (keeper.signedIn) phase = if (choices.lock && canLock) Phase.Locked else Phase.Inside
         if (keeper.signedIn && !choices.ready) { phase = Phase.Setup; step = Setup.ALERTS }
         if (phase == Phase.Inside) look()
+    }
+
+    private var shown: Photo? = null
+    private fun refresh() {
+        seen = keeper.seen
+        val now = keeper.photo
+        if (now !== shown) { shown = now; photo = now?.let { BitmapFactory.decodeByteArray(it.bytes, 0, it.bytes.size)?.asImageBitmap() } }
     }
 
     // --- Working -------------------------------------------------------------------------------------------------
@@ -80,7 +95,7 @@ internal class IdentityModel(app: Application) : AndroidViewModel(app) {
                 val trouble = e as? Trouble ?: Trouble("invalid", "Something went wrong. Try again.", e)
                 if (!wrong(trouble)) failed(trouble)
             }
-            seen = keeper.seen
+            refresh()
         }
     }
     private fun failed(e: Trouble) {
@@ -96,7 +111,7 @@ internal class IdentityModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { keeper.look() } }
             looking = false
-            seen = keeper.seen
+            refresh()
             result.onSuccess { online = true }.onFailure { e -> if ((e as? Trouble)?.code == "network") online = false else failed(e as? Trouble ?: Trouble("invalid", "Something went wrong. Try again.", e)) }
             follow()
         }
@@ -130,7 +145,7 @@ internal class IdentityModel(app: Application) : AndroidViewModel(app) {
     // --- Inside ----------------------------------------------------------------------------------------------------
     fun open(page: Page) { problem = null; notice = null; pages = pages + page }
     fun show(to: Tab) { problem = null; notice = null; pages = emptyList(); tab = to }
-    fun back() { problem = null; if (pages.isNotEmpty()) pages = pages.dropLast(1) else tab = Tab.You }
+    fun back() { problem = null; if (pages.lastOrNull() == Page.Place) chosen = null; if (pages.isNotEmpty()) pages = pages.dropLast(1) else tab = Tab.You }
     fun change(id: String) = seen?.changes?.find { it.id == id }
     fun itWasMe(id: String) = work({ keeper.act { itWasMe(id) }; keeper.look() }) { online = true; if (pages.lastOrNull() == Page.Question(id)) back() }
     /** What was added goes, everybody else is signed out, and the administrator has to look at it. */
@@ -147,6 +162,11 @@ internal class IdentityModel(app: Application) : AndroidViewModel(app) {
     }
     /** Whoever holds this phone for a moment must not be able to do this. */
     private fun prove(e: Trouble, then: String): Boolean { if (e.code != "again") return false; busy = false; leave(Step.Prove, then); return true }
+    /** The phone's own picture chooser opens. That is no reason to lock. */
+    fun choosing() { abroad = true; problem = null; notice = null }
+    fun chose(picture: Uri?) { abroad = false; if (picture != null) work({ openPicture(home, picture) }) { chosen = it; open(Page.Place) } }
+    fun usePhoto(at: Placing) { val picture = chosen ?: return; work({ val made = cut(picture, at); keeper.act { keepPhoto(made) }; keeper.look() }) { online = true; back(); notice = "Your new photo is saved." } }
+    fun removePhoto() = work({ keeper.act { removePhoto() }; keeper.look() }) { online = true; notice = "Your photo is removed." }
     fun signOut(place: Place) = work({ keeper.act { signOut(place.id) }; keeper.look() }) { online = true; notice = "Signed out: ${place.title}." }
     fun signOutOthers() = work({ keeper.act { signOutOthers() }; keeper.look() }) { online = true; pages = emptyList(); notice = "Every other device is signed out." }
     fun signOutHere() = work({ keeper.signOut() }) { phase = Phase.Setup; step = Setup.SIGN_IN; pages = emptyList(); online = true }
