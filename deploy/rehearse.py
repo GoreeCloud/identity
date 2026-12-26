@@ -1516,7 +1516,7 @@ def people(web, on, install, restart_docker, shield):
     fresh_allowance()
     check_own_changes(web, on, "new phone", word, codes)
     fresh_allowance()
-    check_photo(web, on, "new phone", folder)
+    check_photo(web, on, "new phone", web.folder)
     placed = int(next(identity.state("photos").glob("*.jpg")).stat().st_mtime * 1000)
     for old in identity.saved():
         shutil.rmtree(old)
