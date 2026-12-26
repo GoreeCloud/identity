@@ -647,6 +647,56 @@ def check_admin(web, on, owner, name):
     on.leave(owner)
 
 
+def check_without_passkey(web, on, word, codes, shot=lambda name, what: None):
+    """An administrator on a device without a passkey: the app stays shut, says why, and leads to a passkey."""
+    who, page = "borrowed phone", "main:not([aria-busy]) h1"
+
+    def sees(wants):
+        end = time.monotonic() + 20
+        while wants not in (text := (found := on.ask("wait", who, selector=page)).get("text", "")):
+            assert time.monotonic() < end, (wants, text[:600], found.get("trouble"))
+            time.sleep(0.2)
+        return text
+
+    def shut(then):
+        """What the app's own requests get in this browser. Then back to the page."""
+        on.ask("go", who, url=f"https://{ADMIN_HOST}/api/everything")
+        answer = on.ask("wait", who, selector="body")["text"]
+        on.ask("go", who, url=f"https://{ADMIN_HOST}/{then}")
+        return '"sign-in"' in answer and "people" not in answer
+
+    on.ask("open", who, device=True)
+    on.ask("go", who, url=f"https://{ADMIN_HOST}/sign-in")
+    on.use_code(who, "alex", word, codes)
+    text = sees("Use your passkey")
+    assert "Sign in with a passkey" in text and "uses up a recovery code" in text and "Add a passkey on this" in text, text
+    assert shut("signed-out#passkey"), "a password and a code opened the admin app"
+    sees("Use your passkey")
+    shot(who, "1-passkey")
+    on.press(who, "a[href='#other-phone']")
+    assert "square code" in sees("Use your")
+    shot(who, "2-other")
+    on.press(who, "a[href='#passkey']")
+    sees("No passkey on this")
+    on.press(who, "a[href='/sign-in?add=1']")
+    on.on(who, NEW_PASSKEY)
+    on.press(who, NEW_PASSKEY)
+    sees("Your passkey is ready")
+    assert shut("signed-out#passkey-ready"), "making a passkey opened the admin app"
+    sees("Your passkey is ready")
+    shot(who, "3-ready")
+    on.press(who, "button.passkey")
+    if "timeout" not in on.ask("wait", who, selector=PASSKEY_BUTTON, seconds=4):
+        on.service.ask({"do": "press", "name": who, "selector": PASSKEY_BUTTON, "fields": {}})
+    sees("Alex")
+    assert not shut("")
+    on.ask("go", who, url=f"https://{ADMIN_HOST}/signed-out#no-passkey")
+    assert "one more recovery code" in sees("You need a passkey first")
+    shot(who, "4-none")
+    passed("without a passkey, the admin app stays shut and leads to one")
+    on.leave(who)
+
+
 def check_guessing(web, on):
     """A stranger who knows a username must not lock out the family."""
     fresh_allowance()
@@ -1277,6 +1327,9 @@ def people(web, on, install, restart_docker, shield):
 
     check_update(web, on, install, "new phone", "alex", word, codes)
     check_admin(web, on, "new phone", "alex")
+    fresh_allowance()
+    check_without_passkey(web, on, word, codes)
+    tool("remove-device", "alex", "borrowed phone")
     for old in identity.saved():
         shutil.rmtree(old)
 
