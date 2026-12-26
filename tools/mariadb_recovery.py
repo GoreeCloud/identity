@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 
-IMAGE = "mariadb@sha256:18a884978dccdcf201eafc7a38d0ca86fec6d37000abf68da951337e1abb4529"
+IMAGE = "mariadb@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8"
 LABEL = "io.goreecloud.identity.fixture"
 ROLE = "io.goreecloud.identity.fixture.role"
 
