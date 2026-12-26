@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 SERVICE = re.compile(r"[a-z][a-z0-9]{1,31}\Z")
 SCOPE = re.compile(r"[a-z][a-z0-9]{1,31}(?:\.[a-z][a-z0-9]{1,31}){2}\Z")
 MAX_LIFETIME_SECONDS = 300
+MAX_GATE_DAYS = 30
 MAX_ASSERTION_SECONDS = 60
 PACKAGE = re.compile(r"[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*){2,}\Z")
 CALLBACK = re.compile(r"/[a-z][a-z-]{1,31}\Z")
@@ -186,12 +187,18 @@ def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, 
     return client
 
 
-def build_gate_client(client_id, redirect_uri, logout_uri, public_keys):
+def build_gate_client(client_id, redirect_uri, logout_uri, public_keys, days=0):
     """An app that does not sign people in itself. The gate in front of it does.
 
     The gate learns the fixed ID of the account and nothing else about the
     person. No service accepts the token.
+
+    With days, one sign-in to this app lasts that long, however long the one at
+    Identity does. Using the app does not add any. The gate has a key, so nobody
+    else can use what it keeps for that.
     """
+    if type(days) is not int or not 0 <= days <= MAX_GATE_DAYS:
+        raise ValueError(f"Name 1 to {MAX_GATE_DAYS} days, or none")
     if public_keys is None:
         raise ValueError("The gate signs in with a key")
     if isinstance(client_id, str) and client_id.endswith("-api"):
@@ -199,6 +206,9 @@ def build_gate_client(client_id, redirect_uri, logout_uri, public_keys):
     client = _sign_in_with_key(build_client(client_id, "web", redirect_uri, logout_uri), public_keys)
     _token_policy(client)
     client["protocolMappers"] = [_client_id_claim(client_id)]
+    if days:
+        client["optionalClientScopes"].append("offline_access")
+        client["attributes"]["client.offline.session.max.lifespan"] = str(days * 86400)
     return client
 
 

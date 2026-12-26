@@ -62,6 +62,9 @@ type Config struct {
 	ClientID string                 // This app's record in Identity.
 	Key      *accesstoken.ClientKey // Proves to Identity that this is that app.
 	RootCAs  *x509.CertPool         // Nil uses the system roots.
+	Days     int                    // How long one sign-in lasts. 0 follows the sign-in at Identity.
+	Keep     string                 // Folder that keeps sessions of several days over a restart.
+	Say      func(string)           // Messages for the operator. May be nil.
 }
 
 // Gate answers the web server's question who is signed in, and does nothing else.
@@ -80,7 +83,8 @@ type Gate struct {
 // New contacts Identity once and fails if anything is missing or inconsistent.
 func New(ctx context.Context, c Config) (*Gate, error) {
 	public, err := url.Parse(c.Origin)
-	if err != nil || public.Host == "" || public.Host != strings.ToLower(public.Host) || c.Origin != "https://"+public.Host || c.ClientID == "" || c.Key == nil {
+	if err != nil || public.Host == "" || public.Host != strings.ToLower(public.Host) || c.Origin != "https://"+public.Host || c.ClientID == "" || c.Key == nil ||
+		c.Days < 0 || c.Days > maxDays || (c.Days > 0) != (c.Keep != "") {
 		return nil, errConfiguration
 	}
 	attempts, err := newEnvelope()
@@ -111,6 +115,22 @@ func New(ctx context.Context, c Config) (*Gate, error) {
 	g.oauth = oauth2.Config{ClientID: c.ClientID, Endpoint: endpoint, RedirectURL: c.Origin + CallbackPath, Scopes: []string{oidc.ScopeOpenID}}
 	g.verifier = provider.Verifier(&oidc.Config{ClientID: c.ClientID, SupportedSigningAlgs: []string{oidc.RS256}, Now: func() time.Time { return g.now() }})
 	g.revokeURL, g.endURL = more.Revoke, more.End
+	if c.Say != nil {
+		g.store.say = c.Say
+	}
+	if c.Days > 0 {
+		// The engine's name for a sign-in that outlives the one in the browser.
+		// Identity refuses the sign-in if the app's record there does not allow it.
+		g.oauth.Scopes = append(g.oauth.Scopes, oidc.ScopeOfflineAccess)
+		g.store.idle, g.store.whole = time.Duration(c.Days)*24*time.Hour, time.Duration(c.Days)*24*time.Hour
+		damaged, err := g.store.load(c.Keep)
+		if err != nil {
+			return nil, err
+		}
+		if damaged {
+			g.store.say("the kept sessions are damaged; everybody signs in again")
+		}
+	}
 	return g, nil
 }
 
@@ -233,7 +253,7 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (g *Gate) check(w http.ResponseWriter, r *http.Request) {
 	id := read(r, sessionCookie)
 	if current := g.store.find(id); current != nil {
-		switch err := g.renew(r.Context(), current); {
+		switch err := g.renew(r.Context(), id, current); {
 		case err == nil:
 			w.Header().Set(AccountHeader, current.subject)
 			w.WriteHeader(http.StatusNoContent)
@@ -332,7 +352,7 @@ func (g *Gate) callback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Too many people are signed in", http.StatusServiceUnavailable)
 		return
 	}
-	set(w, sessionCookie, id, sessionLimit)
+	set(w, sessionCookie, id, g.store.whole)
 	set(w, askCookie, "", 0)
 	back(w, a.To)
 }
@@ -365,7 +385,7 @@ func (g *Gate) idToken(ctx context.Context, tokens *oauth2.Token) (*oidc.IDToken
 
 // renew asks Identity again when the last answer is about to end, after five
 // minutes at most. So a blocked account or an ended sign-in counts here soon.
-func (g *Gate) renew(ctx context.Context, current *session) error {
+func (g *Gate) renew(ctx context.Context, cookie string, current *session) error {
 	current.mu.Lock()
 	defer current.mu.Unlock()
 	if current.token == nil {
@@ -393,6 +413,7 @@ func (g *Gate) renew(ctx context.Context, current *session) error {
 		return errSignedOut
 	}
 	current.token = renewed
+	g.store.renewed(cookie, current, renewed)
 	return nil
 }
 

@@ -19,6 +19,7 @@ const (
 	attemptLimit = 10 * time.Minute // Long enough for a passkey or recovery.
 	idleLimit    = 30 * time.Minute
 	sessionLimit = 8 * time.Hour
+	maxDays      = 30
 	maxSessions  = 2048 // For everyone together.
 	maxPerPerson = 32   // Beyond that, a person's own oldest session ends.
 )
@@ -82,28 +83,42 @@ func (e *envelope) open(state, browser string, now time.Time) (a attempt, ok boo
 // session is one signed-in browser. Tokens stay here and never reach the app or the browser.
 type session struct {
 	subject       string
-	began, active time.Time // Guarded by store.mu.
+	began, active time.Time // Guarded by store.mu, like the two below.
+	sealed        []byte    // The token as it is on disk, if sessions are kept.
+	asleep        bool      // From before a restart. The browser's cookie wakes it.
 
 	mu    sync.Mutex // Guards token, and lets only one request renew it.
 	token *oauth2.Token
 }
 
 // store keeps sessions in memory. After a restart, Identity is asked again,
-// which people do not notice. Only a hash of each cookie is kept.
+// which people do not notice. Only a hash of each cookie is kept. Sessions that
+// last for days are also on disk. See keep.go.
 type store struct {
-	mu       sync.Mutex
-	now      func() time.Time
-	sessions map[[32]byte]*session
+	mu          sync.Mutex
+	now         func() time.Time
+	idle, whole time.Duration
+	folder      string       // Empty: in memory only.
+	say         func(string) // For the operator. Never about a person.
+	sessions    map[[32]byte]*session
 }
 
 func newStore(now func() time.Time) *store {
-	return &store{now: now, sessions: map[[32]byte]*session{}}
+	return &store{now: now, idle: idleLimit, whole: sessionLimit, say: func(string) {}, sessions: map[[32]byte]*session{}}
 }
 
 func key(cookie string) [32]byte { return sha256.Sum256([]byte(cookie)) }
 
-func (s *session) expired(now time.Time) bool {
-	return now.Sub(s.active) >= idleLimit || now.Sub(s.began) >= sessionLimit
+func (s *store) expired(v *session, now time.Time) bool {
+	return now.Sub(v.active) >= s.idle || now.Sub(v.began) >= s.whole
+}
+
+// saved writes the sessions down. The caller holds store.mu. If that fails,
+// everything goes on, and only a restart would sign people out.
+func (s *store) saved() {
+	if s.save() != nil {
+		s.say("sessions cannot be saved; a restart would sign people out")
+	}
 }
 
 func (s *store) open(subject string, token *oauth2.Token) (id string, ok bool) {
@@ -112,7 +127,7 @@ func (s *store) open(subject string, token *oauth2.Token) (id string, ok bool) {
 	now, own := s.now(), 0
 	var oldest [32]byte
 	for k, v := range s.sessions {
-		if v.expired(now) {
+		if s.expired(v, now) {
 			delete(s.sessions, k)
 		} else if v.subject == subject {
 			if own++; own == 1 || v.active.Before(s.sessions[oldest].active) {
@@ -127,8 +142,33 @@ func (s *store) open(subject string, token *oauth2.Token) (id string, ok bool) {
 		return "", false
 	}
 	id = random()
-	s.sessions[key(id)] = &session{subject: subject, token: token, began: now, active: now}
+	opened := &session{subject: subject, token: token, began: now, active: now}
+	s.sessions[key(id)] = opened
+	s.write(id, opened, token)
 	return id, true
+}
+
+// write saves a session with its newest token. The caller holds store.mu.
+func (s *store) write(cookie string, v *session, token *oauth2.Token) {
+	if s.folder == "" {
+		return
+	}
+	sealed, err := seal(cookie, v.subject, v.began, token)
+	if err != nil {
+		s.say("sessions cannot be saved; a restart would sign people out")
+		return
+	}
+	v.sealed = sealed
+	s.saved()
+}
+
+// renewed saves the token that replaced an older one, which no longer works.
+// If the person signed out in the meantime, the session is not in the list and
+// does not come back.
+func (s *store) renewed(cookie string, v *session, token *oauth2.Token) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.write(cookie, v, token)
 }
 
 // find returns a live session and counts this as activity.
@@ -139,8 +179,14 @@ func (s *store) find(cookie string) *session {
 	if found == nil {
 		return nil
 	}
-	if found.expired(now) {
+	ended := s.expired(found, now)
+	if !ended && found.asleep { // No request has seen this session yet, so its token is free.
+		found.token, found.asleep = unseal(cookie, found.subject, found.began, found.sealed), false
+		ended = found.token == nil
+	}
+	if ended {
 		delete(s.sessions, key(cookie))
+		s.saved()
 		return nil
 	}
 	found.active = now
@@ -150,5 +196,8 @@ func (s *store) find(cookie string) *session {
 func (s *store) close(cookie string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.sessions, key(cookie))
+	if _, ok := s.sessions[key(cookie)]; ok {
+		delete(s.sessions, key(cookie))
+		s.saved()
+	}
 }

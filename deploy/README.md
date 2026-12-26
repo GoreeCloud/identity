@@ -224,7 +224,7 @@ Connect Drive's backend to `goreecloud-identity-services`, and set in its `.env`
 
 ## An app that cannot sign people in itself
 
-The [sign-in gate](../gate/README.md) does it in front of such an app. GoreeCloud Search is the first. The gate has a key, and learns only the fixed ID of the account.
+The [sign-in gate](../gate/README.md) does it in front of such an app. GoreeCloud Search is the first. The gate has a key, and learns only the fixed ID of the account. One sign-in to Search lasts 14 days on that browser; My account shows it and can end it.
 
 ```sh
 python3 identity.py connect search --host search.example.org --keys FOLDER --yes

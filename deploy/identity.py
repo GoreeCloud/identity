@@ -689,7 +689,7 @@ def app_records(app, host, keys):
         elif how["kind"] == "browser":
             record = build_browser_app(client, f"https://{host}{how['callback']}", list(app["roles"].values()))
         elif how["kind"] == "gate":
-            record = build_gate_client(client, f"https://{host}{how['callback']}", f"https://{host}{how['left']}", keys[client])
+            record = build_gate_client(client, f"https://{host}{how['callback']}", f"https://{host}{how['left']}", keys[client], how.get("days", 0))
         elif how["kind"] == "phone part":
             record = build_phone_part(client, how["package"], how["callback"], how["of"])
         elif how["kind"] == "phone":
