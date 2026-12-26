@@ -1283,9 +1283,9 @@ def check_program_part(web, folder):
     def claims(token):
         return json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
 
-    def ask(where, method="POST", token=None, **form):
-        proof = identity.run(identity.HOME / "bin/client-key", "proof", "--key", keys / "drive-programs.key", "--client", "drive-programs", "--issuer", f"https://{HOST}{AT}").strip()
-        body = None if token else urllib.parse.urlencode({**form, "client_id": "drive-programs", "client_assertion": proof, "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"})
+    def ask(where, method="POST", token=None, program="drive-programs", **form):
+        proof = identity.run(identity.HOME / "bin/client-key", "proof", "--key", keys / (program + ".key"), "--client", program, "--issuer", f"https://{HOST}{AT}").strip()
+        body = None if token else urllib.parse.urlencode({**form, "client_id": program, "client_assertion": proof, "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"})
         status, _, answer = web.ask(f"{AT}/protocol/openid-connect/{where}", method, body, {"Authorization": "Bearer " + token} if token else {"Content-Type": "application/x-www-form-urlencoded"}, services)
         return status, json.loads(answer or b"{}")
 
@@ -1311,6 +1311,19 @@ def check_program_part(web, folder):
     for again in (("--keys", keys), ()):
         tool("connect", "drive", "--host", APP_HOST, *again, "--yes")
         assert claims(ask("token", grant_type="client_credentials", scope="openid")[1]["access_token"])["sub"] == held["sub"]
+    # A second program, connected with nothing but its own key: another account, and the first one goes on. Ended alone, too.
+    second = Path(folder) / "drive-keys-2"
+    second.mkdir(mode=0o700)
+    (second / "drive-home-server.json").write_text(identity.run(identity.HOME / "bin/client-key", "new", "--out", keys / "drive-home-server.key"))
+    tool("connect", "drive", "--host", APP_HOST, "--keys", second, "--yes")
+    assert "as approved" in tool("check")
+    other = ask("token", program="drive-home-server", grant_type="client_credentials", scope="openid")[1]["access_token"]
+    assert claims(other)["client_id"] == "drive-home-server" and claims(other)["roles"] == ["driveUser"] and claims(other)["sub"] != held["sub"]
+    assert ask("userinfo", "GET", token=other)[1]["name"] == "Home Server"
+    assert claims(ask("token", grant_type="client_credentials", scope="openid")[1]["access_token"])["sub"] == held["sub"]
+    tool("disconnect", "drive", "--program", "drive-home-server", "--yes")
+    assert ask("token", program="drive-home-server", grant_type="client_credentials", scope="openid")[0] == 401
+    assert ask("token", grant_type="client_credentials", scope="openid")[0] == 200 and "as approved" in tool("check")
     tool("disconnect", "drive", "--program", "drive-android", refused="no such program")
     assert "Nothing has changed" in tool("disconnect", "drive", "--program", "drive-programs")
     tool("disconnect", "drive", "--program", "drive-programs", "--yes")
