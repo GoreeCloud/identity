@@ -13,7 +13,7 @@ x-locked: &locked
 services:
   database:
     <<: *locked
-    image: docker.io/library/mariadb@sha256:18a884978dccdcf201eafc7a38d0ca86fec6d37000abf68da951337e1abb4529
+    image: docker.io/library/mariadb@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
     environment:
       MARIADB_DATABASE: identity
       MARIADB_USER: identity
