@@ -38,6 +38,8 @@ jobs:
         run: node integrations/web/browser-smoke.mjs .gc-ui-review
       - name: Session iframe security regression tests
         run: node --test tools/session-iframe.test.mjs tools/verify-id-token.test.mjs
+      - name: Choices in GoreeCloud Labs
+        run: node --test tools/labs.test.mjs
   client-android:
     name: client-android
     runs-on: ubuntu-latest

@@ -23,7 +23,7 @@ internal enum class Tab(val label: String) { You("You"), Devices("Devices"), Cha
 internal enum class Phase { Setup, Locked, Inside }
 internal sealed interface Page {
     data object Settings : Page
-    data object Place : Page; data object Lost : Page
+    data object Place : Page; data object Lost : Page; data object Labs : Page
     data class Remove(val id: String) : Page
     data class Question(val id: String) : Page
     data class Secured(val title: String, val removed: String?, val told: Boolean) : Page
@@ -68,6 +68,7 @@ internal class IdentityModel(app: Application) : AndroidViewModel(app) {
     var lock by mutableStateOf(choices.lock); private set
     var details by mutableStateOf(choices.details); private set
     var glass by mutableStateOf(choices.glass); private set
+    var labs by mutableStateOf(choices.labs); private set
     val server: String get() = keeper.server.orEmpty()
     val canLock: Boolean get() = home.getSystemService(KeyguardManager::class.java).isDeviceSecure
     private var left = 0L
@@ -181,6 +182,7 @@ internal class IdentityModel(app: Application) : AndroidViewModel(app) {
         choices.alerts = alerts; choices.lock = lock; choices.glass = glass
         if (choices.details != details) { choices.details = details; viewModelScope.launch(Dispatchers.IO) { Widgets.draw(home) } }
     }
+    fun labs(now: Labs) { labs = now; choices.labs = now }
     fun nextTip() { tip = tip + 1; choices.tip = tip; if (tip < TIPS) show(Tab.entries[tip]) }
     fun noTips() { tip = TIPS; choices.tip = tip }
     fun tipsAgain() { tip = 0; choices.tip = 0; show(Tab.You) }

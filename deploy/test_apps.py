@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import re
 import tempfile
 import time
 import unittest
@@ -189,6 +190,14 @@ class Apps(unittest.TestCase):
             self.assertEqual(before, identity.fresh(Path(folder)))
             style.write_text("b")
             self.assertNotEqual(before, identity.fresh(Path(folder)))
+
+    def test_the_admin_app_keeps_its_page_names(self):
+        """It also loads the styles of My account. Once, the round frame of a photo lay over all of its pages."""
+        folder = Path(identity.__file__).parent / "entrance"
+        names = set(re.findall(r'root[.]className = "(\w+)', (folder / "admin/admin.js").read_text()))
+        self.assertEqual({"frame", "sheet"}, names)
+        shared = (folder / "page/app.css").read_text()
+        self.assertEqual([], [name for name in names if re.search(rf"[.]{name}\b", shared)])
 
     def test_not_connected(self):
         self.assertIsNone(identity.app_state(Live({}, {}), "goreeshield"))

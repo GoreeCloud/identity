@@ -23,7 +23,6 @@ main .print.small { width: 2.75rem; height: auto; margin: 0; flex-shrink: 0; }
 .wide { display: none !important; }
 .odd { display: block; color: var(--problem); font-size: .9375rem; font-weight: 600; }
 .you { color: var(--soft); font-weight: 400; }
-.new { width: .625rem; height: .625rem; flex-shrink: 0; border-radius: 50%; background: var(--good); }
 li > .now, li > .odd { flex-shrink: 0; }
 li img { flex-shrink: 0; border-radius: 24%; }
 .head .fit { width: auto; min-height: 3rem; margin: 0; padding: .5rem 1.375rem; border-radius: 1rem; font-size: 1rem; }
@@ -73,6 +72,15 @@ section ul + div > ul { border-top: 0; }
 @keyframes lock { 0%, 58% { transform: scale(0); animation-timing-function: cubic-bezier(.2,1.5,.4,1); } 67%, 100% { transform: none; } }
 @keyframes hole { 0%, 67% { opacity: .25; } 77.3%, 100% { opacity: 1; } }
 @keyframes wave { 0%, 69.3% { transform: none; opacity: 0; } 70.9% { transform: none; opacity: .75; animation-timing-function: cubic-bezier(.1,.6,.3,1); } 95.5%, 100% { transform: scale(2.5); opacity: 0; } }
+
+/* GoreeCloud Labs, see room() in doorway.js. */
+.lab.room { --beside: #0b7a5c; width: 11.875rem; }
+@media (prefers-color-scheme: dark) { .lab.room { --beside: #6fa3a6; --you: #fff; } }
+.some .lab.room { width: 8.625rem; }
+.lab .beside { fill: var(--beside); }
+.lab .around { fill: var(--ground); stroke: var(--ground); stroke-width: 8; }
+.lab .you { fill: var(--you, #0c1222); }
+.lab.room .dots { stroke: var(--edge); stroke-width: 3; stroke-dasharray: .1 6.1; }
 
 /* Setup */
 .frame-lit, .frame-dim { fill: none; stroke: var(--lit); stroke-width: 9; stroke-linecap: round; }
@@ -133,6 +141,8 @@ dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 }
 @media (min-width: 40rem) { .wide { display: block !important; flex-shrink: 0; max-width: 40%; } }
 @media (min-width: 60rem) {
+    .side .lab.room { --beside: #6fa3a6; width: min(82%, 15.625rem); }
+    .side .lab .you { fill: #fff; }
     .frame .sum { display: block; order: 0; margin-top: 0; }
     .frame .print:not(.small) { display: block; width: 12.75rem; margin: 2.5rem 0 0; }
     .frame h1 { margin: 1.875rem 0 0; font-size: 2.25rem; }
