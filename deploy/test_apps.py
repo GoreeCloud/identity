@@ -170,6 +170,17 @@ class Apps(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertFalse(set(names) & {identity.PAGE, identity.ACCOUNT, identity.OPERATOR, *identity.UNUSED_CLIENTS, "account", "broker", "realm-management"})
 
+    def test_the_sign_in_page_knows_every_app_that_can_open(self):
+        lines = [line for line in identity.theme_apps().splitlines() if line]
+        for name, app in identity.approved_apps().items():
+            for client, how in app["clients"].items():
+                opens = how["kind"] in ("web", "browser", "phone", "gate", "phone part")
+                self.assertEqual(f"app.{client}=/account/icons/{name}.svg {app['title'].removeprefix('GoreeCloud ')}" in lines, opens, client)
+                self.assertTrue(not opens or (identity.SOURCE / f"entrance/page/icons/{name}.svg").is_file(), name)
+        self.assertIn("app.identity-admin=admin.svg Identity Admin", lines)
+        # My account and the app on the phone greet people themselves, with their own picture.
+        self.assertFalse({f"app.{identity.ACCOUNT}", f"app.{identity.PHONE}", f"app.{identity.PAGE}"} & {line.split("=")[0] for line in lines})
+
     def test_not_connected(self):
         self.assertIsNone(identity.app_state(Live({}, {}), "goreeshield"))
 

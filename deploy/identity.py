@@ -355,6 +355,9 @@ def install(args):
     for path in (build / "identity/bin").glob("*.sh"):
         path.chmod(0o755)
     shutil.copytree(SOURCE / "theme", build / "theme")
+    with open(build / "theme" / THEME / "login/theme.properties", "a", encoding="utf-8") as file:
+        file.write(theme_apps())
+    shutil.copyfile(SOURCE / "admin-icon.svg", build / "theme" / THEME / "login/resources/img/admin.svg")
     run("docker", "build", "--quiet", "--tag", IMAGE, "--file", SOURCE / "Containerfile", build, timeout=900)
     shutil.rmtree(build / "identity")
     shutil.copyfile(args.entrance, build / "entrance")
@@ -754,6 +757,12 @@ def people_client(app):
 def phone_parts(app):
     """Phone apps of an app that people also open in a browser."""
     return [client for client, how in app["clients"].items() if how["kind"] == "phone part"]
+
+
+def theme_apps():
+    """What the sign-in page may call an app that opens, and its icon. My account greets people itself."""
+    return "\n" + "".join(f"app.{client}=/account/icons/{name}.svg {app['title'].removeprefix('GoreeCloud ')}\n" for name, app in approved_apps().items()
+                          for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone", "gate", "phone part")) + f"app.{ADMIN}=admin.svg Identity Admin\n"
 
 
 def program_parts(app):
