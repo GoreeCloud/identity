@@ -42,7 +42,7 @@
 </script>
 </#macro>
 
-<#macro registrationLayout step=0 bodyClass="" displayInfo=false displayMessage=true displayRequiredFields=false>
+<#macro registrationLayout step=0 opens=false bodyClass="" displayInfo=false displayMessage=true displayRequiredFields=false>
 <#local heading><#nested "header"></#local>
 <#local lit = [0, 0, 1, 3][step]>
 <!DOCTYPE html>
@@ -61,6 +61,7 @@
     <#list properties.styles?split(' ') as style>
         <link href="${url.resourcesPath}/${style}" rel="stylesheet" />
     </#list>
+    <#if opens><link href="${url.resourcesPath}/css/opening.css" rel="stylesheet" /></#if>
     <script type="importmap">
         {
             "imports": {

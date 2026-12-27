@@ -1,11 +1,12 @@
-<#-- Adapted from Keycloak 26.8.4, theme/keycloak.v2/login/login.ftl (Apache-2.0). Changed: the passkey comes first. -->
+<#-- Adapted from Keycloak 26.8.4, theme/keycloak.v2/login/login.ftl (Apache-2.0). Changed: the passkey comes first, and a movement while the app opens. -->
 <#import "template.ftl" as layout>
 <#import "field.ftl" as field>
 <#import "buttons.ftl" as buttons>
 <#import "social-providers.ftl" as identityProviders>
 <#import "passkeys.ftl" as passkeys>
+<#import "opening.ftl" as opening>
 <#assign refused = messagesPerField.existsError('username','password')>
-<@layout.registrationLayout displayMessage=!refused; section>
+<@layout.registrationLayout displayMessage=!refused opens=opening.app?has_content; section>
     <#if section = "header">
         ${msg("loginAccountTitle")}
     <#elseif section = "form">
@@ -32,6 +33,7 @@
             </form>
         </#if>
         <p class="help">${msg("cannotGetIn")}</p>
+        <#if opening.app?has_content><@opening.scene/></#if>
     <#elseif section = "socialProviders">
         <#if realm.password && social.providers?? && social.providers?has_content>
             <@identityProviders.show social=social/>

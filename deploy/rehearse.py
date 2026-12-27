@@ -351,6 +351,53 @@ class MyAccount:
         return status, json.loads(body) if body else None
 
 
+def check_opening(web, on, like, who):
+    """While an app opens, the sign-in page shows that app. It only watches what the browser sends."""
+    client = identity.people_client(identity.approved_apps()["drive"])
+    record, = identity.operator().get("/clients?clientId=" + client)
+    back = next(at for at in record["redirectUris"] if at.startswith("https://"))
+    def ask_for(client, back):
+        return AT + "/protocol/openid-connect/auth?" + urllib.parse.urlencode({"client_id": client, "response_type": "code", "scope": "openid", "redirect_uri": back,
+                                                                                "code_challenge": "A" * 43, "code_challenge_method": "S256"})
+    body = web.ask(ask_for(client, back))[2]
+    assert "Opening Drive" in body and 'src="/account/icons/drive.svg"' in body and 'id="opening" hidden' in body, "the page does not know which app opens"
+    for at in re.findall(r'(?:href|src)="([^"]*(?:opening[.](?:css|js)|icons/drive[.]svg))"', body):
+        assert web.ask(at)[0] == 200, at
+    assert 'id="opening"' not in web.ask(ask_for(identity.ACCOUNT, f"https://{HOST}/account/"))[2], "My account greets people itself"
+
+    on.ask("open", "opens an app", like=like, catches=f"https://{DRIVE}/", holds=True, waits=True)
+    on.visit("opens an app", ask_for(client, back))
+    on.on("opens an app", PASSKEY_BUTTON)
+    on.press("opens an app", PASSKEY_BUTTON)
+    on.on("opens an app", "body.opening.asking")
+    on.press("opens an app", "main")  # Somebody changes their mind: one tap, and the page is as before.
+    assert on.ask("has", "opens an app", selector="body:not(.opening, .asking) #opening[hidden]")["found"], "the sign-in page does not come back"
+    on.press("opens an app", PASSKEY_BUTTON)  # And another try, on a fresh page.
+    on.on("opens an app", "html:not([data-old]) " + PASSKEY_BUTTON)
+    on.press("opens an app", PASSKEY_BUTTON)
+    on.on("opens an app", "body.opening.asking")
+    on.ask("touch", "opens an app")
+    on.on("opens an app", "body.opening.known #opening:not([hidden]) .ring")
+    on.ask("release", "opens an app")
+    landed = on.ask("wait", "opens an app").get("landed", "")
+    assert landed.startswith(back) and "code=" in landed, "the movement stopped a sign-in"
+    MyAccount(web, on).open("opens an app", "Sign out")  # The checks after this one count the devices.
+    on.press("opens an app", "button", text="Sign out")
+    on.on("opens an app", "#kc-logout")
+    on.press("opens an app", "#kc-logout")
+    on.ask("release", "opens an app")
+    assert "You are signed out" in on.on("opens an app", "svg .s")
+    # A password can be wrong. The page does not say that the app opens, and comes back complete.
+    on.ask("open", "wrong password", holds=True)
+    on.visit("wrong password", ask_for(client, back))
+    on.password("wrong password", who, "not-the-password-of-anybody")
+    on.on("wrong password", "body.opening:not(.known)")
+    on.ask("release", "wrong password")
+    on.on("wrong password", "html:not([data-old]) .refused #username")
+    assert on.ask("has", "wrong password", selector="body:not(.opening) #opening[hidden]")["found"]
+    passed("while an app opens, the sign-in page shows which one; it stops no sign-in, and a wrong password brings the page back")
+
+
 def check_account(web, on, other, word, codes, signed_in):
     """Casey looks after an account alone. The other person's account stays out of reach."""
     mine = MyAccount(web, on)
@@ -400,6 +447,7 @@ def check_account(web, on, other, word, codes, signed_in):
     settle()
     assert "Your files" not in mine.open("casey phone", "Hello, Casey")
     tool("allow", "casey", "drive")
+    check_opening(web, on, "casey phone", "casey")
     assert re.search(r"Your apps\s+Drive\s+Your files", mine.open("casey phone", "Your apps")), "the new app is missing"
     text = mine.open("casey phone", "Report a security problem", "settings", "/account/#settings")
     assert "Casey Made-Up" in text and "One you. Every app." in text and "no AI feature" in text, text
@@ -614,6 +662,7 @@ def check_admin(web, on, owner, name):
     sees(owner, "Step 3 of 3")
     on.press(owner, "form [type=submit]", {"[name=first]": "Robin", "[name=last]": "Made-Up", "[name=username]": "robin", "[name=email]": "robin@example.invalid"})
     word = re.search(r"First password\s+([a-z0-9-]{24})", sees(owner, "Robin's account is ready"))[1]
+    assert on.ask("has", owner, selector=".doorway.coming.moves .new")["found"], "somebody new comes in without the movement"
     # Only the page ever shows this word. The note of the command line is missing on purpose.
     assert not identity.state("handover", "robin.txt").exists() and not any(word in p.read_text(errors="replace") for p in identity.state("admin").rglob("*") if p.is_file())
     on.press(owner, "button.main")
@@ -653,7 +702,8 @@ def check_admin(web, on, owner, name):
     go(owner, "#protect=" + found["id"])
     sees(owner, "Protect Robin's account")
     on.press(owner, "button.main")
-    sees(owner, "Robin's account is ready")
+    sees(owner, "Robin's account is protected")
+    assert on.ask("has", owner, selector=".doorway.closing.moves .lock")["found"], "the doorway closes without the movement"
     assert "robin: still setting up; passkeys: none; recovery codes left: 0" in tool("people")
     on.visit("robin thief", "/account/")
     on.on("robin thief", FORM)

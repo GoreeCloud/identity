@@ -2,6 +2,7 @@
 // The admin app. This page holds no key and no token: the server behind it checks each
 // step again. The drawings are on the canvas "Identity: Admin".
 import { root, make, draw, print, arrow, named, row, button, section, lead, date, ago, show, announce, guide, tip } from "/parts.js";
+import { coming, closing } from "/doorway.js";
 
 let all = null, notice = "", handed = null, asked = 0, filled = null, added = "";
 const go = to => { if (location.hash === "#" + to || !to && !location.hash) route(); else location.hash = to; };
@@ -117,7 +118,7 @@ function frame(at, lit, heading, words, ...body) {
 }
 // One thing to look at or to do.
 function sheet(name, back, lit, heading, words, ...body) {
-    show(name, [named("Identity Admin", back && make("a", { href: "#" + back[0], class: "done" }, back[1])), lit && make("div", { class: "sum" }, print(lit))], make("h1", {}, heading), words.map(lead), make("p", { class: "problem", role: "alert" }), body);
+    show(name, [named("Identity Admin", back && make("a", { href: "#" + back[0], class: "done" }, back[1])), lit && make("div", { class: "sum" }, lit instanceof Element ? lit : print(lit))], make("h1", {}, heading), words.map(lead), make("p", { class: "problem", role: "alert" }), body);
     root.className = "sheet";
     if (lit === NONE) root.querySelector(".print").classList.add("off");
 }
@@ -173,7 +174,7 @@ function protect(id) {
     sheet("Protect the account", ["change=" + id, "Cancel"], NONE, `Protect ${name}'s account`, ["This stops whoever is in there, at once:"],
         lined(row("Every device is signed out", "In every app"), row("Every way in stops working", "Passkeys, password and codes"), back?.[1] && row(...back)),
         make("p", { class: "soft note" }, `Files stay. Then you get a new first password to give to ${name} yourself.`),
-        pressable("Protect the account", async () => { handed = await ask("protect", { change: id, sure: true }); handOver(); }, "main"));
+        pressable("Protect the account", async () => { handed = { ...await ask("protect", { change: id, sure: true }), picture: closing, is: "protected" }; handOver(); }, "main"));
 }
 
 async function person(id) {
@@ -241,7 +242,7 @@ function personForm(press, after = "") {
         // A new sign-in leaves this page, so what was typed waits in this tab. It holds no secret.
         sessionStorage.setItem("identity-admin-new", JSON.stringify(filled));
         attempt({ currentTarget: form.querySelector("[type=submit]") }, async () => {
-            handed = { ...await ask("add", filled), after };
+            handed = { ...await ask("add", filled), after, picture: coming };
             filled = null;
             sessionStorage.removeItem("identity-admin-new");
             handOver();
@@ -251,9 +252,10 @@ function personForm(press, after = "") {
 }
 
 function handOver() {
-    const { first, username, password, address, ends } = handed;
+    const { first, username, password, address, ends, picture, is = "ready", seen } = handed;
+    handed.seen = true; // The movement plays once.
     const text = `Open https://${address}/\nUsername: ${username}\nFirst password: ${password}\nUse it before ${until(ends)}.`;
-    sheet("First password", null, NONE, `${first}'s account is ready`, [`Give ${first} these three things yourself, not by email. The password is shown only now.`],
+    sheet("First password", null, picture?.(!seen) ?? NONE, `${first}'s account is ${is}`, [`Give ${first} these three things yourself, not by email. The password is shown only now.`],
         make("dl", { class: "slip" }, [["Address", address], ["Username", username], ["First password", password]].map(([what, value]) => make("div", {}, make("dt", {}, what), make("dd", { class: what === "First password" && "secret" }, value)))),
         make("div", { class: "pair" }, button("Copy all", async event => { const pressed = event.currentTarget; await navigator.clipboard.writeText(text); pressed.textContent = "Copied"; announce("Copied"); }, "quiet"), button("Print", () => window.print(), "quiet")),
         make("p", { class: "soft note" }, `It ends on ${until(ends)} if ${first} does not use it. After that, you can make a new one.`),

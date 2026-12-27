@@ -35,6 +35,8 @@ This package installs Identity for a family on one Linux machine and looks after
 
 The sign-in and set-up pages have Identity's own look, based on its official icon. They put the passkey first, use plain words, follow the device's light or dark setting, and work with a keyboard and on small screens. They load nothing from another site.
 
+While the device waits for a finger, the print on the sign-in page lights up, and then closes around the icon of the app that opens. `identity.py install` tells the page which apps there are, from `apps.json`. A new app needs an icon in `entrance/page/icons/`. The movement only watches the page: signing in works the same without it.
+
 The files are in `theme/`. **They change how pages look, never how signing in works.** Thirteen kinds of changed settings, the look included, show up in `check`. The pages are adapted from the engine's own (Apache-2.0). `tools/check-source.py` fails when an engine update changes one of those, so that somebody compares them first.
 
 ## Install
