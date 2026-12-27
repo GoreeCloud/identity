@@ -229,12 +229,14 @@ python3 identity.py people                    # shows who may use what
 **Your own programs**, such as a backup or an assistant, can use Drive too, with a key instead of a person:
 
 ```sh
-client-key new --out drive-programs.key > KEYS/drive-programs.json
+client-key new --out drive-programs.key > KEYS/drive-programs.json        # on the server
+client-key new --out drive-home-server.key > KEYS/drive-home-server.json  # on your computer at home
 python3 identity.py connect drive --host drive.example.org --keys KEYS --yes
 python3 identity.py disconnect drive --program drive-programs --yes    # ends only that
 ```
 
-- **They share one account of their own** in Drive, named "Drive Programs". It holds the role of an ordinary user and sees only what somebody opens for it there.
+- **There are two, each with a key and an account of its own** in Drive: "Drive Programs" for backups and assistants on the server, and "Home Server" for a computer at home that shows Drive as a folder. Each holds the role of an ordinary user and sees only what somebody opens for it there. Losing one machine means ending one of them; the other goes on.
+- **KEYS holds only what you want to connect now.** A program that is connected already and has no file there stays as it is.
 - **Nobody can sign in with it.** The private half of the key stays on the machine that uses it. A token lasts 5 minutes and cannot be renewed: the program signs in again.
 - **The program asks for the scope `openid`.** Without it, Identity does not tell Drive whose token it is.
 - **Connecting again** keeps the account. After `disconnect --program`, a new connection gets a new account, and it has to be let in again in Drive.

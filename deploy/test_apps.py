@@ -326,7 +326,7 @@ class Apps(unittest.TestCase):
 
         both = ["driveUser", "driveAdmin"]
         live = self.live("drive")
-        self.assertEqual([c["clientId"] for c in live.answers["/clients"]], ["goreecloud-drive", "drive-android", "drive-programs"])
+        self.assertEqual([c["clientId"] for c in live.answers["/clients"]], ["goreecloud-drive", "drive-android", "drive-programs", "drive-home-server"])
         shown(goreecloud_drive=both)(live)
         self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
         changes = {
@@ -345,7 +345,7 @@ class Apps(unittest.TestCase):
 
     def test_a_program_that_uses_an_app_of_people(self):
         app, own = self.apps["drive"], "/users/account-of-drive-programs/role-mappings"
-        self.assertEqual((identity.phone_parts(app), identity.program_parts(app), identity.with_keys(app)), (["drive-android"], ["drive-programs"], ["drive-programs"]))
+        self.assertEqual((identity.phone_parts(app), identity.program_parts(app), identity.with_keys(app)), (["drive-android"], ["drive-programs", "drive-home-server"], ["drive-programs", "drive-home-server"]))
 
         def client(**new):
             return lambda live: live.answers["/clients"][2].update(new)
@@ -359,7 +359,9 @@ class Apps(unittest.TestCase):
         live = self.live("drive")
         client(defaultClientScopes=["basic", "service_account"])(live)
         self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
-        # It is optional, and people are not offered it.
+        # Both are optional, each alone, and people are not offered them.
+        live.answers["/clients"].pop(2)
+        self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
         live.answers["/clients"].pop(2)
         self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
         self.assertEqual(list(identity.without_programs(app)["clients"]), ["goreecloud-drive", "drive-android"])
@@ -377,17 +379,17 @@ class Apps(unittest.TestCase):
                 self.assertTrue(identity.app_state(live, "drive")[1])
         live = self.live("drive")
         live.answers["/client-scopes"].append({"name": "service_account", "id": "s", "protocolMappers": [{"id": n, "config": {"claim.name": n}} for n in ("client_id", "clientAddress")]})
-        self.assertEqual(identity.app_state(live, "drive")[1], ["drive-programs: its token tells the address of this machine"])
+        self.assertEqual(identity.app_state(live, "drive")[1], [f"{program}: its token tells the address of this machine" for program in ("drive-programs", "drive-home-server")])
         # An account of a phone app or a page never signs in as a program does.
         live = self.live("drive")
         live.answers["/clients"][1]["defaultClientScopes"].append("service_account")
         self.assertTrue(identity.app_state(live, "drive")[1])
         for keys in ({"drive-programs": None}, {"drive-programs": {"keys": []}}, {"drive-programs": {"keys": [{**key("A"), "d": "x"}]}}):
             with self.subTest(str(keys)[-40:]), self.assertRaises(ValueError):
-                identity.app_records(app, "app.example.org", keys)
+                identity.app_records(app, "app.example.org", {"drive-home-server": {"keys": [key("B")]}, **keys})
         for new in ({"name": "alex"}, {"name": "Alex <b>"}, {"of": "drive-programs"}, {"of": "x y"}):
             with self.subTest(new), self.assertRaises(ValueError):
-                identity.app_records({**app, "clients": {**app["clients"], "drive-programs": {**app["clients"]["drive-programs"], **new}}}, "app.example.org", {"drive-programs": {"keys": [key("A")]}})
+                identity.app_records({**app, "clients": {**app["clients"], "drive-programs": {**app["clients"]["drive-programs"], **new}}}, "app.example.org", {name: {"keys": [key("A")]} for name in ("drive-programs", "drive-home-server")})
 
     def test_only_public_keys_and_full_host_names(self):
         app = self.apps["goreeshield"]
