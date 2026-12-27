@@ -1,5 +1,4 @@
-/* The print closes around the app that opens, see opening.ftl. Every rule without a movement describes how it ends.
-   A file of its own: browsers keep identity.css for 30 days, and this must never meet an older one. */
+/* The print closes around the app that opens, see opening.ftl. Every rule without a movement describes how it ends. */
 #opening { --beam: #19b98a; --size: min(14.75rem, 42vh); --top: min(13.375rem, 24vh); position: fixed; inset: 0; pointer-events: none; }
 #opening-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .stage { position: absolute; top: var(--top); left: 50%; width: var(--size); aspect-ratio: 1; margin-left: calc(var(--size) / -2); transform-origin: 50% 53.85%; }

@@ -4,7 +4,7 @@
 <#assign app = (properties["app." + client.clientId])!"">
 <#macro scene>
 <#local icon = app?keep_before(" "), name = app?keep_after(" ")>
-<div id="opening" hidden data-again="${url.loginRestartFlowUrl}" data-app="${msg("openingApp", name)}" data-passkey="${msg("openingMoment")}. ${msg("openingPasskey")}" data-password="${msg("openingMoment")}. ${msg("openingPassword")}">
+<div id="opening" hidden data-app="${msg("openingApp", name)}" data-passkey="${msg("openingMoment")}. ${msg("openingPasskey")}" data-password="${msg("openingMoment")}. ${msg("openingPassword")}">
     <div class="stage" aria-hidden="true">
         <svg viewBox="12 8 104 104"><defs><clipPath id="gap"><path d="M0 0H128V68H0zM0 74H128V128H0z"/></clipPath></defs>
             <g class="resting" clip-path="url(#gap)"><path d="M24.5 84V60A39.5 39.5 0 0 1 103.5 60V92"/><path d="M40 104V60A24 24 0 0 1 88 60V98"/><path d="M64 106V60"/></g>
@@ -20,5 +20,5 @@
     </div>
 </div>
 <p id="opening-said" role="status"></p>
-<script type="module" src="${url.resourcesPath}/js/opening.js"></script>
+<script type="module" src="${url.resourcesPath}/js/opening.js?${properties.fresh!}"></script>
 </#macro>

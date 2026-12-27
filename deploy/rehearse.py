@@ -356,12 +356,21 @@ def check_opening(web, on, like, who):
     client = identity.people_client(identity.approved_apps()["drive"])
     record, = identity.operator().get("/clients?clientId=" + client)
     back = next(at for at in record["redirectUris"] if at.startswith("https://"))
+    def leave(name, held=False):
+        """The checks after this one count the devices."""
+        MyAccount(web, on).open(name, "Sign out")
+        on.press(name, "button", text="Sign out")
+        on.on(name, "#kc-logout")
+        on.press(name, "#kc-logout")
+        if held:
+            on.ask("release", name)
+        assert "You are signed out" in on.on(name, "svg .s")
     def ask_for(client, back):
         return AT + "/protocol/openid-connect/auth?" + urllib.parse.urlencode({"client_id": client, "response_type": "code", "scope": "openid", "redirect_uri": back,
                                                                                 "code_challenge": "A" * 43, "code_challenge_method": "S256"})
     body = web.ask(ask_for(client, back))[2]
     assert "Opening Drive" in body and 'src="/account/icons/drive.svg"' in body and 'id="opening" hidden' in body, "the page does not know which app opens"
-    for at in re.findall(r'(?:href|src)="([^"]*(?:opening[.](?:css|js)|icons/drive[.]svg))"', body):
+    for at in re.findall(r'(?:href|src)="([^"]*(?:(?:opening[.](?:css|js)|unanswered[.]js)[?][0-9a-f]{12}|icons/drive[.]svg))"', body):
         assert web.ask(at)[0] == 200, at
     assert 'id="opening"' not in web.ask(ask_for(identity.ACCOUNT, f"https://{HOST}/account/"))[2], "My account greets people itself"
 
@@ -381,12 +390,17 @@ def check_opening(web, on, like, who):
     on.ask("release", "opens an app")
     landed = on.ask("wait", "opens an app").get("landed", "")
     assert landed.startswith(back) and "code=" in landed, "the movement stopped a sign-in"
-    MyAccount(web, on).open("opens an app", "Sign out")  # The checks after this one count the devices.
-    on.press("opens an app", "button", text="Sign out")
-    on.on("opens an app", "#kc-logout")
-    on.press("opens an app", "#kc-logout")
-    on.ask("release", "opens an app")
-    assert "You are signed out" in on.on("opens an app", "svg .s")
+    leave("opens an app", held=True)
+    # A browser that the device refuses never answers. The page notices, comes back, and still takes a late answer.
+    on.ask("open", "refused browser", like=like, catches=f"https://{DRIVE}/", waits=True)
+    on.visit("refused browser", ask_for(client, back))
+    on.on("refused browser", PASSKEY_BUTTON)
+    on.press("refused browser", PASSKEY_BUTTON)
+    on.on("refused browser", "body.opening.asking")
+    assert "did not answer" in on.ask("wait", "refused browser", selector="body:not(.opening) #noPasskey:not([hidden])", seconds=20)["text"], "the page waits in silence"
+    on.ask("touch", "refused browser")
+    assert "code=" in on.ask("wait", "refused browser").get("landed", ""), "a late answer is lost"
+    leave("refused browser")
     # A password can be wrong. The page does not say that the app opens, and comes back complete.
     on.ask("open", "wrong password", holds=True)
     on.visit("wrong password", ask_for(client, back))
@@ -958,7 +972,8 @@ def check_entrance(web):
     # Identity's own look, with nothing from another site and without the engine's style library.
     body = web.ask(web.ask("/")[1]["Location"])[2]
     linked = [html.unescape(at) for at in re.findall(r'<(?:link|script|img)[^>]+?(?:href|src)="([^"]+)"', body)]
-    style, = [at for at in linked if at.endswith(".css")]
+    style, = [at for at in linked if at.split("?")[0].endswith(".css")]
+    assert re.fullmatch(r"[0-9a-f]{12}", style.partition("?")[2]), "browsers would keep an old style for 30 days"
     assert f"/login/{identity.THEME}/css/identity.css" in style and all(at.startswith("/resources/") or at in ICONS for at in linked) and ICONS <= {*linked}, linked
     for at in (*linked, style.replace("css/identity.css", "img/print.svg")):
         assert web.ask(at, address=web.others)[0] == 200, at

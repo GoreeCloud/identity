@@ -4,7 +4,7 @@
 const { body } = document, scene = document.getElementById("opening"), said = document.getElementById("opening-said");
 const button = document.getElementById("authenticateWebAuthnButton");
 const LIT = 2630; // By then, in milliseconds, every line is lit. There it waits.
-let end, began, asked = false;
+let end, began;
 
 const is = kind => body.classList.contains(kind);
 function close() {
@@ -41,12 +41,8 @@ function accepted() {
     said.textContent = scene.dataset.app;
 }
 
-button?.addEventListener("click", () => {
-    // The engine asks once for each page. For another try, the same sign-in starts again.
-    if (asked) return location.assign(scene.dataset.again);
-    asked = true;
-    open("asking");
-});
+button?.addEventListener("click", () => open("asking")); // A second press never arrives here, see unanswered.js.
+document.addEventListener("passkey-unanswered", () => { if (is("asking")) close(); });
 document.getElementById("webauth")?.addEventListener("submit", () => document.getElementById("error").value ? close() : accepted());
 document.getElementById("kc-form-login")?.addEventListener("submit", () => { if (["username", "password"].every(id => document.getElementById(id)?.value !== "")) open(); });
 // Somebody changes their mind, or the device never answers: one tap or Escape brings the page back.
