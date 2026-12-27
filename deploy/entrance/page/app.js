@@ -2,17 +2,18 @@
 // "My account". Tokens stay in this page's memory.
 import { root, make, draw, print, arrow, named, row, button, section, lead, date, ago, show, announce, guide, tip } from "./parts.js";
 import { portrait, placing } from "./photo.js";
+import { meeting, resting } from "./moves.js";
 
-const CLIENT = "identity-account", HOME = location.origin + "/account/", KEPT = "identity-account-pending";
+const CLIENT = "identity-account", HOME = location.origin + "/account/", KEPT = "identity-account-pending", MET = "identity-account-met";
 const space = document.documentElement.dataset.space;
-let tokens = null, me = null, notice = "", photo = null, chosen = null;
+let tokens = null, me = null, notice = "", photo = null, chosen = null, greet = false;
 
 // --- Building the page --------------------------------------------------------
 
 const brand = (...more) => named("GoreeCloud Identity", more);
 // A page with only a few words and what to do next.
 function short(title, lit, heading, words, ...buttons) {
-    show(title, [brand(), print(lit)], make("h1", {}, heading), words.map(lead), buttons);
+    show(title, [brand(), lit ? print(lit) : resting()], make("h1", {}, heading), words.map(lead), buttons);
     root.className = "short";
     announce([heading, ...words].join(" "));
 }
@@ -51,7 +52,14 @@ async function ask(action, given) {
 }
 // Something that a tip can point at, and how far from its left edge at most.
 const marked = (name, element, reach) => { if (name) element.dataset.tip = name; if (reach) element.dataset.reach = reach; return element; };
-const signOut = () => location.assign(`${space}/protocol/openid-connect/logout?` + new URLSearchParams({ client_id: CLIENT, post_logout_redirect_uri: location.origin + "/signed-out" }));
+function greeted() {
+    greet = false;
+    try { sessionStorage.setItem(MET, "1"); } catch { }
+}
+const signOut = () => {
+    sessionStorage.removeItem(MET);
+    location.assign(`${space}/protocol/openid-connect/logout?` + new URLSearchParams({ client_id: CLIENT, post_logout_redirect_uri: location.origin + "/signed-out" }));
+};
 
 // --- Pages --------------------------------------------------------------------
 
@@ -62,7 +70,7 @@ function failed(error) {
 }
 function signedOut() {
     tokens = me = null;
-    short("Signed out", [1, 0, 0, 0, 1], "You are signed out", ["Sign in again to look after your account."], button("Sign in", () => leave(), "main"));
+    short("Signed out", null, "You are signed out", ["Sign in again to look after your account."], button("Sign in", () => leave(), "main"));
 }
 async function attempt(event, work) {
     const pressed = event.currentTarget;
@@ -83,7 +91,7 @@ function home() {
     const add = kind => marked("passkey", button(own ? "Add a passkey on this device" : "Add a passkey", () => leaveFor("webauthn-register-passwordless", "added"), kind), 40);
     const again = kind => marked("codes", button("Make new codes", () => leaveFor("CONFIGURE_RECOVERY_AUTHN_CODES", "codes"), kind));
     show("My account", [
-        brand(), print(lit), make("h1", {}, complete ? `Hello, ${hello}` : `Almost there, ${hello}`), lead(words),
+        brand(), greet ? meeting(print(lit), me.name || me.username, photo) : print(lit), make("h1", {}, complete ? `Hello, ${hello}` : `Almost there, ${hello}`), lead(words),
         !own ? [add("main passkey"), make("p", { class: "under" }, "Uses your fingerprint, face or PIN")] : !complete && again("main"),
         make("nav", {}, make("a", { href: "#settings" }, "Settings"), button("Sign out", signOut, "plain")),
     ],
@@ -101,6 +109,7 @@ function home() {
             s.here ? marked(me.sessions.length === 1 && "session", make("span", { class: "now" }, "Now")) : marked(s === me.sessions.findLast(one => !one.here) && "session", button("Sign out", event => attempt(event, async () => { await ask("sign-out", { id: s.id }); notice = `Signed out: ${s.title}.`; await load(); }), "text", `Sign out ${s.title}`))))),
             me.sessions.some(s => !s.here) && button("Sign out everywhere else", event => attempt(event, async () => { await ask("sign-out-others", {}); notice = "Every other device is signed out."; await load(); }), "link")),
         me.apps.length > 0 && section("Your apps", appList()));
+    greeted();
     if (notice) announce(notice);
     notice = "";
     // The page itself says what is missing. Tips wait until nothing is.
@@ -148,6 +157,7 @@ function ready(app) {
         words: [me.apps.length ? "Your apps are ready. They let you in with your fingerprint, face or PIN." : "From now on, your fingerprint, face or PIN lets you in."], body: me.apps.length > 0 && appList(),
         does: [onward && to(`Go on to ${onward.title}`, onward.url, "main"), to("Look at my account", "#", onward ? "after" : "main")] });
     root.classList.add("lights");
+    greeted(); // Here the lines have just lit up. That is enough.
 }
 // The same steps as at the first sign-in, with what is there now. Nothing changes by itself.
 function setup(step) {
@@ -285,6 +295,8 @@ async function begin() {
     if (!mine || back.has("error")) return signedOut();
     await trade({ grant_type: "authorization_code", code: back.get("code"), redirect_uri: HOME, code_verifier: kept.verifier });
     if (back.get("kc_action_status") === "success") notice = { added: "Your new passkey works from now on.", codes: "Your new codes are ready. The old ones no longer work.", password: "Your password is changed." }[then] ?? "";
+    // Once for each sign-in in this tab, not each time the page opens.
+    try { greet = !sessionStorage.getItem(MET); } catch { }
     await load();
 }
 addEventListener("hashchange", route);

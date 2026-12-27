@@ -58,6 +58,10 @@ STYLE = (":root{--ground:#fff;--ink:#0c1222;--soft:#4b5466;--lit:#0c1222;--rest:
          "main{display:flex;flex-direction:column;max-width:28rem;min-height:100vh;min-height:100dvh;margin:0 auto;padding:1.75rem 1.5rem 2rem}"
          "header{display:flex;align-items:center;gap:.75rem;font-weight:600}header img{width:2.25rem;border-radius:24%}"
          "svg{width:13.375rem;margin:3rem auto 0}.a{fill:none;stroke:var(--lit);stroke-width:9}.l{fill:var(--lit)}.d{fill:var(--rest)}"
+         # Signed out: the lines of the print go to rest, from the outside in. Without movement they simply are at rest.
+         ".r{fill:none;stroke:var(--rest);stroke-width:9;stroke-linecap:round}.s{stroke:var(--lit);stroke-dasharray:1 3;stroke-dashoffset:-1.2}"
+         "@media(prefers-reduced-motion:no-preference){.s{animation:s 1s .15s cubic-bezier(.45,0,.3,1) backwards}.s+.s{animation-duration:.9s;animation-delay:.7s}.s+.s+.s{animation-duration:.7s;animation-delay:1.3s}}"
+         "@keyframes s{from{stroke-dashoffset:0}}"
          "h1{margin:2.5rem 0 .65rem;font-size:2.25rem;line-height:1.14;font-weight:650;letter-spacing:-.02em;text-wrap:balance}"
          "p{margin:0 0 1.5rem;color:var(--soft)}nav{margin-top:auto}"
          "nav a{display:block;margin-top:.75rem;padding:1rem;border:1.5px solid var(--ink);border-radius:1.125rem;color:var(--ink);font-weight:600;text-align:center;text-decoration:none}"
@@ -67,6 +71,8 @@ STYLE = (":root{--ground:#fff;--ink:#0c1222;--soft:#4b5466;--lit:#0c1222;--rest:
          "@media(min-width:60rem){main{min-height:0;padding-top:9vh}nav{margin-top:1rem}}")
 ARCH = "M24.5 68v-8a39.5 39.5 0 0 1 79 0v8M40 68v-8a24 24 0 0 1 48 0v8"
 STEMS = "M20 74h9v10a4.5 4.5 0 0 1-9 0zM35.5 74h9v30a4.5 4.5 0 0 1-9 0zM59.5 74h9v32a4.5 4.5 0 0 1-9 0zM83.5 74h9v24a4.5 4.5 0 0 1-9 0zM99 74h9v18a4.5 4.5 0 0 1-9 0z"
+
+LINES = ("M24.5 84V60A39.5 39.5 0 0 1 103.5 60V92", "M40 104V60A24 24 0 0 1 88 60V98", "M64 60V106")
 
 
 def fail(message):
@@ -259,13 +265,17 @@ def full_access():
 
 # --- Install, start, stop, remove ---------------------------------------------
 
-def page(title, about, *links, lit=False):
+def page(title, about, *links, lit=False, rest=False):
     """One page that the web server holds itself. The first link is the main one."""
+    if rest:
+        both = "".join(f'<path{kind} d="{line}" pathLength="1"/>' for kind in ("", ' class="s"') for line in LINES)
+        drawn = f'<clipPath id="g"><path d="M-20-20H148V68H-20zM-20 74H148V148H-20z"/></clipPath><g class="r" clip-path="url(#g)">{both}</g>'
+    else:
+        drawn = f'<path class="a" d="{ARCH}"/><path class="l" d="M59.5 68v-8a4.5 4.5 0 0 1 9 0v8z"/><path class="{"l" if lit else "d"}" d="{STEMS}"/>'
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
             f'<title>{title} - {TITLE}</title><meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0c1222" media="(prefers-color-scheme: dark)">'
             '<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">'
-            f'<style>{STYLE}</style><main><header><img src="/icon.svg" alt="">{TITLE}</header><svg viewBox="16 14 96 100" aria-hidden="true"><path class="a" d="{ARCH}"/>'
-            f'<path class="l" d="M59.5 68v-8a4.5 4.5 0 0 1 9 0v8z"/><path class="{"l" if lit else "d"}" d="{STEMS}"/></svg><h1>{title}</h1><p>{about}</p>'
+            f'<style>{STYLE}</style><main><header><img src="/icon.svg" alt="">{TITLE}</header><svg viewBox="16 14 96 100" aria-hidden="true">{drawn}</svg><h1>{title}</h1><p>{about}</p>'
             f'<nav>{"".join(f'<a href="{at}">{name}</a>' for name, at in links)}</nav></main></html>')
 
 
@@ -291,7 +301,7 @@ def web_server_part(host, services):
         "NOT_READY": page("Sign-in did not finish", "Nothing has changed. Start again from the beginning.", ("Try again", "/")),
         "BUSY": page("Too many tries", "Someone at your internet address has tried too many passwords. Wait ten minutes, or sign in with a passkey.", ("Try again", "/")),
         "DOWN": page("Identity is not available", "Please try again in a few minutes. Your account is fine.", ("Try again", "/")),
-        "SIGNED_OUT": page("You are signed out", "See you soon.", ("Sign in", "/")),
+        "SIGNED_OUT": page("You are signed out", "See you soon.", ("Sign in", "/"), rest=True),
         "NOT_FOUND": page("This page is not here", "The address may be old, or a letter is missing. Your account is fine.", ("Go to my account", "/account/"), ("Sign in", "/")),
         "AUTH": f"/realms/{SPACE}/protocol/openid-connect/auth?client_id={PAGE}&response_type=code&scope=openid"
                 f"&redirect_uri=https%3A%2F%2F{host}%2Fready&code_challenge={'A' * 43}&code_challenge_method=S256",

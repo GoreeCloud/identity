@@ -355,6 +355,20 @@ def check_account(web, on, other, word, codes, signed_in):
     """Casey looks after an account alone. The other person's account stays out of reach."""
     mine = MyAccount(web, on)
     fresh_allowance()
+    # Identity's own movement plays once after a sign-in, and never holds the page up.
+    on.ask("open", "recognized", like="casey phone")
+    on.visit("recognized", "/account/")
+    assert "Hello, Casey" in on.on("recognized", ".meet .ring"), "the page waits for the movement"
+    on.on("recognized", ".side > svg.print")
+    on.visit("recognized", "/account/")
+    on.on("recognized", ".side > svg.print")
+    assert not on.ask("has", "recognized", selector=".meet")["found"]
+    mine.press("recognized", "Sign out")
+    on.on("recognized", "#kc-logout")
+    on.press("recognized", "#kc-logout")
+    assert "You are signed out" in on.on("recognized", "svg .s")
+    passed("Identity's own movement plays once after a sign-in and does not hold up the page; signing out has its own")
+
     text = mine.open("casey phone", "Hello, Casey", "home")
     assert all(part in text for part in ("Your print is complete", "casey phone", "12 of 12 left", "This browser")) and "Your apps" not in text and "alex" not in text, text
     assert re.search(r"casey phone\s+Passkey, added", text), text
@@ -934,7 +948,7 @@ def check_entrance(web):
     assert status == 302 and headers["Location"].startswith(AT + "/protocol/openid-connect/auth?client_id=" + identity.PAGE)
     for path, text in (("/ready?code=x&session_state=y", "You are signed in"), ("/ready?error=access_denied", "did not finish"), ("/ready", "did not finish"), ("/signed-out", "signed out")):
         status, headers, body = web.ask(path)
-        assert status == 200 and text in body and identity.STYLE in body and "@" not in body.replace("@media", ""), (path, status, body[:300])
+        assert status == 200 and text in body and identity.STYLE in body and "@" not in body.replace("@media", "").replace("@keyframes", ""), (path, status, body[:300])
         assert headers["Content-Type"].startswith("text/html") and "default-src 'none'" in headers["Content-Security-Policy"] and headers["Referrer-Policy"] == "no-referrer"
     status, headers, body = web.ask("/icon.svg", address=web.others)
     assert status == 200 and headers["Content-Type"] == "image/svg+xml" and body.split() == (HERE / "icon.svg").read_text().split(), (status, body[:200])
