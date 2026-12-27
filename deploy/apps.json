@@ -145,6 +145,30 @@
       }
     }
   },
+  "github-access": {
+    "title": "GitHub Access",
+    "about": "What needs you on GitHub",
+    "may": [
+      "know which account signed in, and show its account name on the phone",
+      "stay signed in on the phone, until 30 days without use",
+      "be used in the browser only by people on GitHub Access's own list",
+      "never see or change anything at GitHub through Identity: each person connects GitHub in the app"
+    ],
+    "scopes": [],
+    "clients": {
+      "github-access-web": {
+        "kind": "gate",
+        "callback": "/sign-in/callback",
+        "left": "/sign-in/left"
+      },
+      "github-access-android": {
+        "kind": "phone part",
+        "package": "com.goreecloud.githubaccess",
+        "callback": "/signed-in",
+        "of": "github-access-web"
+      }
+    }
+  },
   "dav": {
     "title": "GoreeCloud DAV Connect",
     "about": "Your calendars and contacts",
