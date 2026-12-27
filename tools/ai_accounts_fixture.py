@@ -32,6 +32,8 @@ CALLBACK = "http://127.0.0.1:18775/callback"
 MAIN, OTHER = "identity-ai-main-ci", "identity-ai-other-ci"
 PRIVATE = "A made-up chat about a boat"
 LABEL = "AI accounts: "
+# The server wants the token of its model program, also when none runs.
+ENGINE = "GCAI_ENGINE_TOKEN"
 
 
 def qualify_ai_accounts(request, new_opener, LoginForm, challenge, base, fresh_admin, cert):
@@ -139,9 +141,11 @@ def qualify_ai_accounts(request, new_opener, LoginForm, challenge, base, fresh_a
                     [*program, "run", "--listen", f"127.0.0.1:{port}", "--engine", "http://127.0.0.1:9", "--model", "none",
                      "--data-key", str(folder / "data.key"), "--identity", f"{base}/realms/{MAIN}",
                      "--identity-key", str(folder / (self.realm + ".key")), "--identity-authority", str(cert)],
-                    cwd=checkout, stdout=self.out, stderr=self.out, text=True)
+                    cwd=checkout, stdout=self.out, stderr=self.out, text=True, env={**os.environ, ENGINE: secrets.token_urlsafe(32)})
                 for _ in range(100):
-                    assert self.process.poll() is None, "GoreeCloud AI did not start"
+                    if self.process.poll() is not None:
+                        self.out.seek(0)
+                        raise AssertionError("GoreeCloud AI did not start: " + self.out.read()[-600:])
                     with socket.socket() as probe:
                         if probe.connect_ex(("127.0.0.1", port)) == 0:
                             return self
