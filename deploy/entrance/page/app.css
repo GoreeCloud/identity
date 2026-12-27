@@ -2,12 +2,12 @@
 :root {
     color-scheme: light dark;
     --ground: #fff; --ink: #0c1222; --soft: #4b5466; --line: #d9dde4; --edge: #7c8597;
-    --main: #0c1222; --on-main: #fff; --glyph: #5ef2c0; --lit: #0c1222; --rest: #c3cad5; --problem: #b3261e; --good: #0b7a5c; --focus: #0b7a5c;
+    --main: #0c1222; --on-main: #fff; --glyph: #5ef2c0; --lit: #0c1222; --rest: #c3cad5; --problem: #b3261e; --good: #0b7a5c; --focus: #0b7a5c; --beam: #19b98a;
 }
 @media (prefers-color-scheme: dark) {
     :root {
         --ground: #0c1222; --ink: #f4f7fa; --soft: #aeb8c8; --line: #2a3548; --edge: #73819a;
-        --main: #5ef2c0; --on-main: #0c1222; --glyph: #0c1222; --lit: #5ef2c0; --rest: #3b5964; --problem: #ffb4ab; --good: #5ef2c0; --focus: #fff;
+        --main: #5ef2c0; --on-main: #0c1222; --glyph: #0c1222; --lit: #5ef2c0; --rest: #3b5964; --problem: #ffb4ab; --good: #5ef2c0; --focus: #fff; --beam: #fff;
     }
 }
 *, ::before, ::after { box-sizing: border-box; }
@@ -36,6 +36,43 @@ section { margin-top: 2.75rem; }
 .lit { fill: var(--lit); }
 .dim { fill: var(--rest); }
 .ink { fill: var(--ink); }
+
+/* Identity's own movements, see moves.js. Every rule without a movement describes how it ends. */
+.broken { fill: none; stroke: var(--lit); stroke-width: 9; stroke-linecap: round; }
+.broken.rest { stroke: var(--rest); }
+.broken:not(.rest) path, .ring { stroke-dasharray: 1 3; }
+.broken:not(.rest) path { stroke-dashoffset: -1.2; }
+.meet { position: relative; aspect-ratio: 96 / 100; }
+.meet > .print, .meet > .moving, .moving > svg { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; margin: 0; overflow: visible; }
+.meet .arc { stroke-linecap: butt; }
+.meet .arc.a { stroke-dashoffset: 0; }
+.meet .rest, .beam { opacity: 0; }
+.ring { fill: none; stroke: var(--lit); stroke-width: 9; }
+.beam { stroke: var(--beam); stroke-width: 2.6; stroke-linecap: round; }
+.face { position: absolute; left: 21.35%; top: 18.5%; width: 57.3%; height: 55%; border-radius: 50%; display: grid; place-items: center; background: #11403f; color: #fff; font-size: 3.5rem; line-height: 1; font-weight: 650; }
+.still { animation: comes .4s 3.6s ease-out backwards; }
+.moving { opacity: 0; animation: goes .4s 3.6s ease-in backwards; }
+@keyframes comes { from { opacity: 0; } }
+@keyframes goes { from { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+    .meet .rest { animation: rest 6s -.5s backwards; }
+    .beam { animation: beam 6s -.5s backwards; }
+    .leg.a { animation: leg-a 6s -.5s backwards; } .leg.b { animation: leg-b 6s -.5s backwards; } .leg.c { animation: leg-c 6s -.5s backwards; }
+    .arc.a { animation: arc-a 6s -.5s backwards; } .arc.b { animation: arc-b 6s -.5s backwards; }
+    .ring { animation: ring 6s -.5s backwards; }
+    .face { animation: face 6s -.5s backwards; }
+    .resting .a { animation: sleep 1s .15s cubic-bezier(.45,0,.3,1) backwards; } .resting .b { animation: sleep .9s .7s cubic-bezier(.45,0,.3,1) backwards; } .resting .c { animation: sleep .7s 1.3s cubic-bezier(.45,0,.3,1) backwards; }
+}
+@keyframes rest { 0% { opacity: 0; } 4%, 33% { opacity: 1; } 38%, 100% { opacity: 0; } }
+@keyframes beam { 0%, 10% { transform: translateY(52px); opacity: 0; } 12% { transform: translateY(50px); opacity: 1; animation-timing-function: cubic-bezier(.4,.1,.5,.9); } 29% { transform: translateY(-44px); opacity: 1; } 31%, 100% { transform: translateY(-46px); opacity: 0; } }
+@keyframes leg-a { 0%, 14% { stroke-dashoffset: 1.2; animation-timing-function: cubic-bezier(.45,0,.3,1); } 21%, 37% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.5,0,.9,.5); } 43%, 100% { stroke-dashoffset: -1.2; } }
+@keyframes leg-b { 0%, 12.5% { stroke-dashoffset: 1.2; animation-timing-function: cubic-bezier(.45,0,.3,1); } 20.5%, 35% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.5,0,.9,.5); } 42%, 100% { stroke-dashoffset: -1.2; } }
+@keyframes leg-c { 0%, 12% { stroke-dashoffset: 1.2; animation-timing-function: cubic-bezier(.45,0,.3,1); } 20%, 34% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.5,0,.9,.5); } 41%, 100% { stroke-dashoffset: -1.2; } }
+@keyframes arc-a { 0%, 20.5% { stroke-dashoffset: 1.05; animation-timing-function: cubic-bezier(.16,1,.3,1); } 31%, 100% { stroke-dashoffset: 0; } }
+@keyframes arc-b { 0%, 20% { stroke-dashoffset: 1.05; animation-timing-function: cubic-bezier(.16,1,.3,1); } 28.5%, 38% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.5,0,.9,.5); } 44%, 100% { stroke-dashoffset: -1.05; } }
+@keyframes ring { 0%, 41% { stroke-dashoffset: 1.05; animation-timing-function: cubic-bezier(.45,0,.3,1); } 53%, 100% { stroke-dashoffset: 0; } }
+@keyframes face { 0%, 42% { transform: scale(.3); opacity: 0; animation-timing-function: cubic-bezier(.2,1.3,.4,1); } 54%, 100% { transform: none; opacity: 1; } }
+@keyframes sleep { from { stroke-dashoffset: 0; } }
 
 /* The photo in the middle of a print. */
 .portrait { position: relative; width: 12.5rem; aspect-ratio: 1; margin: 1.75rem auto 0; }
@@ -152,10 +189,12 @@ li:has(+ .tip) { border-color: transparent; }
 
 @media (min-width: 60rem) {
     main { display: grid; grid-template-columns: minmax(20rem, 25rem) minmax(0, 1fr); max-width: none; padding: 0; }
-    .side { --lit: #5ef2c0; --rest: #3b5964; --soft: #aeb8c8; --main: #5ef2c0; --on-main: #0c1222; --glyph: #0c1222; --focus: #fff;
+    .side { --lit: #5ef2c0; --rest: #3b5964; --soft: #aeb8c8; --main: #5ef2c0; --on-main: #0c1222; --glyph: #0c1222; --focus: #fff; --beam: #fff;
         position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; min-height: 40rem; padding: 2.5rem 3rem; background: #0c1222; color: #fff; }
     .side img { outline: 1px solid #3b5964; outline-offset: -1px; }
     .print { width: 100%; max-height: 44vh; margin-top: 3.5rem; }
+    .meet { width: min(100%, 42.24vh); max-height: none; }
+    .face { font-size: min(9vw, 11vh); }
     h1 { margin-top: 3rem; font-size: 2.5rem; }
     .side .quiet { border-color: #fff; }
     nav { margin-top: auto; padding-top: 1.5rem; }
@@ -188,5 +227,5 @@ li:has(+ .tip) { border-color: transparent; }
     .does .main { width: auto; min-width: 16.25rem; }
     .after { width: auto; margin: 0; }
 }
-@media (forced-colors: active) { .tip { border-block: 2px solid CanvasText; } .reach path { fill: Canvas; stroke: CanvasText; } .main { border: 1.5px solid ButtonText; } .arch, .glyph { stroke: CanvasText; } .lit, .ink { fill: CanvasText; } .dim { fill: GrayText; } .portrait svg { stroke: CanvasText; } .portrait span { border: 1px solid CanvasText; } }
+@media (forced-colors: active) { .moving { display: none; } .still { animation: none; } .resting .broken { stroke: CanvasText; } .tip { border-block: 2px solid CanvasText; } .reach path { fill: Canvas; stroke: CanvasText; } .main { border: 1.5px solid ButtonText; } .arch, .glyph { stroke: CanvasText; } .lit, .ink { fill: CanvasText; } .dim { fill: GrayText; } .portrait svg { stroke: CanvasText; } .portrait span { border: 1px solid CanvasText; } }
 @media print { nav, button, .tip { display: none; } }
