@@ -301,6 +301,28 @@ jobs:
           test "$(git rev-parse HEAD)" = dd6ff639171dbb3ecc7e8b4079a01a0df0b6fc27
           "$PYTHON" -m venv "$RUNNER_TEMP/ai"
           "$RUNNER_TEMP/ai/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r requirements-test.txt
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/support
+          ref: 95fde435ed592d0a5fb5c1afa08763ad3d6294aa
+          path: .support-review
+          persist-credentials: false
+      # Support's server is written in Codi, which is built from its own source.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/codi
+          ref: 0f03a911c69045cd4f27bd482b629e548ef9cbe9
+          path: .codi-review
+          persist-credentials: false
+      - name: Build the pinned Support server
+        run: |
+          set -euo pipefail
+          test "$(git -C .support-review rev-parse HEAD)" = 95fde435ed592d0a5fb5c1afa08763ad3d6294aa
+          test "$(git -C .codi-review rev-parse HEAD)" = 0f03a911c69045cd4f27bd482b629e548ef9cbe9
+          (cd .codi-review && cargo build --release --locked)
+          .codi-review/target/release/codi build .support-review/server/main.codi -o "$RUNNER_TEMP/support-server"
+          # PostgreSQL's own programs come with the runner. The check starts a database that it alone uses.
+          test -x /usr/lib/postgresql/16/bin/initdb
       - name: Common engine regression tests
         working-directory: engines/keycloak
         run: ./mvnw -B -pl common -am test
@@ -324,6 +346,8 @@ jobs:
           IDENTITY_CI_DAV_PYTHON: ${{ runner.temp }}/dav/test/bin/python
           IDENTITY_CI_AI_CHECKOUT: ${{ github.workspace }}/.ai-review
           IDENTITY_CI_AI_PYTHON: ${{ runner.temp }}/ai/bin/python
+          IDENTITY_CI_SUPPORT: ${{ runner.temp }}/support-server
+          IDENTITY_CI_SUPPORT_POSTGRES: /usr/lib/postgresql/16/bin
         run: python3 tools/smoke.py
       - name: MariaDB authentication, persistence and isolated recovery
         env:
@@ -342,6 +366,8 @@ jobs:
           IDENTITY_CI_DAV_PYTHON: ${{ runner.temp }}/dav/test/bin/python
           IDENTITY_CI_AI_CHECKOUT: ${{ github.workspace }}/.ai-review
           IDENTITY_CI_AI_PYTHON: ${{ runner.temp }}/ai/bin/python
+          IDENTITY_CI_SUPPORT: ${{ runner.temp }}/support-server
+          IDENTITY_CI_SUPPORT_POSTGRES: /usr/lib/postgresql/16/bin
         run: python3 tools/smoke-mariadb.py
       - name: Rehearse the private trial
         env:
