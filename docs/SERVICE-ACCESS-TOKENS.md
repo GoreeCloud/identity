@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.29 |
+| Internal document revision | rev.30 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-27T06:58:11+00:00 |
+| Last edited | 2026-12-27T23:43:10+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -103,6 +103,8 @@ GoreeCloud Database's administration has a service name of its own, so that a to
 GoreeCloud DAV owns one, approved by the founder on December 24, 2026 and received by `dav-api`: `dav.devices.manage`. Calendar and contacts apps can only send a name and a password, so DAV gives each device a password of its own. This scope lets a person list, create and withdraw the device passwords of their own account, and nothing else: it opens no calendar or contact. It always needs introspection. Creating one also needs a sign-in within the last five minutes, because it lasts longer than the sign-in. Withdrawing one does not, so that a lost phone can be shut out quickly. Only people whom an administrator linked to an account in DAV may use it. A service account is refused. The app list of the installation package holds DAV's server and its phone app, GoreeCloud DAV Connect.
 
 GoreeCloud AI owns two, approved by the founder on December 26, 2026 and received by `ai-api`: `ai.data.read` and `ai.data.write`. They let a person read and change what they keep in GoreeCloud AI: chats, projects, files, agents, tasks, tools and settings. Each person reaches only their own. Both always need introspection, so a sign-out counts for the next request. Only the phone app `ai-android` may use them, and a service account is refused.
+
+Mesh's entrance for GoreeCloud AI owns one, `aimesh.tools.read`, approved by the founder on December 27, 2026 and received by `aimesh-api`. It lets the one person whom Mesh names look things up and change nothing. Only `aimesh-android` may ask for it. It is the same app on the phone with a second sign-in, so that neither token opens the other service.
 
 `tools/ai_accounts_fixture.py` runs GoreeCloud AI's own server at a pinned revision, with the reviewed record of the phone app. A chat saved on one phone is there on a second one and invisible to everyone else. An unapproved app, a program, and every token that is not a person's token for these rights is refused. A sign-out, a revoked token or a disabled account stops the next request. If Identity does not know the server's key, nobody gets in and nothing changes.
 
