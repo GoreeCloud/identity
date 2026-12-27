@@ -151,8 +151,8 @@ const actions = {
             const ask = navigator.credentials.get.bind(navigator.credentials);
             navigator.credentials.get = options => new Promise((answer, refuse) => { if (options.mediation !== "conditional") window.touch = () => void ask(options).then(answer, refuse); });
         })()` });
+        if (silent || waits) await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
         if (silent) {
-            await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
             await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `if (!sessionStorage.getItem("asked"))
                 navigator.credentials.create = () => { sessionStorage.setItem("asked", "1"); return new Promise(() => {}); }` });
         }

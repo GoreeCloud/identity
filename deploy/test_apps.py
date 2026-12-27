@@ -181,6 +181,15 @@ class Apps(unittest.TestCase):
         # My account and the app on the phone greet people themselves, with their own picture.
         self.assertFalse({f"app.{identity.ACCOUNT}", f"app.{identity.PHONE}", f"app.{identity.PAGE}"} & {line.split("=")[0] for line in lines})
 
+    def test_a_changed_sign_in_page_gets_a_new_address(self):
+        with tempfile.TemporaryDirectory() as folder:
+            style = Path(folder) / "style.css"
+            style.write_text("a")
+            before = identity.fresh(Path(folder))
+            self.assertEqual(before, identity.fresh(Path(folder)))
+            style.write_text("b")
+            self.assertNotEqual(before, identity.fresh(Path(folder)))
+
     def test_not_connected(self):
         self.assertIsNone(identity.app_state(Live({}, {}), "goreeshield"))
 

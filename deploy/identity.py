@@ -356,7 +356,7 @@ def install(args):
         path.chmod(0o755)
     shutil.copytree(SOURCE / "theme", build / "theme")
     with open(build / "theme" / THEME / "login/theme.properties", "a", encoding="utf-8") as file:
-        file.write(theme_apps())
+        file.write(theme_apps() + f"fresh={fresh(SOURCE / 'theme')}\n")
     shutil.copyfile(SOURCE / "admin-icon.svg", build / "theme" / THEME / "login/resources/img/admin.svg")
     run("docker", "build", "--quiet", "--tag", IMAGE, "--file", SOURCE / "Containerfile", build, timeout=900)
     shutil.rmtree(build / "identity")
@@ -757,6 +757,14 @@ def people_client(app):
 def phone_parts(app):
     """Phone apps of an app that people also open in a browser."""
     return [client for client, how in app["clients"].items() if how["kind"] == "phone part"]
+
+
+def fresh(theme):
+    """Browsers keep the files of the sign-in pages for 30 days. Their address changes with their content."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in theme.rglob("*") if p.is_file()):
+        digest.update(path.relative_to(theme).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()[:12]
 
 
 def theme_apps():

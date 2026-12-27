@@ -59,9 +59,9 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <#list properties.styles?split(' ') as style>
-        <link href="${url.resourcesPath}/${style}" rel="stylesheet" />
+        <link href="${url.resourcesPath}/${style}?${properties.fresh!}" rel="stylesheet" />
     </#list>
-    <#if opens><link href="${url.resourcesPath}/css/opening.css" rel="stylesheet" /></#if>
+    <#if opens><link href="${url.resourcesPath}/css/opening.css?${properties.fresh!}" rel="stylesheet" /></#if>
     <script type="importmap">
         {
             "imports": {
