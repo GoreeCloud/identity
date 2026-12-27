@@ -83,6 +83,13 @@
         "of": "goreecloud-drive",
         "role": "user",
         "may": "let your own programs sign in to Drive with a key, as an account of its own that sees only what somebody opens for it there"
+      },
+      "drive-home-server": {
+        "kind": "program part",
+        "name": "Home Server",
+        "of": "goreecloud-drive",
+        "role": "user",
+        "may": "let your computer at home show Drive as a folder, with a key and an account of its own that sees only what somebody opens for it there"
       }
     }
   },
