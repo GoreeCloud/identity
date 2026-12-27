@@ -50,7 +50,7 @@ class Database:
 
     def __init__(self, tools, folder):
         self.tools, self.data, self.port = Path(tools), folder / "database", free_port()
-        self.words = {name: secrets.token_hex(24) for name in ("root", "support_owner", "support_server")}
+        self.words = {name: secrets.token_hex(24) for name in ("root", "support_owner", "support_server", "support_keeper")}
         # PostgreSQL refuses to run as root, which only happens in a local rehearsal.
         self.user = ["runuser", "-u", "postgres", "--"] if os.getuid() == 0 else []
         self.data.mkdir(mode=0o700)
@@ -73,7 +73,7 @@ class Database:
     def __enter__(self):
         settings = f"-c port={self.port} -c listen_addresses=127.0.0.1 -c unix_socket_directories="
         self.call("pg_ctl", "-D", self.data, "-o", settings, "-w", "start", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for name in ("support_owner", "support_server"):
+        for name in ("support_owner", "support_server", "support_keeper"):
             self.sql(f"create role {name} login password '{self.words[name]}'", "postgres")
         self.sql("create database support owner support_owner", "postgres")
         return self
@@ -167,12 +167,12 @@ def qualify_support(request, new_opener, LoginForm, challenge, base, fresh_admin
                                  "people": ["support-app", "support-desk"], "programs": {"backup-worker": "backup"}},
                     "database": {"host": "127.0.0.1", "port": database.port, "name": "support", **{
                         who: {"name": "support_" + who, "password_file": private(who + ".password", database.words["support_" + who])}
-                        for who in ("owner", "server")}}}))
+                        for who in ("owner", "server", "keeper")}}}))
 
             def command(*arguments):
                 return subprocess.run([program, *arguments], check=True, capture_output=True, text=True, timeout=60, env={}).stdout
 
-            assert command("prepare", settings()) == "1 new steps\n"
+            assert command("prepare", settings()) == "2 new steps\n"
             command("administrator", settings(), account("robin"))
 
             class Server:
