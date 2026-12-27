@@ -86,12 +86,12 @@ def qualify_ai_accounts(request, new_opener, LoginForm, challenge, base, fresh_a
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         for realm in (MAIN, OTHER):
-            request("/admin/realms", token=fresh_admin(), expected=201, payload={
-                "realm": realm, "enabled": True, "registrationAllowed": False,
-                "users": [{"username": name, "enabled": True, "email": name + "@example.invalid", "emailVerified": True,
-                           "firstName": "Accounts", "lastName": "Fixture",
-                           "credentials": [{"type": "password", "value": password, "temporary": False}]}
-                          for name, password in people[realm].items()]})
+            request("/admin/realms", token=fresh_admin(), expected=201, payload={"realm": realm, "enabled": True, "registrationAllowed": False})
+            # Added one by one, as in a real installation. People who come with an import may not stay signed in.
+            for name, password in people[realm].items():
+                admin(realm, "/users", expected=201, payload={
+                    "username": name, "enabled": True, "email": name + "@example.invalid", "emailVerified": True, "firstName": "Accounts",
+                    "lastName": "Fixture", "credentials": [{"type": "password", "value": password, "temporary": False}]})
             # The server signs in with its own key in each Space. It has no secret.
             scopes, clients = app_records(approved_apps()["ai"], None, {"ai-api": new_key(folder / (realm + ".key"))})
             assert set(scopes) == {READ, WRITE} and set(clients) == {"ai-api", APP}
