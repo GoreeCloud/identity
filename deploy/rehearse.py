@@ -735,14 +735,14 @@ def check_without_passkey(web, on, word, codes, shot=lambda name, what: None):
 
 class IdentityApp:
     """What the phone app does: it signs in through the browser and then talks to My account's own interface."""
-    BACK = f"{identity.PHONE_PACKAGE}:/signed-in"
+    CLIENT, BACK = identity.PHONE, f"{identity.PHONE_PACKAGE}:/signed-in"
 
     def __init__(self, web, on, name, like):
         self.web, self.on, self.name, self.like, self.held = web, on, name, like, {}
         self.sign_in()
 
     def tokens(self, **form):
-        status, _, body = self.web.ask(AT + "/protocol/openid-connect/token", "POST", urllib.parse.urlencode({"client_id": identity.PHONE, **form}), {"Content-Type": "application/x-www-form-urlencoded"})
+        status, _, body = self.web.ask(AT + "/protocol/openid-connect/token", "POST", urllib.parse.urlencode({"client_id": self.CLIENT, **form}), {"Content-Type": "application/x-www-form-urlencoded"})
         if status == 200:
             self.held = json.loads(body)
         return status
@@ -752,7 +752,7 @@ class IdentityApp:
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         self.on.ask("open", self.name, like=self.like, catches=self.BACK)
         self.on.visit(self.name, AT + "/protocol/openid-connect/auth?" + urllib.parse.urlencode({
-            "client_id": identity.PHONE, "response_type": "code", "scope": "openid offline_access", "redirect_uri": self.BACK, "code_challenge": challenge, "code_challenge_method": "S256"}))
+            "client_id": self.CLIENT, "response_type": "code", "scope": "openid offline_access", "redirect_uri": self.BACK, "code_challenge": challenge, "code_challenge_method": "S256"}))
         landed = self.on.ask("wait", self.name).get("landed", "")
         code = urllib.parse.parse_qs(urllib.parse.urlsplit(landed).query).get("code")
         assert code, ("the app got no code", landed.split("?")[0])
@@ -774,6 +774,59 @@ def check_app_without_record(web, on, like):
     assert status == 200 and me["username"] == "alex" and [s for s in me["sessions"] if s["here"]], (status, me)
     assert app.call("changes") == (404, {"error": "not-found"}), app.call("changes")
     passed("the phone app signs in, stays signed in and shows the account; without the admin app there is no record of changes")
+
+
+class GitHubAccess(IdentityApp):
+    CLIENT, BACK = "github-access-android", "com.goreecloud.githubaccess:/signed-in"
+
+
+def check_gate_phone(web, on, like):
+    """An app with the gate in front of its page, and a phone app. The phone app finds out who it is, and nothing more."""
+    host, keys = "github-access." + APP_HOST.partition(".")[2], web.folder / "github-access-keys"
+    keys.mkdir(mode=0o700)
+    connect = ["connect", "github-access", "--host", host, "--keys", keys]
+    tool(*connect, refused="github-access-web.json")
+    (keys / "github-access-web.json").write_text(identity.run(identity.HOME / "bin/client-key", "new", "--out", keys / "github-access-web.key"))
+    assert "Nothing has changed" in tool(*connect) and "GitHub Access at" not in tool("check")
+    tool(*connect, "--yes")
+    said = tool("check")
+    assert "as approved" in said and f"GitHub Access at https://{host}" in said, said
+    app = GitHubAccess(web, on, "github access", like)
+
+    def claims(token):
+        return json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
+
+    known, access = claims(app.held["id_token"]), claims(app.held["access_token"])
+    # The page knows a person by the same fixed ID, so an owner who allows one ID allows both.
+    assert re.search(rf"^alex: .*; ID: {re.escape(known['sub'])}$", tool("people", "--ids"), re.M), sorted(known)
+    assert known["aud"] == app.CLIENT and known["preferred_username"] == "alex" and known["iss"] == f"https://{HOST}{AT}", sorted(known)
+    for shown in (known, access):
+        assert not {"name", "given_name", "family_name", "email", "email_verified", "roles", "realm_access", "resource_access"} & set(shown), sorted(shown)
+    assert not access.get("aud"), access.get("aud")
+    status, answer = app.call("me")  # This renews first, so it also shows that the app stays signed in.
+    assert status in (401, 403), ("My account takes the token of another app", status, answer)
+    token, revoke = app.held["refresh_token"], AT + "/protocol/openid-connect/revoke"
+    status, _, body = web.ask(revoke, "POST", urllib.parse.urlencode({"client_id": app.CLIENT, "token": token, "token_type_hint": "refresh_token"}), {"Content-Type": "application/x-www-form-urlencoded"})
+    assert status == 200 and app.renew() == 400, ("signing out of the app did not end it", status, body)
+    # Another app's address on the phone gets no answer.
+    on.ask("open", "wrong address", like=like, catches="com.example.other:/signed-in")
+    on.ask("go", "wrong address", url=f"https://{HOST}{AT}/protocol/openid-connect/auth?" + urllib.parse.urlencode({
+        "client_id": app.CLIENT, "response_type": "code", "scope": "openid", "redirect_uri": "com.example.other:/signed-in", "code_challenge": "A" * 43, "code_challenge_method": "S256"}))
+    assert "landed" not in on.ask("wait", "wrong address", seconds=4)
+    for name in ("github access", "wrong address"):
+        on.leave(name)
+    with identity.full_access() as admin:
+        part, main = (admin.get("/clients?clientId=" + name)[0]["id"] for name in (app.CLIENT, "realm-management"))
+        at, more = f"/{identity.SPACE}/clients/{part}/scope-mappings/clients/{main}", [r for r in admin.get(f"/clients/{main}/roles") if r["name"] == "view-users"]
+        admin(at, payload=more, expected=(204,))
+    tool("check", refused="github-access-android: shows other roles")
+    with identity.full_access() as admin:
+        admin(at, method="DELETE", payload=more, expected=(204,))
+    assert "as approved" in tool("check")
+    tool("disconnect", "github-access", "--yes")
+    settle()
+    assert "GitHub Access" not in tool("check")
+    passed("an app behind the gate also signs in on the phone: it learns the fixed ID and the account name, no service takes its token, and signing out ends it")
 
 
 def check_own_changes(web, on, owner, word, codes):
@@ -1072,7 +1125,7 @@ class Shield:
 
     def connects(self, folder):
         connect = ["connect", "goreeshield", "--host", APP_HOST, "--keys", self.keys]
-        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: ai, database, dav, drive, goreeshield, notify, search")
+        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: ai, database, dav, drive, github-access, goreeshield, notify, search")
         tool("connect", "goreeshield", "--host", "https://" + APP_HOST, "--keys", self.keys, refused="--host is a full host name")
         tool("connect", "goreeshield", "--host", APP_HOST, "--keys", folder, refused="public keys: shield-api.json, shield-web.json")
         wrong = folder / "wrong-keys"
@@ -1616,6 +1669,8 @@ def people(web, on, install, restart_docker, shield):
     check_update(web, on, install, "new phone", "alex", word, codes)
     fresh_allowance()
     check_app_without_record(web, on, "new phone")
+    fresh_allowance()
+    check_gate_phone(web, on, "new phone")
     check_admin(web, on, "new phone", "alex")
     fresh_allowance()
     check_without_passkey(web, on, word, codes)

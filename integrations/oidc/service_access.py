@@ -203,6 +203,23 @@ def build_gate_client(client_id, redirect_uri, logout_uri, public_keys):
     return client
 
 
+def build_gate_phone(client_id, package, callback):
+    """The phone app of an app that has the gate in front of its page.
+
+    It only finds out who is signed in, and stays signed in. It learns the fixed
+    ID of the account and its account name, and no service accepts its token.
+    """
+    if isinstance(client_id, str) and client_id.endswith("-api"):
+        raise ValueError("The -api suffix is reserved for receiving services")
+    placeholder, address = _on_phone(package, callback)
+    client = build_client(client_id, "native", placeholder)
+    client["redirectUris"] = [address]
+    client["optionalClientScopes"].append("offline_access")
+    _token_policy(client)
+    client["protocolMappers"] = [_client_id_claim(client_id), _account_name()]
+    return client
+
+
 def _on_phone(package, callback):
     """A web address for the general rules, and the app's real one."""
     if not isinstance(package, str) or not PACKAGE.fullmatch(package) or not isinstance(callback, str) or not CALLBACK.fullmatch(callback):

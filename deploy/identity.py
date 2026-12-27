@@ -685,7 +685,7 @@ def app_records(app, host, keys):
     if only_programs(app):
         return program_records(app, host, keys)
     library()
-    from service_access import build_api, build_browser_app, build_gate_client, build_person_client, build_phone_app, build_phone_part, build_program_part, build_scope
+    from service_access import build_api, build_browser_app, build_gate_client, build_gate_phone, build_person_client, build_phone_app, build_phone_part, build_program_part, build_scope
     if on_phone(app):
         if host:
             raise ValueError("this app runs on a phone. Leave --host out")
@@ -702,7 +702,9 @@ def app_records(app, host, keys):
         elif how["kind"] == "gate":
             record = build_gate_client(client, f"https://{host}{how['callback']}", f"https://{host}{how['left']}", keys[client])
         elif how["kind"] == "phone part":
-            record = build_phone_part(client, how["package"], how["callback"], how["of"])
+            # Behind a gate there are no roles and no service, so the phone learns less than the phone part of an app with a page.
+            beside_gate = app["clients"][how["of"]]["kind"] == "gate"
+            record = build_gate_phone(client, how["package"], how["callback"]) if beside_gate else build_phone_part(client, how["package"], how["callback"], how["of"])
         elif how["kind"] == "program part":
             record = build_program_part(client, how["of"], how["name"], keys[client])
         elif how["kind"] == "phone":
@@ -824,7 +826,7 @@ def app_state(admin, name):
             found.append(f"{client}: its token tells the address of this machine")
     for client in phone_parts(app) + program_parts(app):
         shown = {n: sorted(r["name"] for r in part["mappings"]) for n, part in (admin.get(f"/clients/{live[client]['id']}/scope-mappings").get("clientMappings") or {}).items()}
-        if shown != {web: sorted(app["roles"].values())}:
+        if shown != ({web: sorted(app["roles"].values())} if "roles" in app else {}):
             found.append(f"{client}: shows other roles")
     held = {s["name"]: s for s in admin.get("/client-scopes")}
     return host, found + [f"{scope}: {', '.join(wrong)}" for scope in scopes if (wrong := unlike(scopes[scope], held.get(scope, {})))]

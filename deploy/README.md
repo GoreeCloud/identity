@@ -264,6 +264,13 @@ python3 identity.py connect search --host search.example.org --keys FOLDER --yes
 python3 identity.py people --ids               # shows the ID that the app knows a person by
 ```
 
+**GitHub Access** works the same way and also has a phone app. That app finds out who is signed in, shows the account name, and stays signed in until it was not used for 30 days. It learns no name or email address, holds no role, and no service accepts its token.
+
+```sh
+client-key new --out github-access-web.key > KEYS/github-access-web.json
+python3 identity.py connect github-access --host github-access.example.org --keys KEYS --yes
+```
+
 ## Back up and restore
 
 `backup` writes to `~/.local/share/goreecloud/identity-backups`. **Those files can open every account. Copy them only into encrypted backups.** Nothing schedules or copies them yet.

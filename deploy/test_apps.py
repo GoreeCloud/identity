@@ -33,7 +33,9 @@ class Live:
                             (f"/clients/{n}/service-account-user", {"id": "account-of-" + n}),
                             (f"/users/account-of-{n}/role-mappings", {"realmMappings": [{"name": "default-roles"}], "clientMappings": {of: {"mappings": [{"name": roles["user"]}]}}}))},
                         **{f"/clients/{n}/roles": [{"name": role} for role in (roles or {}).values()] for n in clients},
-                        **{f"/clients/{n}/scope-mappings": {"clientMappings": {of: {"mappings": [{"name": role} for role in roles.values()]}}} for n, of in parts.items() if n != of}}
+                        **{f"/clients/{n}/scope-mappings": {"clientMappings": {of: {"mappings": [{"name": role} for role in roles.values()]}}} for n, of in parts.items() if n != of},
+                        # The phone app beside a gate has no roles to show.
+                        **{f"/clients/{n}/scope-mappings": {} for n, c in clients.items() if not roles and "offline_access" in c["optionalClientScopes"]}}
 
     def get(self, path):
         return copy.deepcopy(self.answers[path])
@@ -281,6 +283,31 @@ class Apps(unittest.TestCase):
         for host, keys in ((None, {"search-web": {"keys": [key("A")]}}), ("app.example.org", {"search-web": None}), ("app.example.org", {"search-web": {"keys": []}})):
             with self.subTest(keys), self.assertRaises(ValueError):
                 identity.app_records(self.apps["search"], host, keys)
+
+    def test_an_app_behind_the_gate_with_a_phone_app(self):
+        app = self.apps["github-access"]
+        self.assertEqual((identity.people_client(app), identity.phone_parts(app), identity.with_keys(app)), ("github-access-web", ["github-access-android"], ["github-access-web"]))
+        _, clients = identity.app_records(app, "app.example.org", {"github-access-web": {"keys": [key("A")]}})
+        phone = clients["github-access-android"]
+        self.assertEqual((phone["redirectUris"], phone["publicClient"], phone["defaultClientScopes"], phone["optionalClientScopes"], phone["fullScopeAllowed"]),
+                         (["com.goreecloud.githubaccess:/signed-in"], True, ["basic"], ["offline_access"], False))
+        self.assertEqual(sorted(m["name"] for m in phone["protocolMappers"]), ["account-name", "client-id"])  # No name, email address or role.
+        self.assertEqual(identity.app_state(self.live("github-access"), "github-access"), ("app.example.org", []))
+
+        def client(which, **new):
+            return lambda live: live.answers["/clients"][which].update(new)
+
+        for name, change in {
+            "another app on the phone": client(1, redirectUris=["com.goreecloud.githubaccess:/signed-in", "com.example.other:/signed-in"]), "a web address": client(1, redirectUris=["https://app.example.org/signed-in"]),
+            "a page may ask": client(1, webOrigins=["https://app.example.org"]), "the name and email address": client(1, defaultClientScopes=["basic", "profile"]), "every right": client(1, fullScopeAllowed=True),
+            "a password in the app": client(1, directAccessGrantsEnabled=True), "more permissions": client(1, optionalClientScopes=["offline_access", "notify.inbox.read"]),
+            "a role": lambda live: live.answers.update({"/clients/github-access-android/scope-mappings": {"clientMappings": {"realm-management": {"mappings": [{"name": "realm-admin"}]}}}}),
+            "a page that never signs out": client(0, optionalClientScopes=["offline_access"]), "a public page": client(0, publicClient=True), "a missing phone part": lambda live: live.answers["/clients"].pop(1),
+        }.items():
+            live = self.live("github-access")
+            change(live)
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "github-access")[1])
 
     def test_an_app_on_a_phone(self):
         for name, new in {"another app": {"redirectUris": ["com.goreecloud.notify:/signed-in", "com.example.other:/signed-in"]}, "a web address": {"redirectUris": ["https://app.example.org/signed-in"]},
