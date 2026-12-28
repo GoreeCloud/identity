@@ -282,7 +282,7 @@ function apps() {
         section("Apps", lined(all.apps.map(a => {
             const allowed = all.people.filter(p => p.apps[a.name]).map(p => p.first);
             return make("li", {}, make("img", { src: `/icons/${a.name}.svg`, alt: "", width: 52, height: 52 }), make("div", {}, make("strong", {}, a.title), make("span", { class: "soft" },
-                `${a.host ?? "On the phone"}. ${a.roles ? allowed.length ? `Only people you choose: ${list(allowed)}` : "Nobody yet" : a.client === "search-web" ? "Only people on its own list" : "Everyone with an account"}`)),
+                `${a.host ?? "On the phone"}. ${a.roles ? allowed.length ? `Only people you choose: ${list(allowed)}` : "Nobody yet" : ["search-web", "dav-admin"].includes(a.client) ? "Only people on its own list" : "Everyone with an account"}`)),
                 make("span", { class: wrong.length ? "odd" : "now" }, wrong.length ? "Look" : "In order"));
         })), wrong.map(text => make("p", { class: "warning" }, upper(text))), make("p", { class: "soft note" }, "A new app needs a review first. Then it appears here, and you decide who may use it.")),
         all.apps.length > 0 && section("What they may do", make("div", { class: "help" }, all.apps.map(a => make("details", {}, make("summary", {}, a.title), make("ul", { class: "may" }, a.may.map(what => make("li", {}, upper(what)))))))));
