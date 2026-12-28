@@ -124,8 +124,10 @@ const actions = {
     // use counter. Only the server is left to refuse.
     // catches: another address whose visits this browser only reports. It may belong to an app on a phone.
     // without: a file that does not arrive the first time, as when a phone changes its network.
+    // holds: a form that this browser is about to send waits until "release", as with a slow server.
+    // waits: this device asks for a finger, and answers only after "touch".
     // silent: the first request for a new passkey gets no answer at all, as with some password apps.
-    async open({ name, device = false, like, altered, silent = false, catches, without }) {
+    async open({ name, device = false, like, altered, silent = false, catches, without, holds = false, waits = false }) {
         const { browserContextId } = await send("Target.createBrowserContext");
         const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
         const { sessionId: session } = await send("Target.attachToTarget", { targetId, flatten: true });
@@ -139,8 +141,18 @@ const actions = {
                 protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true,
                 isUserVerified: true, automaticPresenceSimulation: true } })).authenticatorId;
         }
+        // It comes last, after everything that the page itself does with the form.
+        if (holds) await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `addEventListener("submit", event => {
+            if (event.defaultPrevented) return;
+            event.preventDefault();
+            window.heldForm = event.target;
+        })` });
+        if (waits) await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+            const ask = navigator.credentials.get.bind(navigator.credentials);
+            navigator.credentials.get = options => new Promise((answer, refuse) => { if (options.mediation !== "conditional") window.touch = () => void ask(options).then(answer, refuse); });
+        })()` });
+        if (silent || waits) await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
         if (silent) {
-            await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
             await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `if (!sessionStorage.getItem("asked"))
                 navigator.credentials.create = () => { sessionStorage.setItem("asked", "1"); return new Promise(() => {}); }` });
         }
@@ -222,6 +234,19 @@ const actions = {
             return JSON.stringify(before) === JSON.stringify(now);
         }, "The page keeps changing");
         return now;
+    },
+    async release({ name }) {
+        const page = pages.get(name);
+        await until(() => read(page, "Boolean(window.heldForm)"), "Nothing was about to be sent");
+        await read(page, "document.documentElement.dataset.old = 'true', void window.heldForm.submit()");
+        return {};
+    },
+    async touch({ name }) {
+        const page = pages.get(name);
+        await count(page);
+        await until(() => read(page, "Boolean(window.touch)"), "Nothing asks for a finger");
+        await read(page, "window.touch()");
+        return {};
     },
     async has({ name, selector }) {
         return { found: await read(pages.get(name), `document.querySelector(${JSON.stringify(selector)}) !== null`) };

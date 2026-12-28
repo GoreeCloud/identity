@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.28 |
+| Internal document revision | rev.30 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-26T23:47:00+00:00 |
+| Last edited | 2026-12-27T21:55:15+00:00 |
 | Status | Approved by the founder on December 21, 2026; [calling another service for a caller](#calling-another-service-for-a-caller) approved on December 22, 2026; [signing in with a key](#signing-in-with-a-key) approved on December 22, 2026; tested only in disposable fixtures; no deployment |
 | Owning source | GoreeCloud/identity/docs/SERVICE-ACCESS-TOKENS.md |
 
@@ -102,9 +102,21 @@ GoreeCloud Database's administration has a service name of its own, so that a to
 
 GoreeCloud DAV owns one, approved by the founder on December 24, 2026 and received by `dav-api`: `dav.devices.manage`. Calendar and contacts apps can only send a name and a password, so DAV gives each device a password of its own. This scope lets a person list, create and withdraw the device passwords of their own account, and nothing else: it opens no calendar or contact. It always needs introspection. Creating one also needs a sign-in within the last five minutes, because it lasts longer than the sign-in. Withdrawing one does not, so that a lost phone can be shut out quickly. Only people whom an administrator linked to an account in DAV may use it. A service account is refused. The app list of the installation package holds DAV's server and its phone app, GoreeCloud DAV Connect.
 
+DAV's administration has a second one, approved by the founder on December 26, 2026 and also received by `dav-api`: `dav.server.manage`. It lets the person who runs the server decide who may open which calendar, and look after people and their devices. It always needs introspection, and a change needs a recent sign-in. Only the page `dav-admin`, which has a key of its own, may use it, and only for people whom DAV's own settings name. A service account is refused. It is an app of its own in the list, because people open it in a browser and DAV Connect on a phone.
+
 GoreeCloud AI owns two, approved by the founder on December 26, 2026 and received by `ai-api`: `ai.data.read` and `ai.data.write`. They let a person read and change what they keep in GoreeCloud AI: chats, projects, files, agents, tasks, tools and settings. Each person reaches only their own. Both always need introspection, so a sign-out counts for the next request. Only the phone app `ai-android` may use them, and a service account is refused.
 
 `tools/ai_accounts_fixture.py` runs GoreeCloud AI's own server at a pinned revision, with the reviewed record of the phone app. A chat saved on one phone is there on a second one and invisible to everyone else. An unapproved app, a program, and every token that is not a person's token for these rights is refused. A sign-out, a revoked token or a disabled account stops the next request. If Identity does not know the server's key, nobody gets in and nothing changes.
+
+GoreeCloud Support owns five, approved by the founder on December 27, 2026 and received by `support-api`. Reports are personal, so all of them always need introspection.
+
+| Scope | What it opens |
+| --- | --- |
+| `support.tickets.read`, `support.tickets.write` | A person's own reports and tickets, in any app with a Support section |
+| `support.reports.create` | A service without a person reports problems of the one product that Support lists for it, and nothing else |
+| `support.desk.read`, `support.desk.write` | Support Desk. Only its own app can ask for them, and Support itself decides who is a helper or an administrator, and for which products |
+
+`tools/support_fixture.py` runs Support's own server at a pinned revision, with a PostgreSQL that belongs to the check alone. Two people send reports under the same request number and see only their own. A person is refused at the desk, a helper sees one product and never a security report, and a service account can only report. A revoked token, a sign-out, a disabled account or a disabled app stops the next call. If Identity does not know Support's key, nobody gets in and nothing changes.
 
 New scopes are proposed by the service that owns the resource and approved by the founder with the client registration. A scope is always optional on a client, so an ordinary sign-in reaches no service.
 
@@ -120,7 +132,7 @@ python3 integrations/oidc/service_access.py person-client --client-id mesh-deskt
 python3 integrations/oidc/service_access.py service-client --client-id relay-worker --scope mesh.status.read
 ```
 
-**Showing whose account is open.** An app on a shared device can ask for the person's account name with `person-client --account-name`. Only the app's own ID token then carries it, as `preferred_username`. The access token does not, so a receiving service never learns it. It is for display and never identifies anyone: use `iss` and `sub`.
+**Showing whose account is open.** An app on a shared device can ask for the person's account name with `person-client --account-name`. Only the app's own ID token then carries it, as `preferred_username`. The access token does not. **A service that checks tokens online still learns it:** the engine's answer to an introspection names the account as `username`. Support uses it to show who wrote. It is for display and never identifies anyone: use `iss` and `sub`.
 
 Create the API and scope first, then the callers. A service that forwards calls comes after the owner's API and scope. Three engine behaviors need attention:
 

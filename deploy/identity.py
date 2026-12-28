@@ -355,6 +355,9 @@ def install(args):
     for path in (build / "identity/bin").glob("*.sh"):
         path.chmod(0o755)
     shutil.copytree(SOURCE / "theme", build / "theme")
+    with open(build / "theme" / THEME / "login/theme.properties", "a", encoding="utf-8") as file:
+        file.write(theme_apps() + f"fresh={fresh(SOURCE / 'theme')}\n")
+    shutil.copyfile(SOURCE / "admin-icon.svg", build / "theme" / THEME / "login/resources/img/admin.svg")
     run("docker", "build", "--quiet", "--tag", IMAGE, "--file", SOURCE / "Containerfile", build, timeout=900)
     shutil.rmtree(build / "identity")
     shutil.copyfile(args.entrance, build / "entrance")
@@ -670,6 +673,7 @@ def save_health():
 # --- Apps ---------------------------------------------------------------------
 
 HOST_NAME = re.compile(r"(?=.{4,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+PORT = re.compile(r":([1-9][0-9]{3,4})\Z")  # An app on another port of its server, never one that belongs to the system.
 # What the engine notes about a client by itself. The second one only matters
 # together with a sign-out address, which would be noticed.
 NOTED = ("client.secret.creation.time", "backchannel.logout.session.required")
@@ -689,8 +693,8 @@ def app_records(app, host, keys):
     if on_phone(app):
         if host:
             raise ValueError("this app runs on a phone. Leave --host out")
-    elif not host or not HOST_NAME.fullmatch(host):
-        raise ValueError("--host is a full host name in small letters, such as app.example.org")
+    elif not host or not HOST_NAME.fullmatch(PORT.sub("", host)) or (port := PORT.search(host)) and not 1024 <= int(port[1]) <= 65535:
+        raise ValueError("--host is a full host name in small letters, such as app.example.org or app.example.org:8443")
     if None in keys.values():  # Never fall back to a shared secret.
         raise ValueError("Name one or two public keys")
     clients = {}
@@ -709,7 +713,8 @@ def app_records(app, host, keys):
             record = build_phone_app(client, how["package"], how["callback"], how["scopes"], account_name=how["account_name"],
                                      name_and_email=how.get("name_and_email", False), stays=how.get("stays", True))
         else:
-            record = build_person_client(client, "web", f"https://{host}{how['callback']}", how["scopes"], account_name=how["account_name"], public_keys=keys[client])
+            record = build_person_client(client, "web", f"https://{host}{how['callback']}", how["scopes"], account_name=how["account_name"],
+                                         public_keys=keys[client], name_and_email=how.get("name_and_email", False))
         if record["clientId"] != client:
             raise ValueError(f"{client} has another name in the list")
         clients[client] = {**record, "name": app["title"], "enabled": True}
@@ -745,6 +750,11 @@ def with_keys(app):
     return [client for client, how in app["clients"].items() if how["kind"] not in ("browser", "phone", "phone part")]
 
 
+def other_services(app):
+    """Services of another app that this app may call. DAV Admin calls the server of DAV."""
+    return sorted({scope.split(".")[0] + "-api" for scope in app["scopes"]} - {how["service"] + "-api" for how in app["clients"].values() if how["kind"] == "api"})
+
+
 def people_client(app):
     """The one client that people sign in to."""
     client, = [client for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone", "gate")]
@@ -754,6 +764,20 @@ def people_client(app):
 def phone_parts(app):
     """Phone apps of an app that people also open in a browser."""
     return [client for client, how in app["clients"].items() if how["kind"] == "phone part"]
+
+
+def fresh(theme):
+    """Browsers keep the files of the sign-in pages for 30 days. Their address changes with their content."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in theme.rglob("*") if p.is_file()):
+        digest.update(path.relative_to(theme).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()[:12]
+
+
+def theme_apps():
+    """What the sign-in page may call an app that opens, and its icon. My account greets people itself."""
+    return "\n" + "".join(f"app.{client}=/account/icons/{name}.svg {app['title'].removeprefix('GoreeCloud ')}\n" for name, app in approved_apps().items()
+                          for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone", "gate", "phone part")) + f"app.{ADMIN}=admin.svg Identity Admin\n"
 
 
 def program_parts(app):
@@ -930,6 +954,9 @@ def connect(args):
         print("Nothing has changed. Repeat this with --yes to connect it. Identity restarts then, and nobody can sign in for about a minute.")
         return
     with full_access() as admin:
+        for service in other_services(app):
+            if not admin.get("/clients?clientId=" + service):
+                fail(f"{service} is not here yet. Connect the app that brings it first")
         held = {s["name"]: s for s in admin.get("/client-scopes")}
         for scope, record in scopes.items():
             if scope not in held:

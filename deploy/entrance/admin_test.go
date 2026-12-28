@@ -713,7 +713,7 @@ func TestTheKeyFileMustBePrivate(t *testing.T) {
 
 func TestTheAdminPageHasItsFiles(t *testing.T) {
 	d := newDesk(t)
-	for path, kind := range map[string]string{"/": "text/html", "/admin.js": "text/javascript", "/parts.js": "text/javascript", "/app.css": "text/css", "/icon.svg": "image/svg+xml", "/favicon.ico": "image/x-icon", "/apple-touch-icon.png": "image/png", "/icon-maskable-512.png": "image/png", "/icon-one-color.svg": "image/svg+xml", "/manifest.webmanifest": "application/manifest"} {
+	for path, kind := range map[string]string{"/": "text/html", "/admin.js": "text/javascript", "/parts.js": "text/javascript", "/doorway.js": "text/javascript", "/app.css": "text/css", "/icon.svg": "image/svg+xml", "/favicon.ico": "image/x-icon", "/apple-touch-icon.png": "image/png", "/icon-maskable-512.png": "image/png", "/icon-one-color.svg": "image/svg+xml", "/manifest.webmanifest": "application/manifest"} {
 		w := d.ask("GET", path, "", nil)
 		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) || w.Header().Get("Content-Security-Policy") == "" {
 			t.Error(path, w.Code, w.Header())
