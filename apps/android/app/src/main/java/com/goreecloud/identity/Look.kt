@@ -64,7 +64,7 @@ internal val LocalStill = compositionLocalOf { false }
 internal val shade: Shade @Composable get() = LocalShade.current
 @Composable internal fun shadeNow() = if (isSystemInDarkTheme()) Dark else Light
 
-private fun path(d: String): Path = PathParser().parsePathString(d).toPath()
+internal fun path(d: String): Path = PathParser().parsePathString(d).toPath()
 private val ARCH = path("M24.5 68v-8a39.5 39.5 0 0 1 79 0v8M40 68v-8a24 24 0 0 1 48 0v8")
 private val DOT = path("M59.5 68v-8a4.5 4.5 0 0 1 9 0v8z")
 private val STEMS = listOf("M20 74h9v10a4.5 4.5 0 0 1-9 0z", "M35.5 74h9v30a4.5 4.5 0 0 1-9 0z", "M59.5 74h9v32a4.5 4.5 0 0 1-9 0z", "M83.5 74h9v24a4.5 4.5 0 0 1-9 0z", "M99 74h9v18a4.5 4.5 0 0 1-9 0z").map(::path)
@@ -162,12 +162,12 @@ internal val Half = FontWeight.SemiBold
     }
     Rule()
 }
-@Composable internal fun Switch(title: String, about: String, on: Boolean, enabled: Boolean = true, turn: (Boolean) -> Unit) {
+@Composable internal fun Switch(title: String, about: String, on: Boolean, enabled: Boolean = true, turn: (Boolean) -> Unit) =
+    Line(title, about, modifier = Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = turn)) { Knob(on) }
+@Composable internal fun Knob(on: Boolean) {
     val s = shade
-    Line(title, about, modifier = Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = turn)) {
-        Box(Modifier.size(56.dp, 34.dp).border(2.dp, if (on) s.main else s.edge, CircleShape).background(if (on) s.main else Color.Transparent, CircleShape).padding(horizontal = if (on) 5.dp else 8.dp), if (on) Alignment.CenterEnd else Alignment.CenterStart) {
-            Spacer(Modifier.size(if (on) 24.dp else 18.dp).background(if (on) s.glyph else s.edge, CircleShape))
-        }
+    Box(Modifier.size(56.dp, 34.dp).border(2.dp, if (on) s.main else s.edge, CircleShape).background(if (on) s.main else Color.Transparent, CircleShape).padding(horizontal = if (on) 5.dp else 8.dp), if (on) Alignment.CenterEnd else Alignment.CenterStart) {
+        Spacer(Modifier.size(if (on) 24.dp else 18.dp).background(if (on) s.glyph else s.edge, CircleShape))
     }
 }
 private val RINGS = listOf("M46.7 146.7A78 78 0 1 1 193.3 146.7", "M68.6 178.7A78 78 0 0 0 171.4 178.7", "M38.6 73A94 94 0 0 1 201.4 73", "M210.4 94.1A94 94 0 0 1 157 206.3", "M83 206.3A94 94 0 0 1 29.6 94.1",

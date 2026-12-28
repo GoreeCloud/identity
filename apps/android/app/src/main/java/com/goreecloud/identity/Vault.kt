@@ -78,12 +78,18 @@ internal class Choices(context: Context) {
     /** Off: a widget says only that there is something, never what. */
     var details: Boolean get() = flag("details", false); set(value) = keep("details", value)
     var glass: Boolean get() = flag("glass", true); set(value) = keep("glass", value)
+    /** GoreeCloud Labs: what the person turned on, and which ideas are no longer new. */
+    var labs: Labs get() = Labs(ideas, flag("labs-tell", true), some("labs-known"), some("labs-on"))
+        set(value) = store.edit().putBoolean("labs-tell", value.tell).putStringSet("labs-known", value.known).putStringSet("labs-on", value.on).apply()
+    /** What can be tried. Only the made-up example shows something else than IDEAS. */
+    var ideas = IDEAS
+    private fun some(name: String) = store.getStringSet(name, emptySet()).orEmpty().toSet()
     /** False until the first setup has ended. */
     var ready: Boolean get() = flag("ready", false); set(value) = keep("ready", value)
     /** The tip that comes next. Above the last one there are no more. */
     var tip: Int get() = store.getInt("tip", 0)
         set(value) = store.edit().putInt("tip", value).apply()
     /** Changes for which this phone already gave an alert. */
-    var told: Set<String> get() = store.getStringSet("told", emptySet()).orEmpty().toSet()
+    var told: Set<String> get() = some("told")
         set(value) = store.edit().putStringSet("told", value).apply()
 }
