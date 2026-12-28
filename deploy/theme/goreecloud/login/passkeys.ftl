@@ -1,4 +1,4 @@
-<#-- Adapted from Keycloak 26.8.4, theme/base/login/passkeys.ftl (Apache-2.0). Changed: a real button, and the line under it. -->
+<#-- Adapted from Keycloak 26.8.4, theme/base/login/passkeys.ftl (Apache-2.0). Changed: a real button, the line under it, and help when nothing answers. -->
 <#macro conditionalUIData>
     <#if enableWebAuthnConditionalUI?has_content>
         <form id="webauth" action="${url.loginAction}" method="post" hidden>
@@ -44,6 +44,8 @@
 <#macro button>
     <button id="authenticateWebAuthnButton" type="button" class="main passkey"><@glyph/>${msg("webauthn-doAuthenticate")}</button>
     <p class="under">${msg("passkeyUses")}</p>
+    <div role="status"><p id="noPasskey" class="notice error" hidden data-again="${url.loginRestartFlowUrl}">${msg("passkeyUnanswered")}</p></div>
+    <script type="module" src="${url.resourcesPath}/js/unanswered.js?${properties.fresh!}"></script>
 </#macro>
 
 <#macro glyph>

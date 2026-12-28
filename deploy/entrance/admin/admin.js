@@ -2,7 +2,12 @@
 // The admin app. This page holds no key and no token: the server behind it checks each
 // step again. The drawings are on the canvas "Identity: Admin".
 import { root, make, draw, print, arrow, named, row, button, section, lead, date, ago, show, announce, guide, tip } from "/parts.js";
+import { coming, closing, room } from "/doorway.js";
+import * as labs from "/labs.js";
 
+// What an administrator can try in this version, see labs.js. An idea that changes something for other
+// people also needs a choice on the server: whether it is offered to them.
+const tries = labs.choices("identity-admin-labs", []);
 let all = null, notice = "", handed = null, asked = 0, filled = null, added = "";
 const go = to => { if (location.hash === "#" + to || !to && !location.hash) route(); else location.hash = to; };
 const ALL = [1, 1, 1, 1, 1], NONE = [0, 0, 0, 0, 0];
@@ -117,7 +122,7 @@ function frame(at, lit, heading, words, ...body) {
 }
 // One thing to look at or to do.
 function sheet(name, back, lit, heading, words, ...body) {
-    show(name, [named("Identity Admin", back && make("a", { href: "#" + back[0], class: "done" }, back[1])), lit && make("div", { class: "sum" }, print(lit))], make("h1", {}, heading), words.map(lead), make("p", { class: "problem", role: "alert" }), body);
+    show(name, [named("Identity Admin", back && make("a", { href: "#" + back[0], class: "done" }, back[1])), lit && make("div", { class: "sum" }, lit instanceof Element ? lit : print(lit))], make("h1", {}, heading), words.map(lead), make("p", { class: "problem", role: "alert" }), body);
     root.className = "sheet";
     if (lit === NONE) root.querySelector(".print").classList.add("off");
 }
@@ -173,7 +178,7 @@ function protect(id) {
     sheet("Protect the account", ["change=" + id, "Cancel"], NONE, `Protect ${name}'s account`, ["This stops whoever is in there, at once:"],
         lined(row("Every device is signed out", "In every app"), row("Every way in stops working", "Passkeys, password and codes"), back?.[1] && row(...back)),
         make("p", { class: "soft note" }, `Files stay. Then you get a new first password to give to ${name} yourself.`),
-        pressable("Protect the account", async () => { handed = await ask("protect", { change: id, sure: true }); handOver(); }, "main"));
+        pressable("Protect the account", async () => { handed = { ...await ask("protect", { change: id, sure: true }), picture: closing, is: "protected" }; handOver(); }, "main"));
 }
 
 async function person(id) {
@@ -241,7 +246,7 @@ function personForm(press, after = "") {
         // A new sign-in leaves this page, so what was typed waits in this tab. It holds no secret.
         sessionStorage.setItem("identity-admin-new", JSON.stringify(filled));
         attempt({ currentTarget: form.querySelector("[type=submit]") }, async () => {
-            handed = { ...await ask("add", filled), after };
+            handed = { ...await ask("add", filled), after, picture: coming };
             filled = null;
             sessionStorage.removeItem("identity-admin-new");
             handOver();
@@ -251,9 +256,10 @@ function personForm(press, after = "") {
 }
 
 function handOver() {
-    const { first, username, password, address, ends } = handed;
+    const { first, username, password, address, ends, picture, is = "ready", seen } = handed;
+    handed.seen = true; // The movement plays once.
     const text = `Open https://${address}/\nUsername: ${username}\nFirst password: ${password}\nUse it before ${until(ends)}.`;
-    sheet("First password", null, NONE, `${first}'s account is ready`, [`Give ${first} these three things yourself, not by email. The password is shown only now.`],
+    sheet("First password", null, picture?.(!seen) ?? NONE, `${first}'s account is ${is}`, [`Give ${first} these three things yourself, not by email. The password is shown only now.`],
         make("dl", { class: "slip" }, [["Address", address], ["Username", username], ["First password", password]].map(([what, value]) => make("div", {}, make("dt", {}, what), make("dd", { class: what === "First password" && "secret" }, value)))),
         make("div", { class: "pair" }, button("Copy all", async event => { const pressed = event.currentTarget; await navigator.clipboard.writeText(text); pressed.textContent = "Copied"; announce("Copied"); }, "quiet"), button("Print", () => window.print(), "quiet")),
         make("p", { class: "soft note" }, `It ends on ${until(ends)} if ${first} does not use it. After that, you can make a new one.`),
@@ -272,20 +278,20 @@ function over(id) {
 
 function apps() {
     const wrong = all.health?.areas.apps ?? [];
-    frame("apps", wrong.length ? dim(wrong.length) : ALL, counted(all.apps.length, "app", "apps"), wrong.length ? "Something is not as you approved it." : "They sign people in through Identity, and all of them are as you approved them.",
+    frame("apps", wrong.length ? dim(wrong.length) : ALL, all.apps.length ? counted(all.apps.length, "app", "apps") : "No apps yet", wrong.length ? "Something is not as you approved it." : !all.apps.length ? "They appear here once you connect them on the server." : "They sign people in through Identity, and all of them are as you approved them.",
         section("Apps", lined(all.apps.map(a => {
             const allowed = all.people.filter(p => p.apps[a.name]).map(p => p.first);
             return make("li", {}, make("img", { src: `/icons/${a.name}.svg`, alt: "", width: 52, height: 52 }), make("div", {}, make("strong", {}, a.title), make("span", { class: "soft" },
-                `${a.host ?? "On the phone"}. ${a.roles ? allowed.length ? `Only people you choose: ${list(allowed)}` : "Nobody yet" : a.client === "search-web" ? "Only people on its own list" : "Everyone with an account"}`)),
+                `${a.host ?? "On the phone"}. ${a.roles ? allowed.length ? `Only people you choose: ${list(allowed)}` : "Nobody yet" : ["search-web", "dav-admin"].includes(a.client) ? "Only people on its own list" : "Everyone with an account"}`)),
                 make("span", { class: wrong.length ? "odd" : "now" }, wrong.length ? "Look" : "In order"));
         })), wrong.map(text => make("p", { class: "warning" }, upper(text))), make("p", { class: "soft note" }, "A new app needs a review first. Then it appears here, and you decide who may use it.")),
-        section("What they may do", make("div", { class: "help" }, all.apps.map(a => make("details", {}, make("summary", {}, a.title), make("ul", { class: "may" }, a.may.map(what => make("li", {}, upper(what)))))))));
+        all.apps.length > 0 && section("What they may do", make("div", { class: "help" }, all.apps.map(a => make("details", {}, make("summary", {}, a.title), make("ul", { class: "may" }, a.may.map(what => make("li", {}, upper(what)))))))));
 }
 
 function health() {
     const h = all.health;
     if (!h) return frame("health", NONE, "Not checked yet", "The server checks itself every hour. The first result comes soon.", pressable("Check now", wants("check"), "main"));
-    const old = Date.now() - h.checked > 3 * 3600000, CHECKS = [["rules", "Account rules", "As approved"], ["apps", "Apps", `${NUMBER[all.apps.length] ?? all.apps.length}, all as approved`], ["backup", "Backup", h.backup ? when(h.backup) : "Never"],
+    const old = Date.now() - h.checked > 3 * 3600000, CHECKS = [["rules", "Account rules", "As approved"], ["apps", "Apps", all.apps.length ? `${NUMBER[all.apps.length] ?? all.apps.length}, all as approved` : "None yet"], ["backup", "Backup", h.backup ? when(h.backup) : "Never"],
         ["first", "First passwords", `Unused ones end after ${all.days} days`], ["closed", "Closed to the internet", "Administration cannot be reached"]];
     const lit = CHECKS.map(([name]) => !old && !h.areas[name].length), wrong = lit.filter(one => !one).length;
     frame("health", lit, old ? "The last check is old" : wrong ? counted(wrong, "problem", "problems") : "Everything is in order", old ? `The server last checked itself ${lower(when(h.checked))}. It should do that every hour.` : "Each line of the print stands for one of the five checks. A dark line needs you.",
@@ -312,9 +318,12 @@ async function answered() {
     }
 }
 
+const mail = (subject, body) => `mailto:${all.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+const lab = () => labs.open({ labs: tries, app: "Identity Admin", others: " The rest of the family sees no difference.", picture: room, brand: named("Identity Admin", make("a", { href: "#settings", class: "done" }, "Done")),
+    tell: all.contact && (name => mail(`GoreeCloud Labs: ${name}`, `How did it go?\n\n\nBrowser: ${navigator.userAgent}`)) });
 function settings() {
-    const me = all.people.find(p => p.you), mail = (subject, body) => `mailto:${all.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    const line = (text, about, href, outside) => make("li", {}, make("a", { href, target: outside ? "_blank" : undefined, rel: outside ? "noopener noreferrer" : undefined }, make("div", {}, make("strong", {}, text), make("span", { class: "soft" }, about)), arrow()));
+    const me = all.people.find(p => p.you), [found, news] = labs.about(tries);
+    const line = (text, about, href, outside, news) => make("li", {}, make("a", { href, target: outside ? "_blank" : undefined, rel: outside ? "noopener noreferrer" : undefined }, make("div", {}, make("strong", {}, text), make("span", { class: "soft" }, about)), news, arrow()));
     const place = make("div", {}), shown = () => place.replaceChildren(lined(row("Problem reports go to", all.contact || "Nobody", button("Change", edit)))), edit = () => {
         const input = make("input", { type: "email", name: "email", spellcheck: "false", autocomplete: "off" }), form = make("form", {}, make("label", { class: "field" }, "Problem reports go to", input, make("span", { class: "soft" }, "Leave it empty for nobody. Everyone with an account can see this address")), make("p", { class: "problem", role: "alert" }),
             make("div", { class: "pair" }, make("button", { type: "submit", class: "main" }, "Save"), button("Cancel", shown, "quiet")));
@@ -328,6 +337,7 @@ function settings() {
         section("Profile", lined(make("li", {}, make("a", { href: `https://${all.identity}/account/` }, make("span", { class: "face", "aria-hidden": "true" }, (me.name.match(/\b\p{L}/gu) ?? ["?"]).slice(0, 2).join("")), make("div", {}, make("strong", {}, me.name), make("span", { class: "soft" }, "Opens in My account")), arrow()))), make("p", { class: "soft note" }, "One profile for every app.")),
         section("Who runs this", lined(row(me.name, "Administrator, that is you")), place, make("p", { class: "soft note" }, "Tip: a second administrator keeps the family from being locked out. Only a command on the server makes one.")),
         section("AI", make("p", { class: "soft" }, "Identity Admin has no AI feature and sends nothing to one. If that changes, you connect your own GoreeCloud AI server or OpenRouter key here. Until then it stays off.")),
+        section("GoreeCloud Labs", lined(line("Try new ideas", found, "#labs", false, news))),
         section("Support", lined(all.contact && line("Report a problem", "Opens your mail app. You see everything before you send it", mail("Identity Admin: a problem", `What happened?\n\n\nWhat did you expect?\n\n\nBrowser: ${navigator.userAgent}`)),
             line("Show the tips again", "Three short tips in this app", "#tips"), line("Go through setup again", "Shows each step. Changes nothing by itself", "#setup"),
             all.contact && line("Report a security problem", "Goes only to you and stays private", mail("Identity Admin: a security problem", "What did you notice? Please leave out passwords and codes.\n\n")), line("Source code and licenses", "Opens GitHub", "https://github.com/GoreeCloud/identity", true))),
@@ -471,7 +481,7 @@ function route() {
     if (!all) return;
     if (handed) return handOver(); // The password is shown only once, so nothing takes it away by accident.
     const [at, id] = location.hash.slice(1).split("=");
-    ({ "": people, changes, apps, health, settings, add, tips, setup: () => setup(id), change: () => oneChange(id), protect: () => protect(id), person: () => person(id), over: () => over(id) }[at] ?? missing)();
+    ({ "": people, changes, apps, health, settings, labs: lab, add, tips, setup: () => setup(id), change: () => oneChange(id), protect: () => protect(id), person: () => person(id), over: () => over(id) }[at] ?? missing)();
 }
 async function load(to) {
     const first = !all && !handed;

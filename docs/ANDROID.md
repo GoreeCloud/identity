@@ -33,6 +33,10 @@ The person chooses a picture with Android's own chooser, so the app needs no per
 
 After signing in, a line of light goes up the print, its lines light up, and they close into a ring around the person's picture. Then the print comes back. After signing out, the lines go to rest, from the outside in. Both are in `Moves.kt` and need no file from outside. Each plays once. The page below is complete from the start. When Android's animations are off, the finished ring shows for a moment, and the lines simply are at rest.
 
+## GoreeCloud Labs
+
+Settings has a page for ideas that somebody can try before they are finished. There is nothing to try yet, and the page says so. Every idea will be off until the person turns it on, and one press turns all of them off. The phone keeps the choices. Ideas are listed in `Labs.kt`.
+
 ## Widgets
 
 Print (small and wide), Changes and Apps. Each has a state for "not signed in", "no connection", "nothing to show" and "needs you".
@@ -48,7 +52,7 @@ gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug -PidentityServe
 adb shell am start -n com.goreecloud.identity/.FixtureActivity --es scene new --es place changes
 ```
 
-`identityServer` is the address that the first page suggests; without it people type it. Only the debug build contains `FixtureActivity`, which shows every page with an invented person and without a server. Scenes: `complete`, `codes`, `new`, `quiet`, `offline`, `setup`. `--ez widgets true` shows the widgets.
+`identityServer` is the address that the first page suggests; without it people type it. Only the debug build contains `FixtureActivity`, which shows every page with an invented person and without a server. Scenes: `complete`, `codes`, `new`, `quiet`, `offline`, `setup`. `--ez widgets true` shows the widgets, `--ez ideas true` puts two invented ideas into GoreeCloud Labs.
 
 ## Not there yet
 

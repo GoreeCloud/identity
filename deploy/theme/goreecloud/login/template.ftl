@@ -42,7 +42,7 @@
 </script>
 </#macro>
 
-<#macro registrationLayout step=0 bodyClass="" displayInfo=false displayMessage=true displayRequiredFields=false>
+<#macro registrationLayout step=0 opens=false bodyClass="" displayInfo=false displayMessage=true displayRequiredFields=false>
 <#local heading><#nested "header"></#local>
 <#local lit = [0, 0, 1, 3][step]>
 <!DOCTYPE html>
@@ -59,8 +59,9 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
     <#list properties.styles?split(' ') as style>
-        <link href="${url.resourcesPath}/${style}" rel="stylesheet" />
+        <link href="${url.resourcesPath}/${style}?${properties.fresh!}" rel="stylesheet" />
     </#list>
+    <#if opens><link href="${url.resourcesPath}/css/opening.css?${properties.fresh!}" rel="stylesheet" /></#if>
     <script type="importmap">
         {
             "imports": {
