@@ -21,3 +21,13 @@ export const closing = moves => doorway("closing", moves, group("goes", group("w
     group("leaves", draw("path", { class: "l", d: "M62.7 103.5V29.53A32.5 32.5 0 0 0 31.5 62V103.5z" }), draw("path", { class: "r", d: "M65.3 103.5V29.53A32.5 32.5 0 0 1 96.5 62V103.5z" })),
     draw("circle", { class: "wave", cx: 64, cy: 73, r: 10 }),
     group("lock", draw("circle", { cx: 64, cy: 73, r: 11 }), group("hole", draw("circle", { cx: 64, cy: 70.4, r: 3.4 }), draw("path", { d: "M62.6 71.5H65.4L66.5 79H61.5z" }))), arch());
+
+// GoreeCloud Labs: a place is still open. With ideas to try, somebody is half drawn there.
+export function room(some) {
+    const [head, body] = middle();
+    head.setAttribute("class", "dots");
+    body.setAttribute("class", some ? "you" : "dots");
+    return draw("svg", { viewBox: "12 10 104 102", class: "print lab room", "aria-hidden": "true" },
+        draw("g", { class: "beside" }, ...left(), ...right()), draw("g", { class: "around" }, ...middle()), body, head,
+        ...(some ? [7, 3.6].map((r, n) => draw("circle", { cx: 64, cy: 57.5, r, class: n ? "spark" : "glow" })) : []), draw("path", { d: ARCH, class: "line" }));
+}

@@ -464,7 +464,14 @@ def check_account(web, on, other, word, codes, signed_in):
     check_opening(web, on, "casey phone", "casey")
     assert re.search(r"Your apps\s+Drive\s+Your files", mine.open("casey phone", "Your apps")), "the new app is missing"
     text = mine.open("casey phone", "Report a security problem", "settings", "/account/#settings")
-    assert "Casey Made-Up" in text and "One you. Every app." in text and "no AI feature" in text, text
+    assert "Casey Made-Up" in text and "One you. Every app." in text and "no AI feature" in text and re.search(r"GoreeCloud Labs\s+Try new ideas\s+Nothing to try right now", text), text
+    # Labs has nothing to try yet, says so, and remembers the one choice there is.
+    mine.open("casey phone", "Nothing to try right now", "labs", "/account/#labs")
+    on.on("casey phone", ".switch[aria-checked=true]")
+    on.press("casey phone", ".switch")
+    mine.open("casey phone", "Hello, Casey")
+    mine.open("casey phone", "Nothing to try right now", None, "/account/#labs")
+    on.on("casey phone", ".switch[aria-checked=false]")
     text = mine.open("casey phone", "Used to sign in", "profile", "/account/#profile")
     assert "casey@example.invalid" in text and re.search(r"Username\s+casey", text) and "None yet" in text, text
     passed("a person sees the own sign-in methods, devices and only the apps that the owner allows")
@@ -693,6 +700,11 @@ def check_admin(web, on, owner, name):
     on.press(owner, ".tip button")
     go(owner)
     assert "of 3" not in sees(owner, "Robin Made-Up")
+    go(owner, "#settings")
+    sees(owner, "Try new ideas")
+    on.press(owner, 'a[href="#labs"]')
+    sees(owner, "New ideas for Identity Admin")
+    go(owner)
     passed("the admin app leads a new administrator through the setup once, and then shows three tips")
     identity.private(identity.state("handover", "robin.txt"), f"Temporary password: {word}\n")
     robin, codes = on.enroll("robin phone", "robin")
@@ -904,7 +916,7 @@ def check_photo(web, on, like, folder):
     on.on(who, ".notice:not(:empty)")
     assert "cannot be opened" in on.ask("wait", who, selector=".notice:not(:empty)")["text"]
     on.ask("choose", who, selector="input[type=file]", file=str(file))
-    on.on(who, ".frame canvas")
+    on.on(who, ".crop canvas")
     on.press(who, ".sizes button", text="Turn")
     on.press(who, "button.main", text="Use this photo")
     assert "Your new photo is saved." in on.on(who, ".portrait:not(.none)")
