@@ -146,7 +146,7 @@ class Apps(unittest.TestCase):
                 self.assertTrue((identity.SOURCE / f"entrance/page/icons/{name}.svg").is_file(), "My account shows this app's icon")
             self.assertEqual(identity.app_state(self.live(name), name), (None if identity.only_programs(app) or identity.on_phone(app) else "app.example.org", []))
             for scope in app["scopes"]:
-                self.assertTrue(any(how.get("service") == scope.split(".")[0] for how in app["clients"].values()), scope)
+                self.assertTrue(any(how.get("service") == scope.split(".")[0] for other in self.apps.values() for how in other["clients"].values()), scope)
 
     def test_dav_gets_one_short_sign_in(self):
         live = self.live("dav")
@@ -155,6 +155,32 @@ class Apps(unittest.TestCase):
         self.assertTrue(phone["publicClient"])
         phone["optionalClientScopes"].append("offline_access")
         self.assertEqual(identity.app_state(live, "dav"), (None, ["dav-connect-android: optionalClientScopes"]))
+
+    def test_dav_admin_has_a_key_and_calls_only_dav(self):
+        app, keys = self.apps["dav-admin"], {"dav-admin": {"keys": [key("A")]}}
+        self.assertEqual({name: identity.other_services(other) for name, other in self.apps.items() if identity.other_services(other)}, {"dav-admin": ["dav-api"]})
+        scopes, clients = identity.app_records(app, "dav.example.org", keys)
+        page = clients["dav-admin"]
+        self.assertEqual((page["redirectUris"], page["optionalClientScopes"], page["publicClient"], page["clientAuthenticatorType"]),
+                         (["https://dav.example.org/.goreecloud/app/signed-in"], ["dav.server.manage"], False, "client-jwt"))
+        self.assertEqual(scopes["dav.server.manage"]["protocolMappers"][0]["config"]["included.client.audience"], "dav-api")
+        for mapper in page["protocolMappers"]:
+            if mapper["name"] in ("email-address", "full-name"):
+                self.assertEqual((mapper["config"]["id.token.claim"], mapper["config"]["access.token.claim"]), ("true", "false"), "DAV's server learns neither from the token")
+        self.assertEqual(len(page["protocolMappers"]), 4)
+        for change in ({"redirectUris": ["https://dav.example.org/.goreecloud/app/signed-in", "https://other.example/x"]}, {"optionalClientScopes": ["dav.server.manage", "dav.devices.manage"]}, {"publicClient": True}, {"clientAuthenticatorType": "client-secret"}):
+            live = Live(scopes, {"dav-admin": {**page, **change}})
+            with self.subTest(change):
+                self.assertTrue(identity.app_state(live, "dav-admin")[1])
+
+    def test_an_app_may_be_on_another_port(self):
+        app, keys = self.apps["dav-admin"], {"dav-admin": {"keys": [key("A")]}}
+        records = identity.app_records(app, "dav.example.org:8443", keys)
+        self.assertEqual(records[1]["dav-admin"]["redirectUris"], ["https://dav.example.org:8443/.goreecloud/app/signed-in"])
+        self.assertEqual(identity.app_state(Live(*records), "dav-admin"), ("dav.example.org:8443", []))
+        for host in ("dav.example.org:443", "dav.example.org:80", "dav.example.org:0443", "dav.example.org:65536", "dav.example.org:99999", "dav.example.org:", "dav.example.org:x", "dav.example.org:8443:8443", "dav.example.org:8443/", "127.0.0.1:8443", "dav:8443", ":8443"):
+            with self.subTest(host), self.assertRaises(ValueError):
+                identity.app_records(app, host, keys)
 
     def test_the_assistant_gets_its_two_rights_and_one_phone_app(self):
         live = self.live("ai")
