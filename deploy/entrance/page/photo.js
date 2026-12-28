@@ -65,7 +65,7 @@ export function placing(picture) {
     });
     show();
     return {
-        frame: make("div", { class: "frame" }, canvas), size,
+        frame: make("div", { class: "crop" }, canvas), size,
         turn: () => { turn = (turn + 1) % 4; [x, y] = [-y, x]; show(); },
         result: () => new Promise((done, wrong) => {
             const cut = make("canvas", { width: SIDE, height: SIDE });

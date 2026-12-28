@@ -1,0 +1,74 @@
+/* The print closes around the app that opens, see opening.ftl. Every rule without a movement describes how it ends. */
+#opening { --beam: #19b98a; --size: min(14.75rem, 42vh); --top: min(13.375rem, 24vh); position: fixed; inset: 0; pointer-events: none; }
+#opening-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.stage { position: absolute; top: var(--top); left: 50%; width: var(--size); aspect-ratio: 1; margin-left: calc(var(--size) / -2); transform-origin: 50% 53.85%; }
+.stage svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.stage img { position: absolute; left: 24.15%; top: 24.15%; width: 51.7%; height: 51.7%; }
+.stage path { fill: none; stroke-width: 9; stroke-linecap: round; }
+.stage .resting { stroke: var(--rest); opacity: 0; }
+.stage .lines, .stage .ring { stroke: var(--lit); }
+.stage .leg, .stage .arc, .stage .ring { stroke-dasharray: 1 3; }
+.stage .arc, .stage .ring { stroke-linecap: butt; }
+.stage .before { display: none; opacity: 0; }
+.stage .beam { stroke: var(--beam); stroke-width: 2.6; opacity: 0; }
+.known .stage .leg, .known .stage .arc.b { stroke-dashoffset: -1.2; }
+body:not(.known) .stage .ring, body:not(.known) .stage img, body:not(.known) .opens-it, body:not(.known, .asking) .with-passkey, :is(.known, .asking) .with-password { display: none; }
+.words { position: absolute; inset-inline: 0; top: calc(var(--top) + var(--size) + 2.125rem); display: grid; max-width: 28rem; margin: 0 auto; padding: 0 1.5rem; text-align: center; }
+.words > div { grid-area: 1 / 1; }
+.words strong { display: block; font-size: 2.25rem; line-height: 1.14; font-weight: 650; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.words span { display: block; margin-top: .5rem; color: var(--soft); }
+.known .asks { opacity: 0; }
+.opening main > :not(.brand, #opening, #opening-said) { opacity: 0; visibility: hidden; }
+@media (prefers-color-scheme: dark) { #opening { --beam: #fff; } }
+@media (min-width: 60rem) {
+    /* The large print at the side is there already. It lights up where it is. */
+    #opening { --size: calc(min(41.36vw, 78vh) * 104 / 96); }
+    .stage { --lit: #5ef2c0; --rest: #3b5964; --beam: #fff; top: 50vh; left: 23.5vw; margin-top: calc(var(--size) * -.5385); }
+    .stage .before { display: block; }
+    .stage .before path { fill: #2b4650; stroke: none; }
+    .stage .before .on { fill: none; stroke: #5ef2c0; stroke-linecap: butt; }
+    .stage .before .tip { fill: #5ef2c0; }
+    .opening .art { background-image: none; }
+    .words { left: 47vw; top: 42vh; text-align: start; }
+    .words strong { font-size: 2.75rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .opening main > :not(.brand, #opening, #opening-said) { transition: opacity .35s, visibility 0s .35s; }
+    .opening .stage { animation: opening-rise .5s ease-out backwards; }
+    .opening:is(.known, .asking) .stage { animation: opening-fly .8s cubic-bezier(.3,.05,.15,1) backwards, opening-come .15s backwards; }
+    .opening .resting { animation: opening-rest 6s .65s both; }
+    .opening .beam { animation: opening-beam 6s .65s both; }
+    .opening .leg.a { animation: opening-lit-a 6s .65s backwards; } .opening .leg.b { animation: opening-lit-b 6s .65s backwards; } .opening .leg.c { animation: opening-lit-c 6s .65s backwards; }
+    .opening .arc.a { animation: opening-arc-a 6s .65s backwards; } .opening .arc.b { animation: opening-lit-d 6s .65s backwards; }
+    .opening.known .leg.a { animation: opening-leg-a 6s var(--from) backwards; } .opening.known .leg.b { animation: opening-leg-b 6s var(--from) backwards; } .opening.known .leg.c { animation: opening-leg-c 6s var(--from) backwards; } .opening.known .arc.b { animation: opening-arc-b 6s var(--from) backwards; }
+    .opening .ring { animation: opening-ring 6s var(--from) backwards; }
+    .opening .stage img { animation: opening-app 6s var(--from) backwards; }
+    .opening .asks { animation: opening-come .35s .3s backwards; }
+    .opening.known .asks { animation: opening-asks 6s calc(var(--from) - .35s) both; }
+    .opening .opens-it { animation: opening-opens 6s var(--from) backwards; }
+}
+@media (min-width: 60rem) and (prefers-reduced-motion: no-preference) {
+    .opening .stage, .opening:is(.known, .asking) .stage { animation: none; }
+    .opening .before { animation: opening-before .65s both; }
+}
+@media (forced-colors: active) { .stage { --lit: CanvasText; --rest: GrayText; --beam: Highlight; } }
+@media print { #opening { display: none; } }
+@keyframes opening-fly { from { transform: translate(var(--x, 0), var(--y, 0)) scale(var(--s, .9)); } }
+@keyframes opening-rise { from { transform: scale(.92); opacity: 0; } }
+@keyframes opening-come { from { opacity: 0; } }
+@keyframes opening-before { from { opacity: 1; } to { opacity: 0; } }
+@keyframes opening-rest { 0%, 33% { opacity: 1; } 38%, 100% { opacity: 0; } }
+@keyframes opening-beam { 0%, 10% { transform: translateY(52px); opacity: 0; } 12% { transform: translateY(50px); opacity: 1; animation-timing-function: cubic-bezier(.4,.1,.5,.9); } 29% { transform: translateY(-44px); opacity: 1; } 31%, 100% { transform: translateY(-46px); opacity: 0; } }
+@keyframes opening-lit-a { 0%, 14% { stroke-dashoffset: 1.2; animation-timing-function: cubic-bezier(.45,0,.3,1); } 21%, 100% { stroke-dashoffset: 0; } }
+@keyframes opening-lit-b { 0%, 12.5% { stroke-dashoffset: 1.2; animation-timing-function: cubic-bezier(.45,0,.3,1); } 20.5%, 100% { stroke-dashoffset: 0; } }
+@keyframes opening-lit-c { 0%, 12% { stroke-dashoffset: 1.2; animation-timing-function: cubic-bezier(.45,0,.3,1); } 20%, 100% { stroke-dashoffset: 0; } }
+@keyframes opening-lit-d { 0%, 20% { stroke-dashoffset: 1.05; animation-timing-function: cubic-bezier(.16,1,.3,1); } 28.5%, 100% { stroke-dashoffset: 0; } }
+@keyframes opening-leg-a { 0%, 14% { stroke-dashoffset: 1.2; animation-timing-function: cubic-bezier(.45,0,.3,1); } 21%, 37% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.5,0,.9,.5); } 43%, 100% { stroke-dashoffset: -1.2; } }
+@keyframes opening-leg-b { 0%, 12.5% { stroke-dashoffset: 1.2; animation-timing-function: cubic-bezier(.45,0,.3,1); } 20.5%, 33% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.5,0,.9,.5); } 38.5%, 100% { stroke-dashoffset: -1.2; } }
+@keyframes opening-leg-c { 0%, 12% { stroke-dashoffset: 1.2; animation-timing-function: cubic-bezier(.45,0,.3,1); } 20%, 33% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.5,0,.9,.5); } 39.5%, 100% { stroke-dashoffset: -1.2; } }
+@keyframes opening-arc-a { 0%, 20.5% { stroke-dashoffset: 1.05; animation-timing-function: cubic-bezier(.16,1,.3,1); } 31%, 100% { stroke-dashoffset: 0; } }
+@keyframes opening-arc-b { 0%, 20% { stroke-dashoffset: 1.05; animation-timing-function: cubic-bezier(.16,1,.3,1); } 28.5%, 36.5% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.5,0,.9,.5); } 42%, 100% { stroke-dashoffset: -1.05; } }
+@keyframes opening-ring { 0%, 41% { stroke-dashoffset: 1.05; animation-timing-function: cubic-bezier(.45,0,.3,1); } 53%, 100% { stroke-dashoffset: 0; } }
+@keyframes opening-app { 0%, 42% { transform: scale(.3); opacity: 0; animation-timing-function: cubic-bezier(.2,1.3,.4,1); } 54%, 100% { transform: none; opacity: 1; } }
+@keyframes opening-asks { 0% { opacity: 0; } 5.8%, 43.8% { opacity: 1; } 47.8%, 100% { opacity: 0; } }
+@keyframes opening-opens { 0%, 43% { opacity: 0; transform: translateY(12px); animation-timing-function: cubic-bezier(.16,1,.3,1); } 54%, 100% { opacity: 1; transform: none; } }

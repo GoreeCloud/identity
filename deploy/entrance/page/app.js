@@ -3,10 +3,13 @@
 import { root, make, draw, print, arrow, named, row, button, section, lead, date, ago, show, announce, guide, tip } from "./parts.js";
 import { portrait, placing } from "./photo.js";
 import { meeting, resting } from "./moves.js";
+import * as labs from "./labs.js";
 
 const CLIENT = "identity-account", HOME = location.origin + "/account/", KEPT = "identity-account-pending", MET = "identity-account-met";
+// What somebody can try in this version, see labs.js.
+const IDEAS = [];
 const space = document.documentElement.dataset.space;
-let tokens = null, me = null, notice = "", photo = null, chosen = null, greet = false;
+let tokens = null, me = null, notice = "", photo = null, chosen = null, greet = false, tries = null;
 
 // --- Building the page --------------------------------------------------------
 
@@ -124,6 +127,7 @@ const keep = () => { try { localStorage.setItem(tour.place, tour.at); } catch { 
 async function remembered() {
     const name = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(space + " " + me.username)));
     tour.place = "identity-tips-" + plain(name).slice(0, 12);
+    tries = labs.choices("identity-labs-" + plain(name).slice(0, 12), IDEAS);
     try { tour.at = Number(localStorage.getItem(tour.place)) || 0; } catch { }
 }
 const TIPS = [
@@ -242,14 +246,16 @@ function place() {
     root.className = "place";
 }
 
+const mail = (subject, body) => `mailto:${me.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 function settings() {
-    const mail = (subject, body) => `mailto:${me.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    const line = (title, about, href, outside) => make("li", {}, make("a", { href, target: outside ? "_blank" : undefined, rel: outside ? "noopener noreferrer" : undefined },
-        make("div", {}, make("strong", {}, title), make("span", { class: "soft" }, about)), arrow()));
+    const line = (title, about, href, outside, news) => make("li", {}, make("a", { href, target: outside ? "_blank" : undefined, rel: outside ? "noopener noreferrer" : undefined },
+        make("div", {}, make("strong", {}, title), make("span", { class: "soft" }, about)), news, arrow()));
+    const [found, news] = labs.about(tries);
     const help = (title, text) => make("details", {}, make("summary", {}, title), make("p", { class: "soft" }, text));
     show("Settings", [brand(make("a", { href: "#", class: "done" }, "Done")), print([1, 1, 1, 1, 1]), make("h1", {}, "Settings")],
         section("Profile", make("ul", {}, line(me.name || me.username, me.photos ? "Photo, name, username and email address" : "Name, username and email address", "#profile"))),
         section("AI", make("p", { class: "soft" }, "Identity has no AI feature and sends nothing to one. If that changes, you connect your own GoreeCloud AI server or OpenRouter key here. Until then it stays off.")),
+        section("GoreeCloud Labs", make("ul", {}, line("Try new ideas", found, "#labs", false, news))),
         section("Help", make("div", { class: "help" },
             help("I lost my phone", "Sign in with your password and a recovery code. Then remove the phone's passkey here. No codes left? Ask the person who runs your GoreeCloud to start your account over."),
             help("I have a new phone", "Open this page on it, sign in with your password and a recovery code, and add a passkey."),
@@ -264,11 +270,15 @@ function settings() {
         make("div", { class: "about" }, make("img", { src: "/icon.svg", alt: "", width: 64, height: 64 }), make("div", {}, make("strong", {}, "GoreeCloud Identity"), make("span", { class: "soft" }, "One you. Every app."))));
 }
 
+const lab = () => labs.open({ labs: tries, app: "Identity", picture: labs.print, brand: brand(make("a", { href: "#settings", class: "done" }, "Done")),
+    tell: me.contact && (name => mail(`GoreeCloud Labs: ${name}`, `How did it go?\n\n\nBrowser: ${navigator.userAgent}`)) });
+
 function route() {
     if (!me) return;
     const at = location.hash.slice(1);
     if (at === "settings") settings();
     else if (at === "profile") profile();
+    else if (at === "labs") lab();
     else if (at === "photo") place();
     else if (at === "tips") tips();
     else if (at === "setup" || at.startsWith("setup=")) setup(at.slice(6));
@@ -291,7 +301,7 @@ async function begin() {
     sessionStorage.removeItem(KEPT);
     if (!back.has("code") && !back.has("error")) return leave({}, location.hash.slice(1));
     const mine = kept && back.get("state") === kept.state && Date.now() - kept.at < 45 * 60000, then = mine ? kept.then : "";
-    history.replaceState(null, "", HOME + (/^(settings|profile|tips|remove=.*|(setup|ready)(=[a-z0-9-]+)?)$/.test(then) ? "#" + then : ""));
+    history.replaceState(null, "", HOME + (/^(settings|profile|labs|tips|remove=.*|(setup|ready)(=[a-z0-9-]+)?)$/.test(then) ? "#" + then : ""));
     if (!mine || back.has("error")) return signedOut();
     await trade({ grant_type: "authorization_code", code: back.get("code"), redirect_uri: HOME, code_verifier: kept.verifier });
     if (back.get("kc_action_status") === "success") notice = { added: "Your new passkey works from now on.", codes: "Your new codes are ready. The old ones no longer work.", password: "Your password is changed." }[then] ?? "";

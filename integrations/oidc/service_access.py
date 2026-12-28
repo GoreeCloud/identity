@@ -165,25 +165,26 @@ def _name_and_email():
             {"name": "full-name", "protocol": "openid-connect", "protocolMapper": "oidc-full-name-mapper", "config": only_the_app}]
 
 
-def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, account_name=False, public_keys=None):
+def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, account_name=False, public_keys=None, name_and_email=False):
     """An app that calls a service for a signed-in person.
 
     With account_name, the app also learns the person's account name, so that it
     can show whose account is open. It learns nothing else from the profile.
+    With name_and_email, it learns these two as well. The service never does.
 
     With public_keys, an app that runs on its own server signs in with its key.
     An app on a person's device cannot keep one, so it stays a public client.
     """
     if public_keys is not None and kind != "web":
         raise ValueError("Only an app with its own server can sign in with a key")
-    if type(account_name) is not bool:
+    if type(account_name) is not bool or type(name_and_email) is not bool:
         raise ValueError("Invalid account name selection")
     if isinstance(client_id, str) and client_id.endswith("-api"):
         raise ValueError("The -api suffix is reserved for receiving services")
     client = _sign_in_with_key(build_client(client_id, kind, redirect_uri, logout_uri), public_keys)
     client["optionalClientScopes"] = _scopes(scopes)
     _token_policy(client)
-    client["protocolMappers"] = [_client_id_claim(client_id)] + ([_account_name()] if account_name else [])
+    client["protocolMappers"] = [_client_id_claim(client_id)] + ([_account_name()] if account_name else []) + (_name_and_email() if name_and_email else [])
     return client
 
 

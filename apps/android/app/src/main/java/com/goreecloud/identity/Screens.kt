@@ -28,6 +28,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -201,6 +202,7 @@ private val SECOND = listOf(true, true, true, false, false)
     if (page != null) return key(page) {
         when (page) {
             Page.Settings -> Settings(model, doors)
+            Page.Labs -> LabsPage(model, doors)
             Page.Lost -> Lost(model)
             Page.Place -> Place(model)
             is Page.Remove -> Remove(model, page.id)
@@ -501,6 +503,33 @@ private val SECOND = listOf(true, true, true, false, false)
 private const val FRAME = .83f
 private val PHOTO_PAINT = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
 
+/** Ideas to try before they are finished. */
+@Composable private fun LabsPage(model: IdentityModel, doors: Doors) = Sheet {
+    val labs = model.labs; val some = labs.ideas.isNotEmpty()
+    LaunchedEffect(Unit) { model.labs(labs.looked()) }
+    BackBar { model.back() }; Room(some, if (some) 166.dp else 224.dp, Modifier.padding(top = if (some) 30.dp else 34.dp).align(Alignment.CenterHorizontally)); Title("GoreeCloud Labs", top = if (some) 28.dp else 40.dp)
+    if (!some) {
+        Gap(26); Words("Nothing to try right now", 22, 28, weight = FontWeight(650), modifier = Modifier.semantics { heading() }); Lead("New ideas for Identity come here first, before they are finished. Each one stays off until you turn it on.", 6.dp); Gap(26)
+        Rows { Switch("Tell me about new ones", "A dot in Settings, never an alert", labs.tell) { model.labs(labs.copy(tell = it)) } }
+        return@Sheet
+    }
+    Lead("Try it before it is finished. Turning one off puts everything back."); Gap(22)
+    val contact = model.seen?.me?.contact.orEmpty()
+    Rows {
+        for (idea in labs.ideas) {
+            Row(Modifier.fillMaxWidth().toggleable(labs.isOn(idea.id), role = Role.Switch) { model.labs(labs.turned(idea.id, it)) }.padding(top = 15.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Words(idea.name, 17, 25, weight = Half); Words(idea.does, 15, 22) }; Knob(labs.isOn(idea.id))
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = 6.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                Words(idea.risk, 15, 22, shade.soft, modifier = Modifier.weight(1f))
+                if (contact.isNotEmpty()) Act("Tell us", shade.soft, under = true, label = "Tell us about ${idea.name}") { doors.mail("GoreeCloud Labs: ${idea.name}", "How did it go?\n\n\nIdentity for Android ${BuildConfig.VERSION_NAME}, Android ${android.os.Build.VERSION.RELEASE}") }
+            }
+            Rule()
+        }
+    }
+    Quiet("Turn all of them off", 22.dp) { model.labs(labs.allOff()) }
+}
+
 @Composable private fun Settings(model: IdentityModel, doors: Doors) = Sheet {
     val me = model.seen?.me
     BackBar { model.back() }; Title("Settings", top = 10.dp); Said(model); Gap(26)
@@ -514,6 +543,12 @@ private val PHOTO_PAINT = android.graphics.Paint(android.graphics.Paint.FILTER_B
         Switch("Frosted glass", "On the bar at the bottom", model.glass) { model.choose(glass = it) }
     }
     Part("AI") { Line("Not used", "Identity has no AI feature and sends nothing to one") }
+    Part("GoreeCloud Labs") {
+        Line("Try new ideas", model.labs.about, press = { model.open(Page.Labs) }, end = {
+            if (model.labs.fresh > 0) Spacer(Modifier.size(10.dp).background(shade.good, CircleShape).semantics { contentDescription = "New" })
+            Mark(Sign.Next, shade.soft, 20.dp, 2f)
+        })
+    }
     Part("Help") {
         Help("I lost my phone", "Use Devices, then “I lost a device”, on another phone or in the browser. No other device? Sign in with your password and a recovery code. No codes left? Ask the person who runs your GoreeCloud to start your account over.")
         Help("I have a new phone", "Install this app there and sign in with your old phone, or with your password and a recovery code. Then add a passkey on the new phone, and lock out the old one here.")

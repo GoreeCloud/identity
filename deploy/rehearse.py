@@ -351,6 +351,67 @@ class MyAccount:
         return status, json.loads(body) if body else None
 
 
+def check_opening(web, on, like, who):
+    """While an app opens, the sign-in page shows that app. It only watches what the browser sends."""
+    client = identity.people_client(identity.approved_apps()["drive"])
+    record, = identity.operator().get("/clients?clientId=" + client)
+    back = next(at for at in record["redirectUris"] if at.startswith("https://"))
+    def leave(name, held=False):
+        """The checks after this one count the devices."""
+        MyAccount(web, on).open(name, "Sign out")
+        on.press(name, "button", text="Sign out")
+        on.on(name, "#kc-logout")
+        on.press(name, "#kc-logout")
+        if held:
+            on.ask("release", name)
+        assert "You are signed out" in on.on(name, "svg .s")
+    def ask_for(client, back):
+        return AT + "/protocol/openid-connect/auth?" + urllib.parse.urlencode({"client_id": client, "response_type": "code", "scope": "openid", "redirect_uri": back,
+                                                                                "code_challenge": "A" * 43, "code_challenge_method": "S256"})
+    body = web.ask(ask_for(client, back))[2]
+    assert "Opening Drive" in body and 'src="/account/icons/drive.svg"' in body and 'id="opening" hidden' in body, "the page does not know which app opens"
+    for at in re.findall(r'(?:href|src)="([^"]*(?:(?:opening[.](?:css|js)|unanswered[.]js)[?][0-9a-f]{12}|icons/drive[.]svg))"', body):
+        assert web.ask(at)[0] == 200, at
+    assert 'id="opening"' not in web.ask(ask_for(identity.ACCOUNT, f"https://{HOST}/account/"))[2], "My account greets people itself"
+
+    on.ask("open", "opens an app", like=like, catches=f"https://{DRIVE}/", holds=True, waits=True)
+    on.visit("opens an app", ask_for(client, back))
+    on.on("opens an app", PASSKEY_BUTTON)
+    on.press("opens an app", PASSKEY_BUTTON)
+    on.on("opens an app", "body.opening.asking")
+    on.press("opens an app", "main")  # Somebody changes their mind: one tap, and the page is as before.
+    assert on.ask("has", "opens an app", selector="body:not(.opening, .asking) #opening[hidden]")["found"], "the sign-in page does not come back"
+    on.press("opens an app", PASSKEY_BUTTON)  # And another try, on a fresh page.
+    on.on("opens an app", "html:not([data-old]) " + PASSKEY_BUTTON)
+    on.press("opens an app", PASSKEY_BUTTON)
+    on.on("opens an app", "body.opening.asking")
+    on.ask("touch", "opens an app")
+    on.on("opens an app", "body.opening.known #opening:not([hidden]) .ring")
+    on.ask("release", "opens an app")
+    landed = on.ask("wait", "opens an app").get("landed", "")
+    assert landed.startswith(back) and "code=" in landed, "the movement stopped a sign-in"
+    leave("opens an app", held=True)
+    # A browser that the device refuses never answers. The page notices, comes back, and still takes a late answer.
+    on.ask("open", "refused browser", like=like, catches=f"https://{DRIVE}/", waits=True)
+    on.visit("refused browser", ask_for(client, back))
+    on.on("refused browser", PASSKEY_BUTTON)
+    on.press("refused browser", PASSKEY_BUTTON)
+    on.on("refused browser", "body.opening.asking")
+    assert "did not answer" in on.ask("wait", "refused browser", selector="body:not(.opening) #noPasskey:not([hidden])", seconds=20)["text"], "the page waits in silence"
+    on.ask("touch", "refused browser")
+    assert "code=" in on.ask("wait", "refused browser").get("landed", ""), "a late answer is lost"
+    leave("refused browser")
+    # A password can be wrong. The page does not say that the app opens, and comes back complete.
+    on.ask("open", "wrong password", holds=True)
+    on.visit("wrong password", ask_for(client, back))
+    on.password("wrong password", who, "not-the-password-of-anybody")
+    on.on("wrong password", "body.opening:not(.known)")
+    on.ask("release", "wrong password")
+    on.on("wrong password", "html:not([data-old]) .refused #username")
+    assert on.ask("has", "wrong password", selector="body:not(.opening) #opening[hidden]")["found"]
+    passed("while an app opens, the sign-in page shows which one; it stops no sign-in, and a wrong password brings the page back")
+
+
 def check_account(web, on, other, word, codes, signed_in):
     """Casey looks after an account alone. The other person's account stays out of reach."""
     mine = MyAccount(web, on)
@@ -400,9 +461,17 @@ def check_account(web, on, other, word, codes, signed_in):
     settle()
     assert "Your files" not in mine.open("casey phone", "Hello, Casey")
     tool("allow", "casey", "drive")
+    check_opening(web, on, "casey phone", "casey")
     assert re.search(r"Your apps\s+Drive\s+Your files", mine.open("casey phone", "Your apps")), "the new app is missing"
     text = mine.open("casey phone", "Report a security problem", "settings", "/account/#settings")
-    assert "Casey Made-Up" in text and "One you. Every app." in text and "no AI feature" in text, text
+    assert "Casey Made-Up" in text and "One you. Every app." in text and "no AI feature" in text and re.search(r"GoreeCloud Labs\s+Try new ideas\s+Nothing to try right now", text), text
+    # Labs has nothing to try yet, says so, and remembers the one choice there is.
+    mine.open("casey phone", "Nothing to try right now", "labs", "/account/#labs")
+    on.on("casey phone", ".switch[aria-checked=true]")
+    on.press("casey phone", ".switch")
+    mine.open("casey phone", "Hello, Casey")
+    mine.open("casey phone", "Nothing to try right now", None, "/account/#labs")
+    on.on("casey phone", ".switch[aria-checked=false]")
     text = mine.open("casey phone", "Used to sign in", "profile", "/account/#profile")
     assert "casey@example.invalid" in text and re.search(r"Username\s+casey", text) and "None yet" in text, text
     passed("a person sees the own sign-in methods, devices and only the apps that the owner allows")
@@ -614,6 +683,7 @@ def check_admin(web, on, owner, name):
     sees(owner, "Step 3 of 3")
     on.press(owner, "form [type=submit]", {"[name=first]": "Robin", "[name=last]": "Made-Up", "[name=username]": "robin", "[name=email]": "robin@example.invalid"})
     word = re.search(r"First password\s+([a-z0-9-]{24})", sees(owner, "Robin's account is ready"))[1]
+    assert on.ask("has", owner, selector=".doorway.coming.moves .new")["found"], "somebody new comes in without the movement"
     # Only the page ever shows this word. The note of the command line is missing on purpose.
     assert not identity.state("handover", "robin.txt").exists() and not any(word in p.read_text(errors="replace") for p in identity.state("admin").rglob("*") if p.is_file())
     on.press(owner, "button.main")
@@ -630,6 +700,11 @@ def check_admin(web, on, owner, name):
     on.press(owner, ".tip button")
     go(owner)
     assert "of 3" not in sees(owner, "Robin Made-Up")
+    go(owner, "#settings")
+    sees(owner, "Try new ideas")
+    on.press(owner, 'a[href="#labs"]')
+    sees(owner, "New ideas for Identity Admin")
+    go(owner)
     passed("the admin app leads a new administrator through the setup once, and then shows three tips")
     identity.private(identity.state("handover", "robin.txt"), f"Temporary password: {word}\n")
     robin, codes = on.enroll("robin phone", "robin")
@@ -653,7 +728,8 @@ def check_admin(web, on, owner, name):
     go(owner, "#protect=" + found["id"])
     sees(owner, "Protect Robin's account")
     on.press(owner, "button.main")
-    sees(owner, "Robin's account is ready")
+    sees(owner, "Robin's account is protected")
+    assert on.ask("has", owner, selector=".doorway.closing.moves .lock")["found"], "the doorway closes without the movement"
     assert "robin: still setting up; passkeys: none; recovery codes left: 0" in tool("people")
     on.visit("robin thief", "/account/")
     on.on("robin thief", FORM)
@@ -840,7 +916,7 @@ def check_photo(web, on, like, folder):
     on.on(who, ".notice:not(:empty)")
     assert "cannot be opened" in on.ask("wait", who, selector=".notice:not(:empty)")["text"]
     on.ask("choose", who, selector="input[type=file]", file=str(file))
-    on.on(who, ".frame canvas")
+    on.on(who, ".crop canvas")
     on.press(who, ".sizes button", text="Turn")
     on.press(who, "button.main", text="Use this photo")
     assert "Your new photo is saved." in on.on(who, ".portrait:not(.none)")
@@ -908,7 +984,8 @@ def check_entrance(web):
     # Identity's own look, with nothing from another site and without the engine's style library.
     body = web.ask(web.ask("/")[1]["Location"])[2]
     linked = [html.unescape(at) for at in re.findall(r'<(?:link|script|img)[^>]+?(?:href|src)="([^"]+)"', body)]
-    style, = [at for at in linked if at.endswith(".css")]
+    style, = [at for at in linked if at.split("?")[0].endswith(".css")]
+    assert re.fullmatch(r"[0-9a-f]{12}", style.partition("?")[2]), "browsers would keep an old style for 30 days"
     assert f"/login/{identity.THEME}/css/identity.css" in style and all(at.startswith("/resources/") or at in ICONS for at in linked) and ICONS <= {*linked}, linked
     for at in (*linked, style.replace("css/identity.css", "img/print.svg")):
         assert web.ask(at, address=web.others)[0] == 200, at
@@ -1072,7 +1149,7 @@ class Shield:
 
     def connects(self, folder):
         connect = ["connect", "goreeshield", "--host", APP_HOST, "--keys", self.keys]
-        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: ai, database, dav, drive, goreeshield, notify, search")
+        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: ai, database, dav, dav-admin, drive, goreeshield, notify, search")
         tool("connect", "goreeshield", "--host", "https://" + APP_HOST, "--keys", self.keys, refused="--host is a full host name")
         tool("connect", "goreeshield", "--host", APP_HOST, "--keys", folder, refused="public keys: shield-api.json, shield-web.json")
         wrong = folder / "wrong-keys"
