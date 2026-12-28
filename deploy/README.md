@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.11 |
+| Internal document revision | rev.12 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-27T23:43:10+00:00 |
+| Last edited | 2026-12-28T00:51:49+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -195,6 +195,19 @@ python3 identity.py connect dav --keys FOLDER --yes     # FOLDER holds dav-api.j
 - **The token** names only DAV, lasts 5 minutes, and allows only `dav.devices.manage`. DAV asks Identity about it each time.
 - **An account here is not yet an account in DAV.** The person who runs DAV links the two with DAV's own admin tool.
 - **After `disconnect`, phones keep syncing** with the passwords that they already have. End those in DAV.
+
+## GoreeCloud DAV Admin
+
+The page for the person who runs DAV. It is part of the DAV server, but it signs in with a key of its own, so it is an app of its own here. Connect GoreeCloud DAV Connect first, because that brings the server.
+
+```sh
+python3 identity.py connect dav-admin --host dav.example.org --keys FOLDER --yes     # FOLDER holds dav-admin.json, the public key of the page
+```
+
+- **The page learns** the person's name, account name and email address, to show whose account is open. The token has none of these.
+- **The token** names only DAV, lasts 5 minutes, and allows only `dav.server.manage`. DAV asks Identity about it each time.
+- **Being signed in is not enough.** DAV's own settings on the server name the administrators. Nobody can change that from the page or from here.
+- **An address may have a port** from 1024 up, such as `dav.example.org:8443`, for a server that shares its name with others.
 
 ## GoreeCloud AI
 
