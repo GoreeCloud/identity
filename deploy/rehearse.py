@@ -687,9 +687,13 @@ def check_entrance(web):
     # Identity's own look, with nothing from another site and without the engine's style library.
     body = web.ask(web.ask("/")[1]["Location"])[2]
     linked = [html.unescape(at) for at in re.findall(r'<(?:link|script|img)[^>]+?(?:href|src)="([^"]+)"', body)]
-    style, = [at for at in linked if at.endswith(".css")]
-    assert f"/login/{identity.THEME}/css/identity.css" in style and all(at.startswith("/resources/") or at in ICONS for at in linked) and ICONS <= {*linked}, linked
-    for at in (*linked, style.replace("css/identity.css", "img/print.svg")):
+    # The stylesheet URL is versioned by its content so browsers cannot keep an old look.
+    style, = [at for at in linked if urllib.parse.urlsplit(at).path.endswith(".css")]
+    parts = urllib.parse.urlsplit(style)
+    style_version = hashlib.sha256((HERE / "theme" / identity.THEME / "login/resources/css/identity.css").read_bytes()).hexdigest()[:12]
+    assert parts.path.endswith(f"/login/{identity.THEME}/css/identity.css") and parts.query == f"v={style_version}" and not parts.fragment, style
+    assert all(at.startswith("/resources/") or at in ICONS for at in linked) and ICONS <= {*linked}, linked
+    for at in (*linked, parts.path.replace("css/identity.css", "img/print.svg")):
         assert web.ask(at, address=web.others)[0] == 200, at
     assert body.index('id="authenticateWebAuthnButton"') < body.index('id="kc-form-login"'), "the passkey must come first"
     passed("the sign-in page has Identity's own look and loads nothing from elsewhere")
