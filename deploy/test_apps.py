@@ -501,6 +501,25 @@ class FirstPasswords(unittest.TestCase):
         self.assertIn(f'"{identity.HOME}/identity.py" expire\n', "".join(files.values()))
 
 
+class AdminPhone(unittest.TestCase):
+    def test_only_an_explicit_none_can_disable_the_app(self):
+        with unittest.mock.patch.object(identity, "settings") as settings:
+            for value in ("", "::", "00", "ab" * 31, "aa:" * 32, "a:" + "a" * 63, "gg" * 32):
+                with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "64 characters"):
+                    identity.admin_phone(identity.argparse.Namespace(fingerprint=value))
+            settings.assert_not_called()
+
+    def test_one_certificate_and_no_default_phone_origin(self):
+        with unittest.mock.patch.object(identity, "settings", return_value={}):
+            self.assertEqual(identity.phone_origins(), [])
+        finger = "5a" * 32
+        with unittest.mock.patch.object(identity, "settings", return_value={"admin_phone": finger}):
+            self.assertEqual(identity.phone_origins(), ["android:apk-key-hash:" + base64.urlsafe_b64encode(bytes.fromhex(finger)).decode().rstrip("=")])
+        link, = json.loads(identity.phone_links(finger))
+        self.assertEqual(link["target"]["package_name"], "com.goreecloud.identity.admin")
+        self.assertEqual(link["target"]["sha256_cert_fingerprints"], [":".join(["5A"] * 32)])
+
+
 class DeploymentFiles(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

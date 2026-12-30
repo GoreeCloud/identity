@@ -62,7 +62,7 @@ jobs:
         run: |
           cmp LICENSE apps/android/app/src/main/assets/licenses/Identity-Apache-2.0.txt
           cmp third_party/gc-ui/LICENSE apps/android/app/src/main/assets/licenses/GC-UI-MIT.txt
-          gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --no-daemon --max-workers=2
+          gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :admin:testDebugUnitTest :admin:assembleDebug :admin:assembleRelease --no-daemon --max-workers=2
       - name: Verify the permissions and that the invented account is in no release
         shell: bash
         run: |
@@ -81,6 +81,7 @@ jobs:
           unzip -q apps/android/app/build/outputs/apk/release/app-release-unsigned.apk -d "$RUNNER_TEMP/release"
           ! grep -rqE 'FixtureActivity|FixtureServer|WidgetsActivity' "$RUNNER_TEMP/release"
           grep -rqF 'com/goreecloud/identity/IdentityActivity' "$RUNNER_TEMP/release"
+          bash tools/check-admin-apk.sh apps/android/admin/build/outputs/apk/release/admin-release-unsigned.apk "$aapt"
   engine:
     name: engine-build-and-smoke
     runs-on: ubuntu-latest

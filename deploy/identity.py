@@ -42,6 +42,8 @@ WISHES = ("backup", "check", "contact")
 ACCOUNT, ACCOUNT_ROLES, REMOVING = "identity-account", ("manage-account", "view-profile"), "delete_credential"
 # My account as an app on a phone.
 PHONE, PHONE_PACKAGE = "identity-android", "com.goreecloud.identity"
+# The admin app as an app on a phone. It uses the passkeys of Identity itself, so the web site has to name it.
+ADMIN_PACKAGE = "com.goreecloud.identity.admin"
 # How the engine's sign-in pages look. The files are in theme/.
 THEME = "goreecloud"
 # Enough to look after people. Not enough to change the account rules or add an app.
@@ -178,7 +180,22 @@ def rules():
     # The engine removes a passkey only while this step is on. The entrance refuses the step
     # itself, so My account is the only way, and that never removes the last way in.
     removing = {"alias": REMOVING, "name": "Remove a sign-in method", "providerId": REMOVING, "enabled": True, "defaultAction": False, "priority": 50, "config": {}}
-    return {**record, "loginTheme": THEME, "requiredActions": [*record["requiredActions"], removing]}
+    return {**record, "loginTheme": THEME, "requiredActions": [*record["requiredActions"], removing],
+            # A passkey counts only for Identity's own page, and for the admin app of the phone if it was switched on.
+            "webAuthnPolicyExtraOrigins": [], "webAuthnPolicyPasswordlessExtraOrigins": phone_origins()}
+
+
+def phone_origins():
+    """How Android names an app that answers for a passkey: by the key that signed it."""
+    finger = settings().get("admin_phone")
+    return ["android:apk-key-hash:" + base64.urlsafe_b64encode(bytes.fromhex(finger)).decode().rstrip("=")] if finger else []
+
+
+def phone_links(finger):
+    """The public file that lets this app, and no other, ask Android for Identity's passkeys."""
+    pairs = ":".join(re.findall("..", finger.upper()))
+    return json.dumps([{"relation": ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
+                        "target": {"namespace": "android_app", "package_name": ADMIN_PACKAGE, "sha256_cert_fingerprints": [pairs]}}])
 
 
 # --- Talking to Identity ------------------------------------------------------
@@ -296,9 +313,10 @@ def admin_server_part():
     return text
 
 
-def web_server_part(host, services):
+def web_server_part(host, services, finger=""):
     """Fill in the web server's part. Every value was checked first."""
-    text = (SOURCE / "identity.caddy").read_text(encoding="utf-8")
+    # Once installed, identity.caddy is the filled-in part. The empty form then lies in lib.
+    text = (HOME / "lib/identity.caddy" if SOURCE == HOME.resolve() else SOURCE / "identity.caddy").read_text(encoding="utf-8")
     values = {
         # The official icon, on one line.
         "ICON": " ".join((SOURCE / "icon.svg").read_text(encoding="utf-8").split()),
@@ -312,6 +330,16 @@ def web_server_part(host, services):
         "AUTH": f"/realms/{SPACE}/protocol/openid-connect/auth?client_id={PAGE}&response_type=code&scope=openid"
                 f"&redirect_uri=https%3A%2F%2F{host}%2Fready&code_challenge={'A' * 43}&code_challenge_method=S256",
         "STYLE_HASH": base64.b64encode(hashlib.sha256(STYLE.encode()).digest()).decode(),
+        "PHONE": "" if not finger else f"""
+		# The admin app of the phone may use Identity's passkeys.
+		header /.well-known/assetlinks.json {{
+			Content-Type application/json
+			X-Content-Type-Options nosniff
+			Cache-Control max-age=3600
+		}}
+		respond /.well-known/assetlinks.json <<JSON
+			{phone_links(finger)}
+			JSON 200""",
         "SPACE": SPACE, "PAGE": PAGE, "HOST": host, "SERVICES": " ".join(services)}
     for name, value in values.items():
         text = text.replace(f"@{name}@", value)
@@ -343,6 +371,7 @@ def install(args):
         folder.mkdir(parents=True, mode=0o700)
     for name in DOCUMENTS:
         shutil.copyfile(SOURCE / name, HOME / name)
+    shutil.copyfile(SOURCE / "identity.caddy", HOME / "lib/identity.caddy")
     for name in LIBRARY:
         shutil.copyfile(SOURCE.parent / "integrations" / name, HOME / "lib" / Path(name).name)
     shutil.copyfile(args.client_key, HOME / "bin/client-key")
@@ -570,6 +599,8 @@ def admin_app(args):
     if not state("ready").exists():
         fail("not started yet")
     if args.host == "none":
+        if now.get("admin_phone"):
+            fail("switch the app of the phone off first: admin-phone none")
         with full_access() as admin:
             for client in admin.get("/clients"):
                 if client["clientId"] in (ADMIN, KEEPER):
@@ -609,6 +640,36 @@ def admin_app(args):
     save_health()
     print(f"The admin app runs. The web server's part is in {HOME / 'identity-admin.caddy'}\nNobody can open it until you say who may: administrator NAME" +
           ("" if schedule() else "\nThis machine cannot run its wishes by itself: run wishes now and then."))
+
+
+def admin_phone(args):
+    """Let the admin app of the phone sign in with a passkey, or end that."""
+    value = args.fingerprint
+    if value != "none" and not re.fullmatch(r"(?:[0-9A-Fa-f]{64}|(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2})", value):
+        fail("name the SHA-256 fingerprint of the key that signed the app, 64 characters from 0 to f, or none")
+    finger = "" if value == "none" else value.replace(":", "").lower()
+    now = settings()
+    if finger and not now.get("admin"):
+        fail("switch the admin app on first")
+    if not state("ready").exists():
+        fail("not started yet")
+    remember(admin_phone=finger)
+    with full_access() as admin:
+        admin("/" + SPACE, method="PUT", payload={**admin.get(""), "webAuthnPolicyPasswordlessExtraOrigins": phone_origins()}, expected=(204,))
+        if wrong := differences(admin):
+            fail("PROBLEM: it is not as approved: " + ", ".join(wrong))
+    if not finger:
+        private(state("admin/watchers.json"), "[]")
+    private(HOME / "identity.caddy", web_server_part(now["host"], addresses(SERVICES), finger))
+    print(f"{'The admin app of the phone may use passkeys' if finger else 'The admin app of the phone cannot sign in any more'}. "
+          f"Now replace Identity's part in the web server with {HOME / 'identity.caddy'}")
+
+
+def forget_phones(person):
+    """A lost phone gets no more news."""
+    path = state("admin/watchers.json")
+    if path.exists():
+        private(path, json.dumps([one for one in json.loads(path.read_text(encoding="utf-8")) if one["person"] != person["id"]]))
 
 
 def put_admin(admin):
@@ -1313,6 +1374,7 @@ def remove_device(args):
     by_hand(person, "passkey-removed")
     admin(f"{at}/credentials/{urllib.parse.quote(found[0], safe='')}", method="DELETE", expected=(204,))
     admin(at + "/logout", method="POST", expected=(204,))
+    forget_phones(person)
     print("Removed. The person is signed out everywhere.")
 
 
@@ -1332,6 +1394,7 @@ def start_over(args):
     for item in methods(admin, at)[0]:
         admin(f"{at}/credentials/{urllib.parse.quote(item['id'], safe='')}", method="DELETE", expected=(204,))
     admin(at + "/logout", method="POST", expected=(204,))
+    forget_phones(person)
     admin(pause_of(person), method="DELETE", expected=(204,))
     hand_over(args.name, lambda credential: admin(at + "/reset-password", method="PUT", payload=credential, expected=(204,)))
     if set(find(admin, args.name)[0]["requiredActions"]) != set(steps):
@@ -1341,7 +1404,8 @@ def start_over(args):
 # --- Backup and restore -------------------------------------------------------
 
 # The admin app's key and its record of changes, by their names in a backup.
-ADMIN_FILES = {"admin.key": "admin-key/admin.key", "changes.jsonl": "admin/changes.jsonl", "known.json": "admin/known.json", "guides.json": "admin/guides.json"}
+ADMIN_FILES = {"admin.key": "admin-key/admin.key", "changes.jsonl": "admin/changes.jsonl", "known.json": "admin/known.json", "guides.json": "admin/guides.json",
+               "watchers.json": "admin/watchers.json"}
 PHOTO = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jpg")
 
 
@@ -1420,7 +1484,8 @@ def restore(args):
     if "photos.tar" in manifest["sha256"]:
         put_photos(folder / "photos.tar")
     private(state("ready"), "")
-    remember(**{name: manifest[name] for name in ("contact", "apps", "admin") if name in manifest})
+    remember(**{name: manifest[name] for name in ("contact", "apps", "admin", "admin_phone") if name in manifest})
+    private(HOME / "identity.caddy", web_server_part(here, addresses(SERVICES), settings().get("admin_phone", "")))
     if settings().get("admin"):
         private(HOME / "identity-admin.caddy", admin_server_part())
     start()
@@ -1544,6 +1609,8 @@ def check(_=None):
     print("Last backup:", saved()[-1].name if saved() else "never")
     if own := settings().get("admin"):
         print(f"Admin app: https://{own['host']}, only from {', '.join(own['networks'])}")
+    if finger := settings().get("admin_phone"):
+        print(f"Admin app of the phone: signed by {finger[:16]}")
     if problems:
         fail("PROBLEM: " + "; ".join(problems))
     print("OK. The account rules and the apps are as approved.")
@@ -1774,6 +1841,7 @@ def main():
     trusting = commands.add_parser("administrator", help="say who may open the admin app")
     trusting.add_argument("name")
     trusting.add_argument("--remove", action="store_true", help="end that")
+    commands.add_parser("admin-phone", help="let the admin app of the phone use passkeys, or none to end that. Restarts Identity").add_argument("fingerprint", help="SHA-256 fingerprint of the key that signed the app")
     commands.add_parser("wishes", help="do what the admin app asked for. Runs by itself")
     commands.add_parser("people", help="list accounts and their sign-in methods").add_argument("--ids", action="store_true", help="also show the fixed ID that apps know an account by")
     device = commands.add_parser("remove-device", help="remove a lost device's passkey and end all sessions")
@@ -1790,7 +1858,7 @@ def main():
     commands.add_parser("remove", help="delete everything except backups").add_argument("--confirm", required=True, metavar="HOST")
     args = parser.parse_args()
     {"install": install, "setup": setup, "start": start, "check": check, "update-rules": update_rules, "stop": stop, "connect": connect, "disconnect": disconnect, "allow": allow, "disallow": disallow, "contact": contact, "add": add, "people": people, "remove-device": remove_device,
-     "unpause": unpause, "start-over": start_over, "backup": backup, "restore": restore, "expire": expire, "admin": admin_app, "administrator": administrator, "wishes": wishes, "new-key": new_key, "remove": remove}[args.command](args)
+     "unpause": unpause, "start-over": start_over, "backup": backup, "restore": restore, "expire": expire, "admin": admin_app, "admin-phone": admin_phone, "administrator": administrator, "wishes": wishes, "new-key": new_key, "remove": remove}[args.command](args)
 
 
 if __name__ == "__main__":

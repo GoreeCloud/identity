@@ -80,7 +80,8 @@ class WebServer:
 
     def __init__(self, folder):
         self.folder = folder
-        (folder / "Caddyfile").write_text(self.GLOBAL + (identity.HOME / "identity.caddy").read_text())
+        self.own = (identity.HOME / "identity.caddy").read_text()
+        (folder / "Caddyfile").write_text(self.GLOBAL + self.own)
         for name, subnet in SUBNETS.items():
             docker("network", "create", "--subnet", subnet, name)
         (folder / "Caddyfile").chmod(0o644)
@@ -107,6 +108,14 @@ class WebServer:
 
     def connect(self, address, host=HOST):
         return self.trust.wrap_socket(socket.create_connection((address, 443), 10), server_hostname=host)
+
+    def takes_over(self):
+        """Put Identity's newly generated part in the place of the earlier one, as the owner would."""
+        now, new = (self.folder / "Caddyfile").read_text(), (identity.HOME / "identity.caddy").read_text()
+        assert now.count(self.own) == 1
+        (self.folder / "Caddyfile").write_text(now.replace(self.own, new))
+        self.own = new
+        docker("exec", WEB, "caddy", "reload", "--config", "/etc/caddy/Caddyfile")
 
     def also_serves(self, part, host):
         """Add another site and reload, as the owner would. Its certificate joins the ones that the browser trusts."""
@@ -621,6 +630,58 @@ def check_account(web, on, other, word, codes, signed_in):
     passed("the check notices a changed record of My account, and update-rules corrects it")
 
 
+PHONE_KEY = "5a" * 32
+
+
+def check_admin_phone(web, on, like):
+    """The admin app of the phone answers for a passkey instead of the page. Only that one app may."""
+    mark = lambda key: "android:apk-key-hash:" + base64.urlsafe_b64encode(bytes.fromhex(key)).decode().rstrip("=")
+    count = iter(range(100))
+
+    def comes_in(at=None, how="verified"):
+        fresh_allowance()
+        name = f"{like} app {next(count)}"
+        on.ask("open", name, like=like, altered=how, **({"origin": at} if at else {}))
+        on.visit(name)
+        on.on(name, PASSKEY_BUTTON)
+        on.press(name, PASSKEY_BUTTON)
+        seen = on.ask("wait", name, selector=SIGNED_IN, seconds=12)
+        on.leave(name)
+        return "timeout" not in seen
+
+    def part():
+        web.takes_over()
+        settle()
+        return web.ask("/.well-known/assetlinks.json")
+
+    tool("admin-phone", "5a5a", refused="64 characters")
+    assert web.ask("/.well-known/assetlinks.json")[0] == 404 and not comes_in(mark(PHONE_KEY)) and comes_in()
+    tool("admin-phone", ":".join(["5A"] * 32))
+    assert f"signed by {PHONE_KEY[:16]}" in tool("check")
+    status, headers, body = part()
+    assert status == 200, (status, body[:300])
+    named, = json.loads(body)
+    assert headers["Content-Type"] == "application/json" and named["target"] == {"namespace": "android_app", "package_name": "com.goreecloud.identity.admin", "sha256_cert_fingerprints": [":".join(["5A"] * 32)]}, (status, body)
+    assert comes_in(mark(PHONE_KEY)) and comes_in()
+    for at, how in ((mark("5b" * 32), "verified"), ("https://other.example", "verified"), (f"https://{HOST}.other.example", "verified"), (mark(PHONE_KEY), "present")):
+        assert not comes_in(at, how), (at, how)
+    with identity.full_access() as admin:
+        live = admin.get("")
+        for name in ("webAuthnPolicyPasswordlessExtraOrigins", "webAuthnPolicyExtraOrigins"):
+            admin("/" + identity.SPACE, method="PUT", payload={**live, name: [*live[name], "https://other.example"]}, expected=(204,))
+            assert name in identity.differences(admin), name
+        admin("/" + identity.SPACE, method="PUT", payload=live, expected=(204,))
+    settle()
+    tool("admin", "none", refused="admin-phone none")
+    tool("admin-phone", "none")
+    assert part()[0] == 404 and not comes_in(mark(PHONE_KEY))
+    tool("admin-phone", PHONE_KEY)
+    part()
+    settle()
+    fresh_allowance()
+    passed("only the admin app of the phone that the server names may answer for a passkey, and the check notices any other")
+
+
 def check_admin(web, on, owner, name):
     """The admin app: who gets in, what it can do, and what it notices."""
     admin, page = f"https://{ADMIN_HOST}", "main:not([aria-busy]) h1"
@@ -658,6 +719,7 @@ def check_admin(web, on, owner, name):
     assert web.ask("/api/everything", host=ADMIN_HOST)[0] == 401
     passed("the admin app opens only on the private network, and only after a sign-in")
 
+    check_admin_phone(web, on, owner)
     passkey(owner)
     sees(owner, "This app is not for you")
     tool("administrator", name)
@@ -1751,6 +1813,8 @@ def people(web, on, install, restart_docker, shield):
     passed("after a total loss, a backup brings back people, passkeys and signing keys, but no old session; the app and the admin app work again without a change")
 
     check_logs(word, codes)
+    assert "signed by" in tool("check") and "assetlinks.json" in (identity.HOME / "identity.caddy").read_text(), "the restore forgot the admin app of the phone"
+    tool("admin-phone", "none")
     tool("admin", "none")
     assert "Admin app" not in tool("check") and not identity.state("admin-key/admin.key").exists()
     passed("the logs name nobody and hold no secret")
