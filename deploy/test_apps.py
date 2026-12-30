@@ -530,6 +530,16 @@ class DeploymentFiles(unittest.TestCase):
         self.addCleanup(patch.stop)
         identity.state().mkdir()
 
+    def test_lost_phone_removes_only_its_person_under_shared_lock(self):
+        identity.state("admin").mkdir()
+        target = identity.state("admin/watchers.json")
+        kept = {"key": "b" * 64, "person": "other", "used": 1760000000000}
+        removed = {"key": "a" * 64, "person": "fixture", "used": 1760000000000}
+        identity.private(target, json.dumps([kept, removed]))
+        identity.forget_phones({"id": "fixture"})
+        self.assertEqual(json.loads(target.read_text()), [kept])
+        self.assertEqual(identity.state("admin/watchers.lock").stat().st_mode & 0o777, 0o600)
+
     def test_overlapping_writes_publish_whole_files(self):
         target = identity.state("settings.json")
         replace = Path.replace

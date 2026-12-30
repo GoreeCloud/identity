@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -23,6 +24,7 @@ import (
 
 const (
 	watchFile = "watchers.json"
+	watchLock = "watchers.lock"
 	// A phone that never asks for this long has to be signed in again to get a new key.
 	watchIdle   = 60 * 24 * time.Hour
 	mostWatches = 5 // For each administrator. A sixth phone replaces the one that asked longest ago.
@@ -36,6 +38,32 @@ type watcher struct {
 }
 
 type watchers struct{ mu sync.Mutex }
+
+// The operator CLI and the admin service share this folder. Lock a separate, stable inode;
+// locking watchers.json itself would stop protecting it when an atomic replacement renames it.
+func (g *watchers) lock(folder string) (func(), error) {
+	g.mu.Lock()
+	file, err := os.OpenFile(filepath.Join(folder, watchLock), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		g.mu.Unlock()
+		return nil, errors.Join(errRecord, err)
+	}
+	for {
+		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX)
+		if err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		file.Close()
+		g.mu.Unlock()
+		return nil, errors.Join(errRecord, err)
+	}
+	return func() {
+		file.Close() // Closing releases the advisory lock, even after an error.
+		g.mu.Unlock()
+	}, nil
+}
 
 func (g *watchers) read(folder string) (list []watcher) {
 	if text, err := os.ReadFile(filepath.Join(folder, watchFile)); err != nil || json.Unmarshal(text, &list) != nil {
@@ -68,9 +96,19 @@ func bearer(r *http.Request) string {
 }
 
 // startWatching gives this phone a key. It takes the place of the one that the phone had before.
-func (a *admin) startWatching(_ context.Context, s *sittingHere, w wish) (any, error) {
-	a.watchers.mu.Lock()
-	defer a.watchers.mu.Unlock()
+func (a *admin) startWatching(ctx context.Context, s *sittingHere, w wish) (any, error) {
+	unlock, err := a.watchers.lock(a.folder)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	// The operator might have logged this session out while the request was waiting.
+	if err := a.still(ctx, s); err != nil {
+		return nil, err
+	}
+	if a.now().Sub(s.proven) > adminFresh {
+		return nil, errAgain
+	}
 	now, own, list := a.now(), 0, a.watchers.read(a.folder)
 	slices.SortFunc(list, func(x, y watcher) int { return int(min(1, max(-1, y.Used-x.Used))) })
 	list = slices.DeleteFunc(list, func(one watcher) bool {
@@ -92,8 +130,11 @@ func (a *admin) startWatching(_ context.Context, s *sittingHere, w wish) (any, e
 
 // forgetWatchersOf ends the keys of an account that is started over.
 func (a *admin) forgetWatchersOf(person string) error {
-	a.watchers.mu.Lock()
-	defer a.watchers.mu.Unlock()
+	unlock, err := a.watchers.lock(a.folder)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	list := a.watchers.read(a.folder)
 	if !slices.ContainsFunc(list, func(one watcher) bool { return one.Person == person }) {
 		return nil
@@ -102,16 +143,22 @@ func (a *admin) forgetWatchersOf(person string) error {
 }
 
 func (a *admin) forgetWatcher(key string) error {
-	a.watchers.mu.Lock()
-	defer a.watchers.mu.Unlock()
+	unlock, err := a.watchers.lock(a.folder)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	list := a.watchers.read(a.folder)
 	return a.watchers.keep(a.folder, slices.DeleteFunc(list, func(one watcher) bool { return one.Key == fingerprint(key) }))
 }
 
 // watcherOf says whose key this is, and remembers the day on which it was used.
 func (a *admin) watcherOf(key string) (string, error) {
-	a.watchers.mu.Lock()
-	defer a.watchers.mu.Unlock()
+	unlock, err := a.watchers.lock(a.folder)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	list, now := a.watchers.read(a.folder), a.now()
 	i := slices.IndexFunc(list, func(one watcher) bool { return one.Key == fingerprint(key) })
 	if i < 0 || now.Sub(time.UnixMilli(list[i].Used)) > watchIdle {

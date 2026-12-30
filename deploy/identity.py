@@ -4,6 +4,7 @@ import argparse
 import base64
 import calendar
 from contextlib import contextmanager, redirect_stdout
+import fcntl
 import gzip
 import hashlib
 import http.client
@@ -659,17 +660,28 @@ def admin_phone(args):
         if wrong := differences(admin):
             fail("PROBLEM: it is not as approved: " + ", ".join(wrong))
     if not finger:
-        private(state("admin/watchers.json"), "[]")
+        with watcher_lock():
+            private(state("admin/watchers.json"), "[]")
     private(HOME / "identity.caddy", web_server_part(now["host"], addresses(SERVICES), finger))
     print(f"{'The admin app of the phone may use passkeys' if finger else 'The admin app of the phone cannot sign in any more'}. "
           f"Now replace Identity's part in the web server with {HOME / 'identity.caddy'}")
 
 
+@contextmanager
+def watcher_lock():
+    """Share the admin service's lock, whose inode is never replaced with the watcher data."""
+    path = state("admin/watchers.lock")
+    with open(path, "a", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW, 0o600)) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def forget_phones(person):
     """A lost phone gets no more news."""
-    path = state("admin/watchers.json")
-    if path.exists():
-        private(path, json.dumps([one for one in json.loads(path.read_text(encoding="utf-8")) if one["person"] != person["id"]]))
+    with watcher_lock():
+        path = state("admin/watchers.json")
+        if path.exists():
+            private(path, json.dumps([one for one in json.loads(path.read_text(encoding="utf-8")) if one["person"] != person["id"]]))
 
 
 def put_admin(admin):
