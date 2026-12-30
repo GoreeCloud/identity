@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -115,10 +116,15 @@ def compose(*args, extra=None, **kwargs):
 def private(path, text):
     """Write a file that only this account can read."""
     path = Path(path)
-    part = path.with_name(path.name + ".part")
-    with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
-        file.write(text)
-    part.replace(path)
+    # A concurrent writer must never truncate or publish our unfinished file.
+    fd, name = tempfile.mkstemp(dir=path.parent, suffix=".part")
+    part = Path(name)
+    try:
+        with open(fd, "w", encoding="utf-8") as file:
+            file.write(text)
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def settings():
@@ -1368,20 +1374,22 @@ def backup(args):
     # Otherwise a backup is made while Identity runs, and sessions can end right after it.
     runs_again()
     name = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    part = BACKUPS / (name + ".part")
-    part.mkdir(parents=True)
-    dump = database("mariadb-dump --user=identity --single-transaction --quick --skip-lock-tables identity")
-    if not dump.rstrip().rpartition(b"\n")[2].startswith(b"-- Dump completed"):
-        fail("the database copy is incomplete")
-    (part / "identity.sql.gz").write_bytes(gzip.compress(dump))
-    shutil.copyfile(state("operator.key"), part / "operator.key")
-    for name_there, path in ADMIN_FILES.items():
-        if state(path).exists():
-            shutil.copyfile(state(path), part / name_there)
-    save_photos(part / "photos.tar")
-    sums = {n: hashlib.sha256((part / n).read_bytes()).hexdigest() for n in ("identity.sql.gz", "operator.key", "photos.tar", *ADMIN_FILES) if (part / n).exists()}
-    private(part / "manifest.json", json.dumps({**settings(), "space": SPACE, "made": name, "sha256": sums}, indent=2))
-    part.rename(BACKUPS / name)
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=BACKUPS, suffix=".part") as work:
+        part = Path(work) / name
+        part.mkdir()
+        dump = database("mariadb-dump --user=identity --single-transaction --quick --skip-lock-tables identity")
+        if not dump.rstrip().rpartition(b"\n")[2].startswith(b"-- Dump completed"):
+            fail("the database copy is incomplete")
+        (part / "identity.sql.gz").write_bytes(gzip.compress(dump))
+        shutil.copyfile(state("operator.key"), part / "operator.key")
+        for name_there, path in ADMIN_FILES.items():
+            if state(path).exists():
+                shutil.copyfile(state(path), part / name_there)
+        save_photos(part / "photos.tar")
+        sums = {n: hashlib.sha256((part / n).read_bytes()).hexdigest() for n in ("identity.sql.gz", "operator.key", "photos.tar", *ADMIN_FILES) if (part / n).exists()}
+        private(part / "manifest.json", json.dumps({**settings(), "space": SPACE, "made": name, "sha256": sums}, indent=2))
+        part.rename(BACKUPS / name)
     for old in saved()[:-KEEP_BACKUPS]:
         shutil.rmtree(old)
     print(f"Backup saved in {BACKUPS / name}")

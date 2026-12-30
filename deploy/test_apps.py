@@ -501,5 +501,62 @@ class FirstPasswords(unittest.TestCase):
         self.assertIn(f'"{identity.HOME}/identity.py" expire\n', "".join(files.values()))
 
 
+class DeploymentFiles(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        home = Path(folder.name)
+        patch = unittest.mock.patch.multiple(identity, HOME=home, BACKUPS=home / "backups")
+        patch.start()
+        self.addCleanup(patch.stop)
+        identity.state().mkdir()
+
+    def test_overlapping_writes_publish_whole_files(self):
+        target = identity.state("settings.json")
+        replace = Path.replace
+
+        def overlap(part, destination):
+            with unittest.mock.patch.object(Path, "replace", replace):
+                identity.private(target, "second")
+            self.assertEqual(target.read_text(), "second")
+            return replace(part, destination)
+
+        with unittest.mock.patch.object(Path, "replace", overlap):
+            identity.private(target, "first")
+        self.assertEqual(target.read_text(), "first")
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(list(identity.state().iterdir()), [target])
+
+    def test_failed_replace_leaves_only_the_original(self):
+        target = identity.state("settings.json")
+        target.write_text("original")
+        with unittest.mock.patch.object(Path, "replace", side_effect=OSError), self.assertRaises(OSError):
+            identity.private(target, "new")
+        self.assertEqual(target.read_text(), "original")
+        self.assertEqual(list(identity.state().iterdir()), [target])
+
+    def test_failed_backup_can_retry_in_the_same_second(self):
+        identity.state("ready").touch()
+        identity.state("operator.key").write_text("fixture")
+        identity.state("settings.json").write_text("{}")
+        previous = identity.BACKUPS / "20260101T000000Z"
+        previous.mkdir(parents=True)
+        name = "20260102T000000Z"
+        args = identity.argparse.Namespace(for_update=False)
+        self.addCleanup(identity.os.umask, identity.os.umask(0o077))
+        with unittest.mock.patch.object(identity.time, "strftime", return_value=name), \
+                unittest.mock.patch.object(identity, "database", return_value=b"-- Dump completed\n"), \
+                unittest.mock.patch("builtins.print"):
+            with unittest.mock.patch.object(identity, "save_photos", side_effect=OSError), self.assertRaises(OSError):
+                identity.backup(args)
+            self.assertEqual(list(identity.BACKUPS.iterdir()), [previous])
+            identity.backup(args)
+        current = identity.BACKUPS / name
+        self.assertEqual(identity.saved(), [previous, current])
+        manifest = json.loads((current / "manifest.json").read_text())
+        self.assertEqual(manifest["made"], name)
+        self.assertEqual(set(manifest["sha256"]), {"identity.sql.gz", "operator.key", "photos.tar"})
+
+
 if __name__ == "__main__":
     unittest.main()
