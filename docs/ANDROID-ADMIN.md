@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-30T14:31:38+00:00 |
+| Last edited | 2026-12-30T17:30:52+00:00 |
 | Owning source | GoreeCloud/identity/docs/ANDROID-ADMIN.md |
 
 State: Development. It is not in any store. The founder approved its drawings on December 27, 2026.
@@ -23,7 +23,7 @@ The app does what [the admin app in the browser](../deploy/README.md#the-admin-a
 
 Encrypted, with a key that Android's key store does not give out: the first name of the administrator, a key for news, and the last news. Nothing is part of a backup. "Sign out" removes all of it.
 
-**The key for news can only ask whether something is new** (`/api/news`). It sees first names, how complete each account is, which changes nobody has looked at, and if the server is in order. It sees no email address, username or network address, and it changes nothing. The server keeps its fingerprint, not the key. It ends when its owner is no administrator any more, when the account is started over, at "Sign out", and after 60 days without use.
+**The key for news can only ask whether something is new** (`/api/news`). It sees first names, how complete each account is, which changes nobody has looked at, and if the server is in order. It sees no email address, username or network address, and it changes nothing. The server keeps its fingerprint, not the key. It ends when its owner is no administrator any more, when the account is started over, at "Sign out", and after 60 days without use. Restoring an older backup also ends these keys, so a key revoked after the backup cannot return. Only an uninterrupted planned update keeps them.
 
 ## A first password
 

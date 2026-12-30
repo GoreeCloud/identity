@@ -1480,7 +1480,9 @@ def restore(args):
     private(state("operator.key"), (folder / "operator.key").read_text(encoding="utf-8"))
     for name, path in ADMIN_FILES.items():
         if name in manifest["sha256"]:
-            private(state(path), (folder / name).read_text(encoding="utf-8"))
+            # Like sessions, a revoked phone news key must not return from an older backup.
+            text = "[]" if name == "watchers.json" and not nothing_ended else (folder / name).read_text(encoding="utf-8")
+            private(state(path), text)
     if "photos.tar" in manifest["sha256"]:
         put_photos(folder / "photos.tar")
     private(state("ready"), "")

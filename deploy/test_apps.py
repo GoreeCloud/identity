@@ -577,5 +577,46 @@ class DeploymentFiles(unittest.TestCase):
         self.assertEqual(set(manifest["sha256"]), {"identity.sql.gz", "operator.key", "photos.tar"})
 
 
+    def restored_news(self, for_update):
+        identity.state("database").mkdir()
+        identity.state("admin").mkdir()
+        name = "20260102T000000Z"
+        folder = identity.BACKUPS / name
+        folder.mkdir(parents=True)
+        host = "identity.example.org"
+        saved = [{"key": "ab" * 32, "person": "fixture", "used": 1760000000000}]
+        files = {"identity.sql.gz": identity.gzip.compress(b"-- Dump completed\n"),
+                 "operator.key": b"fixture", "watchers.json": json.dumps(saved).encode()}
+        for filename, data in files.items():
+            (folder / filename).write_bytes(data)
+        (folder / "manifest.json").write_text(json.dumps({
+            "host": host, "space": identity.SPACE, "made": name,
+            "sha256": {filename: hashlib.sha256(data).hexdigest() for filename, data in files.items()},
+        }))
+        if for_update:
+            identity.untouched().write_text(name)
+        with unittest.mock.patch.multiple(identity, settings=unittest.mock.DEFAULT,
+                                         compose=unittest.mock.DEFAULT, database=unittest.mock.DEFAULT,
+                                         remember=unittest.mock.DEFAULT, start=unittest.mock.DEFAULT,
+                                         addresses=unittest.mock.DEFAULT, web_server_part=unittest.mock.DEFAULT,
+                                         operator=unittest.mock.DEFAULT) as mocks, unittest.mock.patch("builtins.print"):
+            mocks["settings"].return_value = {"host": host}
+            mocks["web_server_part"].return_value = "fixture"
+            identity.restore(identity.argparse.Namespace(folder=str(folder)))
+            if for_update:
+                mocks["operator"].assert_not_called()
+            else:
+                mocks["operator"].return_value.assert_called_once_with(
+                    f"/{identity.SPACE}/logout-all", method="POST", expected=(200, 204))
+        return json.loads(identity.state("admin/watchers.json").read_text()), saved
+
+    def test_old_restore_ends_phone_news_keys(self):
+        restored, _ = self.restored_news(False)
+        self.assertEqual(restored, [])
+
+    def test_untouched_update_preserves_phone_news_keys(self):
+        restored, saved = self.restored_news(True)
+        self.assertEqual(restored, saved)
+
 if __name__ == "__main__":
     unittest.main()
