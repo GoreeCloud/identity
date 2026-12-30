@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.goreecloud.identity
 
+import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,14 +12,18 @@ import org.junit.Test
 class OfficeTest {
     private val now = 1_798_419_000_000L // A Sunday evening in Chicago.
     private val zone = ZoneId.of("America/Chicago")
-    private fun office(scene: String): Office { val f = FixtureOffice(scene) { now }; val e = Entry(f); val a = java.net.URI("https://identity-admin.example.org"); return readOffice(Desk(f, e.finish(a, e.begin(a), FixtureOffice.ANSWER)).everything()) }
+    private fun office(scene: String, at: Long = now): Office { val f = FixtureOffice(scene) { at }; val e = Entry(f); val a = java.net.URI("https://identity-admin.example.org"); return readOffice(Desk(f, e.finish(a, e.begin(a), FixtureOffice.ANSWER)).everything()) }
 
     @Test fun whatNeedsTheAdministrator() {
         assertEquals("All is well" to "Nothing needs you.", summary(office("well")))
         assertEquals("Two things to look at" to "Robin has 3 codes left. Sam’s account changed in an unusual way.", summary(office("busy")))
         assertEquals("One thing to look at" to "Robin is paused.", summary(office("paused")))
-        val people = office("well").people
-        assertEquals("1 passkey, 10 codes left", state(people[0], now)); assertEquals("2 passkeys, 12 codes left", state(people[1], now)); assertTrue(state(people[2], now).startsWith("Not finished setting up. The first password ends on Wednesday, "))
+        // The app displays the deadline in the device's time zone.
+        val sunday = LocalDateTime.of(2026, 12, 27, 18, 50).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val people = office("well", sunday).people
+        assertEquals("1 passkey, 10 codes left", state(people[0], sunday))
+        assertEquals("2 passkeys, 12 codes left", state(people[1], sunday))
+        assertEquals("Not finished setting up. The first password ends on Wednesday, 6:50 PM", state(people[2], sunday))
         assertNull(people[2].state.lines); assertEquals(List(5) { true }, people[0].state.lines)
         assertEquals("Only 3 recovery codes left", office("busy").people[1].state.needs!!.first)
         assertEquals(listOf(true, true, true, true, false), office("busy").people[1].state.lines)
