@@ -501,6 +501,25 @@ class FirstPasswords(unittest.TestCase):
         self.assertIn(f'"{identity.HOME}/identity.py" expire\n', "".join(files.values()))
 
 
+class AdminPhone(unittest.TestCase):
+    def test_only_an_explicit_none_can_disable_the_app(self):
+        with unittest.mock.patch.object(identity, "settings") as settings:
+            for value in ("", "::", "00", "ab" * 31, "aa:" * 32, "a:" + "a" * 63, "gg" * 32):
+                with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "64 characters"):
+                    identity.admin_phone(identity.argparse.Namespace(fingerprint=value))
+            settings.assert_not_called()
+
+    def test_one_certificate_and_no_default_phone_origin(self):
+        with unittest.mock.patch.object(identity, "settings", return_value={}):
+            self.assertEqual(identity.phone_origins(), [])
+        finger = "5a" * 32
+        with unittest.mock.patch.object(identity, "settings", return_value={"admin_phone": finger}):
+            self.assertEqual(identity.phone_origins(), ["android:apk-key-hash:" + base64.urlsafe_b64encode(bytes.fromhex(finger)).decode().rstrip("=")])
+        link, = json.loads(identity.phone_links(finger))
+        self.assertEqual(link["target"]["package_name"], "com.goreecloud.identity.admin")
+        self.assertEqual(link["target"]["sha256_cert_fingerprints"], [":".join(["5A"] * 32)])
+
+
 class DeploymentFiles(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -510,6 +529,16 @@ class DeploymentFiles(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         identity.state().mkdir()
+
+    def test_lost_phone_removes_only_its_person_under_shared_lock(self):
+        identity.state("admin").mkdir()
+        target = identity.state("admin/watchers.json")
+        kept = {"key": "b" * 64, "person": "other", "used": 1760000000000}
+        removed = {"key": "a" * 64, "person": "fixture", "used": 1760000000000}
+        identity.private(target, json.dumps([kept, removed]))
+        identity.forget_phones({"id": "fixture"})
+        self.assertEqual(json.loads(target.read_text()), [kept])
+        self.assertEqual(identity.state("admin/watchers.lock").stat().st_mode & 0o777, 0o600)
 
     def test_overlapping_writes_publish_whole_files(self):
         target = identity.state("settings.json")
@@ -557,6 +586,47 @@ class DeploymentFiles(unittest.TestCase):
         self.assertEqual(manifest["made"], name)
         self.assertEqual(set(manifest["sha256"]), {"identity.sql.gz", "operator.key", "photos.tar"})
 
+
+    def restored_news(self, for_update):
+        identity.state("database").mkdir()
+        identity.state("admin").mkdir()
+        name = "20260102T000000Z"
+        folder = identity.BACKUPS / name
+        folder.mkdir(parents=True)
+        host = "identity.example.org"
+        saved = [{"key": "ab" * 32, "person": "fixture", "used": 1760000000000}]
+        files = {"identity.sql.gz": identity.gzip.compress(b"-- Dump completed\n"),
+                 "operator.key": b"fixture", "watchers.json": json.dumps(saved).encode()}
+        for filename, data in files.items():
+            (folder / filename).write_bytes(data)
+        (folder / "manifest.json").write_text(json.dumps({
+            "host": host, "space": identity.SPACE, "made": name,
+            "sha256": {filename: hashlib.sha256(data).hexdigest() for filename, data in files.items()},
+        }))
+        if for_update:
+            identity.untouched().write_text(name)
+        with unittest.mock.patch.multiple(identity, settings=unittest.mock.DEFAULT,
+                                         compose=unittest.mock.DEFAULT, database=unittest.mock.DEFAULT,
+                                         remember=unittest.mock.DEFAULT, start=unittest.mock.DEFAULT,
+                                         addresses=unittest.mock.DEFAULT, web_server_part=unittest.mock.DEFAULT,
+                                         operator=unittest.mock.DEFAULT) as mocks, unittest.mock.patch("builtins.print"):
+            mocks["settings"].return_value = {"host": host}
+            mocks["web_server_part"].return_value = "fixture"
+            identity.restore(identity.argparse.Namespace(folder=str(folder)))
+            if for_update:
+                mocks["operator"].assert_not_called()
+            else:
+                mocks["operator"].return_value.assert_called_once_with(
+                    f"/{identity.SPACE}/logout-all", method="POST", expected=(200, 204))
+        return json.loads(identity.state("admin/watchers.json").read_text()), saved
+
+    def test_old_restore_ends_phone_news_keys(self):
+        restored, _ = self.restored_news(False)
+        self.assertEqual(restored, [])
+
+    def test_untouched_update_preserves_phone_news_keys(self):
+        restored, saved = self.restored_news(True)
+        self.assertEqual(restored, saved)
 
 if __name__ == "__main__":
     unittest.main()

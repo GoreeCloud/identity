@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout android:id="@+id/root" xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_ground" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="18dp" android:paddingEnd="14dp">
+    <ImageView android:id="@+id/door" android:layout_width="96dp" android:layout_height="98dp" android:src="@drawable/door_open" android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="16dp" android:orientation="vertical">
+        <TextView android:id="@+id/head" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="18sp" android:textColor="@color/ink" android:fontFamily="sans-serif-medium" android:maxLines="2" android:ellipsize="end" android:includeFontPadding="false" android:text="All is well"/>
+        <TextView android:id="@+id/words" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="@color/soft" android:fontFamily="sans-serif" android:maxLines="3" android:ellipsize="end" android:includeFontPadding="false" android:text="Nothing needs you" android:layout_marginTop="4dp"/>
+        <TextView android:id="@+id/act" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp" android:textColor="@color/good" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:text="Look at it" android:layout_marginTop="8dp" android:visibility="gone"/>
+    </LinearLayout>
+</LinearLayout>
