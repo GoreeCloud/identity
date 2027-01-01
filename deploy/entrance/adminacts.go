@@ -137,7 +137,7 @@ func byName(roles []map[string]any) map[string]map[string]any {
 }
 
 func (a *admin) everything(ctx context.Context, s *sittingHere) (any, error) {
-	people, err := a.record.look(ctx, a.engine)
+	people, err := a.look(ctx)
 	if err != nil {
 		return nil, err
 	}
