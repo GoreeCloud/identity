@@ -62,7 +62,7 @@ jobs:
         run: |
           cmp LICENSE apps/android/app/src/main/assets/licenses/Identity-Apache-2.0.txt
           cmp third_party/gc-ui/LICENSE apps/android/app/src/main/assets/licenses/GC-UI-MIT.txt
-          gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --no-daemon --max-workers=2
+          gradle -p apps/android :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :admin:testDebugUnitTest :admin:assembleDebug :admin:assembleRelease --no-daemon --max-workers=2
       - name: Verify the permissions and that the invented account is in no release
         shell: bash
         run: |
@@ -81,6 +81,7 @@ jobs:
           unzip -q apps/android/app/build/outputs/apk/release/app-release-unsigned.apk -d "$RUNNER_TEMP/release"
           ! grep -rqE 'FixtureActivity|FixtureServer|WidgetsActivity' "$RUNNER_TEMP/release"
           grep -rqF 'com/goreecloud/identity/IdentityActivity' "$RUNNER_TEMP/release"
+          bash tools/check-admin-apk.sh apps/android/admin/build/outputs/apk/release/admin-release-unsigned.apk "$aapt"
   engine:
     name: engine-build-and-smoke
     runs-on: ubuntu-latest
@@ -182,6 +183,24 @@ jobs:
           go mod verify
           go build -trimpath -o "$RUNNER_TEMP/mesh-token-verifier" ./cmd/check-service
           go build -trimpath -o "$RUNNER_TEMP/owner-read" ./cmd/owner-read
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: GoreeCloud/mesh
+          ref: ca0ca299f934a0bac780156cd49636e8cf7affaf
+          path: .mesh-gateway-review
+          persist-credentials: false
+      - name: Build the exact draft Mesh Gateway for paired sign-in qualification
+        working-directory: .mesh-gateway-review/examples/mesh-gateway-go
+        env:
+          GOFLAGS: '-mod=readonly'
+          GOTOOLCHAIN: 'local'
+          GOWORK: 'off'
+          GOPROXY: 'off'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = ca0ca299f934a0bac780156cd49636e8cf7affaf
+          go mod verify
+          go build -trimpath -o "$RUNNER_TEMP/mesh-gateway-paired" ./cmd/mesh-gateway
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: GoreeCloud/wardveil
@@ -333,11 +352,15 @@ jobs:
       - name: Build imported server
         working-directory: engines/keycloak
         run: ./mvnw -B -pl quarkus/deployment,quarkus/dist -am clean install -DskipTests
+      - name: Access token lifetime regression
+        working-directory: engines/keycloak
+        run: ./mvnw -B -pl services -Dtest=TokenLifetimeTest test
       - name: Smoke test
         env:
           IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
           IDENTITY_CI_SIGNED_CLIENT: ${{ runner.temp }}/signed-client
           IDENTITY_CI_MESH_VERIFIER: ${{ runner.temp }}/mesh-token-verifier
+          IDENTITY_CI_MESH_GATEWAY: ${{ runner.temp }}/mesh-gateway-paired
           IDENTITY_CI_NOTIFY_VERIFIER: ${{ runner.temp }}/notify-token-verifier
           IDENTITY_CI_MESH_RECOVERY: .mesh-verifier-review/examples/worker-recovery
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner
@@ -358,6 +381,7 @@ jobs:
           IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review
           IDENTITY_CI_SIGNED_CLIENT: ${{ runner.temp }}/signed-client
           IDENTITY_CI_MESH_VERIFIER: ${{ runner.temp }}/mesh-token-verifier
+          IDENTITY_CI_MESH_GATEWAY: ${{ runner.temp }}/mesh-gateway-paired
           IDENTITY_CI_NOTIFY_VERIFIER: ${{ runner.temp }}/notify-token-verifier
           IDENTITY_CI_MESH_RECOVERY: .mesh-verifier-review/examples/worker-recovery
           IDENTITY_CI_WARDVEIL: ${{ runner.temp }}/wardveil-owner

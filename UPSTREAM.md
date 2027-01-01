@@ -34,3 +34,5 @@ The update copies every upstream change between the two exact commits, except in
 An automated scan of the 26.8.2 distribution reported no findings while these fixes were already public. Check upstream releases directly as well; a clean scan is not evidence that the engine is current.
 
 A daily workflow now runs `tools/check-upstream-release.py` and fails when upstream has published a newer release.
+
+Identity access-token lifetime correction: calculate a finite access-token expiry from the already recorded issuance timestamp (or an earlier current-clock value), retaining the existing session-expiration cap and session-bound lifetime mode. This prevents a second-boundary crossing during token construction from granting a longer-than-configured token. Upstream source attribution, protocols and cryptography are unchanged.

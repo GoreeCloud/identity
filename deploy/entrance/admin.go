@@ -94,9 +94,10 @@ type admin struct {
 	sessions map[[32]byte]*sittingHere
 	requests *allowance
 
-	working sync.Mutex // One change at a time.
-	guides  guides
-	clients map[string]string
+	working  sync.Mutex // One change or audit observation at a time.
+	guides   guides
+	watchers watchers
+	clients  map[string]string
 }
 
 var (
@@ -349,29 +350,37 @@ func (a *admin) over(s *sittingHere) bool {
 	return a.now().Sub(s.active) > adminIdle || a.now().Sub(s.began) > adminLimit
 }
 
-// still asks Identity whether this person may be here now: the account is open, it is
-// an administrator, the sign-in has not ended, and it was made with a passkey.
-func (a *admin) still(ctx context.Context, s *sittingHere) error {
+// administrator asks Identity whether this account is open and an administrator's.
+func (a *admin) administrator(ctx context.Context, person string) (*human, error) {
 	var who human
-	if err := a.engine.get(ctx, "/users/"+s.person, &who); err != nil {
-		return a.lost(err)
+	if err := a.engine.get(ctx, "/users/"+person, &who); err != nil {
+		return nil, a.lost(err)
 	}
 	client, err := a.client(ctx, adminClient)
 	if err != nil {
-		return errIdentity
+		return nil, errIdentity
 	}
 	var roles []struct {
 		Name string `json:"name"`
 	}
-	if err := a.engine.get(ctx, "/users/"+s.person+"/role-mappings/clients/"+client, &roles); err != nil {
-		return a.lost(err)
+	if err := a.engine.get(ctx, "/users/"+person+"/role-mappings/clients/"+client, &roles); err != nil {
+		return nil, a.lost(err)
 	}
 	if !who.Enabled || !slices.ContainsFunc(roles, func(one struct {
 		Name string `json:"name"`
 	}) bool {
 		return one.Name == adminRole
 	}) {
-		return errNotAllowed
+		return nil, errNotAllowed
+	}
+	return &who, nil
+}
+
+// still asks Identity whether this person may be here now: the account is open, it is
+// an administrator, the sign-in has not ended, and it was made with a passkey.
+func (a *admin) still(ctx context.Context, s *sittingHere) error {
+	if _, err := a.administrator(ctx, s.person); err != nil {
+		return err
 	}
 	var open []struct {
 		ID string `json:"id"`
@@ -495,6 +504,7 @@ type wish struct {
 	Change   string            `json:"change"`
 	Sure     bool              `json:"sure"`
 	Guide    string            `json:"guide"`
+	Key      string            `json:"key"`
 }
 
 type act struct {
@@ -506,6 +516,7 @@ var acts = map[string]act{
 	"add": {(*admin).addPerson, true}, "app": {(*admin).setApp, true}, "lost": {(*admin).lostDevice, true}, "sign-out": {(*admin).signOut, false},
 	"unpause": {(*admin).unpause, false}, "start-over": {(*admin).startOver, true}, "protect": {(*admin).protect, true}, "known": {(*admin).knownChange, false},
 	"contact": {(*admin).setContact, true}, "backup": {(*admin).wantBackup, false}, "check": {(*admin).wantCheck, false}, "guide": {(*admin).seenGuide, false},
+	"watch": {(*admin).startWatching, true},
 }
 
 func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (any, error) {
@@ -515,6 +526,29 @@ func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (a
 			return nil, errRequest
 		}
 	}
+	if action == "news" || action == "unwatch" {
+		return a.withKey(r, action)
+	}
+	one, ok := acts[action]
+	changing := r.Method == http.MethodPost && ok
+	var wanted wish
+	badWish := false
+	if changing {
+		// Read the bounded request before taking the shared lock. Do not let
+		// a slow browser hold up an audit observation or another change.
+		decoder := json.NewDecoder(io.LimitReader(r.Body, mostRequest))
+		decoder.DisallowUnknownFields()
+		badWish = decoder.Decode(&wanted) != nil
+		if !badWish {
+			a.working.Lock()
+			defer a.working.Unlock()
+			if err := r.Context().Err(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	// An audit observation or another administrator's change may have held
+	// the lock. Check the live session, role and passkey only after that wait.
 	s, err := a.who(r)
 	if err != nil {
 		if !errors.Is(err, errIdentity) {
@@ -540,21 +574,15 @@ func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (a
 		return map[string]string{"to": a.engine.issuer() + "/protocol/openid-connect/logout?" + url.Values{"client_id": {adminClient},
 			"post_logout_redirect_uri": {"https://" + a.host + "/signed-out"}}.Encode()}, nil
 	}
-	one, ok := acts[action]
-	if r.Method != http.MethodPost || !ok {
+	if !changing {
 		return nil, errGone
 	}
-	var wanted wish
-	decoder := json.NewDecoder(io.LimitReader(r.Body, mostRequest))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&wanted) != nil {
+	if badWish {
 		return nil, errRequest
 	}
 	if one.fresh && a.now().Sub(s.proven) > adminFresh {
 		return nil, errAgain
 	}
-	a.working.Lock()
-	defer a.working.Unlock()
 	// A change that cannot be written down is not made.
 	if err := a.record.ready(); err != nil {
 		return nil, err
@@ -563,6 +591,19 @@ func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (a
 	ctx, stop := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
 	defer stop()
 	return one.do(a, ctx, s, wanted)
+}
+
+// look shares the administrator's mutation lock. Otherwise the background or
+// a second browser can see a newly created account between the engine change
+// and finish's durable audit entry and snapshot, and call it unexplained.
+// A failed mutation still releases the lock so the next look reports it.
+func (a *admin) look(ctx context.Context) ([]*human, error) {
+	a.working.Lock()
+	defer a.working.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return a.record.look(ctx, a.engine)
 }
 
 // --- Starting -----------------------------------------------------------------
@@ -608,7 +649,7 @@ func runAdmin() {
 	go func() {
 		for wrong := false; ; time.Sleep(lookEach) {
 			ctx, stop := context.WithTimeout(context.Background(), time.Minute)
-			_, err := a.record.look(ctx, a.engine)
+			_, err := a.look(ctx)
 			stop()
 			if err != nil && !wrong {
 				log.Print("cannot look for changes: ", err) // Never names anybody.

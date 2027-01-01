@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+    <FrameLayout android:layout_width="50dp" android:layout_height="52dp">
+        <ImageView android:id="@+id/arch" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/print_arch_lit" android:importantForAccessibility="no"/>
+        <ImageView android:id="@+id/stem0" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/print_0_lit" android:importantForAccessibility="no"/>
+        <ImageView android:id="@+id/stem1" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/print_1_lit" android:importantForAccessibility="no"/>
+        <ImageView android:id="@+id/stem2" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/print_2_lit" android:importantForAccessibility="no"/>
+        <ImageView android:id="@+id/stem3" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/print_3_lit" android:importantForAccessibility="no"/>
+        <ImageView android:id="@+id/stem4" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/print_4_lit" android:importantForAccessibility="no"/>
+    </FrameLayout>
+    <TextView android:id="@+id/name" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="@color/ink" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:text="Alex" android:gravity="center_horizontal" android:layout_marginTop="8dp"/>
+    <TextView android:id="@+id/words" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="@color/soft" android:fontFamily="sans-serif" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:text="Complete" android:gravity="center_horizontal" android:layout_marginTop="2dp"/>
+</LinearLayout>

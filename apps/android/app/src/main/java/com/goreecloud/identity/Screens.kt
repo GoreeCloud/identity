@@ -24,29 +24,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -56,7 +49,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -66,13 +58,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.goreecloud.ui.material3.GoreeAccent
 import com.goreecloud.ui.material3.GoreeBehindGlass
-import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
-import com.goreecloud.ui.material3.GoreeCloudTheme
 import com.goreecloud.ui.material3.GoreeFrostedGlass
-import com.goreecloud.ui.material3.GoreeGlassDensity
-import com.goreecloud.ui.material3.GoreeGlassSurface
 import com.goreecloud.ui.material3.GoreeScreenshotMode
 import com.goreecloud.ui.material3.GoreeScreenshots
 
@@ -94,13 +81,6 @@ private val SECOND = listOf(true, true, true, false, false)
 }
 
 // --- Frames --------------------------------------------------------------------------------------------------------
-/** A page that fills the phone and scrolls when the words need more room. */
-@Composable private fun Sheet(bottom: Dp = 24.dp, content: @Composable ColumnScope.() -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), Alignment.TopCenter) {
-    val height = maxHeight
-    Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).widthIn(max = 560.dp).heightIn(min = height).padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = bottom), content = content)
-}
-@Composable private fun ColumnScope.Push() = Spacer(Modifier.weight(1f).heightIn(min = 24.dp))
-@Composable private fun Gap(n: Int) = Spacer(Modifier.height(n.dp))
 @Composable private fun ColumnScope.Middle(width: Dp, lines: List<Boolean>?, label: String, top: Dp = 48.dp) = Print(lines, width, label, Modifier.padding(top = top).align(Alignment.CenterHorizontally))
 /** The print of the person who is signed in. Right after signing in, it closes around that person's picture first. */
 @Composable private fun ColumnScope.Mine(model: IdentityModel, me: Me?, width: Dp, lines: List<Boolean>?, label: String, top: Dp) =
@@ -110,10 +90,6 @@ private val SECOND = listOf(true, true, true, false, false)
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Open settings and profile", role = Role.Button) { model.open(Page.Settings) }.semantics { contentDescription = "Settings and profile" }, Alignment.Center) {
         Box(Modifier.clearAndSetSemantics { }) { Face(model.seen?.me?.let { it.name.ifEmpty { it.username } }.orEmpty(), 44.dp, model.photo) }
     }
-}
-@Composable private fun BackBar(title: String = "", back: () -> Unit) = Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-    Box(Modifier.layout { m, c -> val p = m.measure(c); layout(p.width - 14.dp.roundToPx(), p.height) { p.place(-14.dp.roundToPx(), 0) } }.size(48.dp).clip(CircleShape).clickable(onClickLabel = "Go back", role = Role.Button, onClick = back).semantics { contentDescription = "Back" }, Alignment.Center) { Mark(Sign.Back) }
-    Words(title, 17, 24, weight = Half)
 }
 /** What just happened, or what went wrong. A screen reader says it by itself. */
 @Composable private fun Said(model: IdentityModel, top: Dp = 20.dp) {
@@ -180,9 +156,6 @@ private val SECOND = listOf(true, true, true, false, false)
         }
     }
 }
-@Composable private fun Hops(vararg texts: String) = Rows {
-    texts.forEachIndexed { i, t -> Row(Modifier.padding(vertical = 14.dp), Arrangement.spacedBy(16.dp)) { Words("${i + 1}", weight = FontWeight(650), color = shade.good, modifier = Modifier.width(18.dp)); Words(t) }; Rule() }
-}
 @Composable private fun Address(model: IdentityModel) {
     val s = shade
     Words("Address", 15, 22, weight = Half, modifier = Modifier.padding(top = 26.dp, bottom = 8.dp))
@@ -202,7 +175,9 @@ private val SECOND = listOf(true, true, true, false, false)
     if (page != null) return key(page) {
         when (page) {
             Page.Settings -> Settings(model, doors)
-            Page.Labs -> LabsPage(model, doors)
+            Page.Labs -> LabsPage(model.labs, "Identity", model.seen?.me?.contact.orEmpty(), BuildConfig.VERSION_NAME, { model.labs(it) }, doors.mail, model::back) { some ->
+                Room(some, if (some) 166.dp else 224.dp, Modifier.padding(top = if (some) 30.dp else 34.dp).align(Alignment.CenterHorizontally))
+            }
             Page.Lost -> Lost(model)
             Page.Place -> Place(model)
             is Page.Remove -> Remove(model, page.id)
@@ -225,31 +200,10 @@ private val SECOND = listOf(true, true, true, false, false)
                     }
                 }
             }
-            Dock(model, wide, Modifier.align(if (wide) Alignment.CenterStart else Alignment.BottomCenter))
+            Dock(Tab.entries, model.tab, { it.label }, { when (it) { Tab.You -> Sign.You; Tab.Devices -> Sign.Devices; Tab.Changes -> Sign.Changes } }, { it == Tab.Changes && model.seen?.open?.isNotEmpty() == true }, wide, wide && model.tab == Tab.You, Modifier.align(if (wide) Alignment.CenterStart else Alignment.BottomCenter), model::show)
         }
     }
 }
-@Composable private fun Dock(model: IdentityModel, wide: Boolean, modifier: Modifier) {
-    val s = if (wide && model.tab == Tab.You) Dark else shade
-    val item: @Composable (Tab, Modifier) -> Unit = { tab, size ->
-        val on = model.tab == tab; val news = tab == Tab.Changes && model.seen?.open?.isNotEmpty() == true
-        Column(size.clip(RoundedCornerShape(30.dp)).background(if (on) s.main else Color.Transparent).selectable(on, role = Role.Tab) { model.show(tab) }.semantics { if (news) contentDescription = "Changes, something is new" }.padding(vertical = 6.dp),
-            Arrangement.spacedBy(1.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-            Box { Mark(when (tab) { Tab.You -> Sign.You; Tab.Devices -> Sign.Devices; Tab.Changes -> Sign.Changes }, if (on) s.glyph else s.ink, 26.dp)
-                if (news && !on) Spacer(Modifier.align(Alignment.TopEnd).offset(6.dp, (-2).dp).size(10.dp).background(s.good, CircleShape)) }
-            Words(tab.label, 14, 19, if (on) s.onMain else s.ink, Half, most = 1)
-        }
-    }
-    val shape = RoundedCornerShape(36.dp); val night = if (s === Dark) Color(0x991A2A48) else Color.Transparent
-    // The glass takes the blue of the page. On the dark side of a wide window it is dark, too.
-    GoreeCloudExpressiveTheme(accent = GoreeAccent.Neutral, darkTheme = s === Dark) { MaterialTheme(MaterialTheme.colorScheme.copy(surface = GoreeCloudTheme.colors.lensSolid, surfaceTint = if (s === Dark) Color(0xFF2F6BFF) else Color(0xFF2F5FB0))) {
-    if (wide) GoreeGlassSurface(modifier.safeDrawingPadding().padding(start = 20.dp).width(88.dp), shape, GoreeGlassDensity.Bar, 0.dp) { Column(Modifier.background(night).padding(6.dp).selectableGroup(), Arrangement.spacedBy(4.dp)) { Tab.entries.forEach { item(it, Modifier.fillMaxWidth().heightIn(min = 72.dp)) } } }
-    else GoreeGlassSurface(modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(start = 20.dp, end = 20.dp, bottom = 12.dp).widthIn(max = 480.dp).fillMaxWidth(), shape, GoreeGlassDensity.Bar, 0.dp) {
-        Row(Modifier.background(night).padding(6.dp).height(IntrinsicSize.Min).selectableGroup(), Arrangement.spacedBy(4.dp)) { Tab.entries.forEach { item(it, Modifier.weight(1f).fillMaxHeight().heightIn(min = 60.dp)) } }
-    }
-    } }
-}
-
 @Composable private fun ColumnScope.Hello(model: IdentityModel, me: Me) {
     when {
         !model.online -> { Title("Not connected", top = 34.dp); Lead("This is how it was ${since(model.seen!!.at, System.currentTimeMillis())} at ${clock(model.seen!!.at)}. Changes are possible again when your GoreeCloud answers."); Quiet(if (model.looking) "Looking" else "Try again", 22.dp, enabled = !model.looking) { model.look() } }
@@ -263,7 +217,7 @@ private val SECOND = listOf(true, true, true, false, false)
 @Composable private fun ColumnScope.You(model: IdentityModel, doors: Doors) {
     val me = model.seen?.me ?: return Waiting(model)
     Mine(model, me, 208.dp, me.lines, if (me.complete) "Your print is complete" else "A line of your print is dark", 26.dp)
-    if (model.tip == 0) { Gap(44); Tip(model, "Every line has a meaning", "The lines show your password, your passkeys and your recovery codes. If one goes dark, the words below say what is missing.", null) }
+    if (model.tip == 0) { Gap(44); Tip(model.tip, TIPS, "Every line has a meaning", "The lines show your password, your passkeys and your recovery codes. If one goes dark, the words below say what is missing.", null, next = model::nextTip, stop = model::noTips) }
     Hello(model, me); Gap(38); Ways(model, me)
     if (me.apps.isNotEmpty()) { Gap(38); Apps(me, doors) }
 }
@@ -296,7 +250,7 @@ private val SECOND = listOf(true, true, true, false, false)
             // Android has one color for the clock and the signs beside it, so the dark side starts below them.
             Column(Modifier.weight(.46f).fillMaxHeight().windowInsetsPadding(WindowInsets.statusBars).background(Dark.ground).verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)).padding(start = 140.dp, end = 40.dp, top = 16.dp, bottom = 32.dp)) {
                 Brand(); if (me != null) { Mine(model, me, 280.dp, me.lines, if (me.complete) "Your print is complete" else "A line of your print is dark", 44.dp); Hello(model, me) } else Waiting(model)
-                if (me != null && model.tip == 0) { Gap(36); Tip(model, "Every line has a meaning", "The lines show your password, your passkeys and your recovery codes. If one goes dark, the words say what is missing.", null) }
+                if (me != null && model.tip == 0) { Gap(36); Tip(model.tip, TIPS, "Every line has a meaning", "The lines show your password, your passkeys and your recovery codes. If one goes dark, the words say what is missing.", null, next = model::nextTip, stop = model::noTips) }
             }
         }
         Column(Modifier.weight(.54f).fillMaxHeight().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End)).padding(start = 48.dp, end = 48.dp, top = 16.dp, bottom = 32.dp)) {
@@ -315,7 +269,7 @@ private val SECOND = listOf(true, true, true, false, false)
             Line(if (p.here) "This phone" else p.title, used(p, now), start = { Mark(if (p.here || listOf("Android", "iPhone", "iPad").any { it in p.title }) Sign.Phone else Sign.Computer, size = 34.dp, width = 1.6f) }) {
                 if (p.here) Words("Now", 16, 24, shade.good, Half) else Act("Sign out", enabled = ok, label = "Sign out ${p.title}") { model.signOut(p) }
             }
-            if (model.tip == 1 && i == minOf(1, n - 1)) Tip(model, "Something you do not know?", if (others.isEmpty()) "Everything that is signed in shows up here. If you do not know one, sign it out and change your password." else "Sign it out here and change your password. Then tell the person who runs your GoreeCloud.", 44.dp)
+            if (model.tip == 1 && i == minOf(1, n - 1)) Tip(model.tip, TIPS, "Something you do not know?", if (others.isEmpty()) "Everything that is signed in shows up here. If you do not know one, sign it out and change your password." else "Sign it out here and change your password. Then tell the person who runs your GoreeCloud.", 44.dp, next = model::nextTip, stop = model::noTips)
         }
     }
     if (others.isNotEmpty()) { Gap(8); Act("Sign out everywhere else", enabled = ok, under = true) { model.signOutOthers() } }
@@ -350,30 +304,10 @@ private val SECOND = listOf(true, true, true, false, false)
         Words(day, 16, 24, shade.soft, Half, Modifier.padding(top = if (i == 0) 22.dp else 26.dp, bottom = 12.dp).semantics { heading() })
         for (c in ones) {
             Moment(c, { model.open(Page.Question(c.id)) }, if (c.asks) ({ Answers(model, c.id) }) else null)
-            if (model.tip == 2 && c == lead) Tip(model, "This phone asks you", "If it was you, the line lights up. If not, Not me shuts everybody else out at once.", 78.dp, start = true)
+            if (model.tip == 2 && c == lead) Tip(model.tip, TIPS, "This phone asks you", "If it was you, the line lights up. If not, Not me shuts everybody else out at once.", 78.dp, start = true, next = model::nextTip, stop = model::noTips)
         }
     }
     if (list.isNotEmpty()) Note("Kept for one year.", 14.dp)
-}
-
-/** A band in the page itself. Its arch, the shape of the print, reaches up to the thing that it explains. */
-@Composable private fun Tip(model: IdentityModel, head: String, words: String, at: Dp?, start: Boolean = false) {
-    val last = model.tip == TIPS - 1; val ground = Color(0xFF11403F); val act = Color(0xFF5EF2C0)
-    val near = remember { BringIntoViewRequester() }
-    LaunchedEffect(Unit) { if (model.tip > 0) near.bringIntoView() }
-    Column(Modifier.bringIntoViewRequester(near).layout { m, c -> val more = 24.dp.roundToPx(); val p = m.measure(c.copy(minWidth = c.maxWidth + 2 * more, maxWidth = c.maxWidth + 2 * more)); layout(p.width - 2 * more, p.height) { p.place(-more, 0) } }.semantics { paneTitle = "Tip ${model.tip + 1} of $TIPS" }) {
-        Canvas(Modifier.fillMaxWidth().height(0.dp)) {
-            val d = 1.dp.toPx(); val x = if (at == null) size.width / 2 else if (start) at.toPx() + 22 * d else size.width - at.toPx() - 22 * d
-            drawArc(ground, 180f, 180f, true, Offset(x - 22 * d, -19 * d), Size(44 * d, 38 * d)); drawArc(act, 180f, 180f, false, Offset(x - 11 * d, -11 * d), Size(22 * d, 22 * d), style = Stroke(4 * d, cap = StrokeCap.Butt))
-        }
-        Column(Modifier.fillMaxWidth().background(ground).padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp)) {
-            Words(head, 18, 26, Color.White, FontWeight(650)); Words(words, 16, 24, Color(0xFFD3E3E1), modifier = Modifier.padding(top = 2.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(22.dp), Alignment.CenterVertically) {
-                Act(if (last) "Done" else "Next tip", act) { model.nextTip() }; if (!last) Act("No more tips", Color.White) { model.noTips() }
-                Spacer(Modifier.weight(1f)); Words("${model.tip + 1} of $TIPS", 15, 22, Color(0xFFD3E3E1))
-            }
-        }
-    }
 }
 
 // --- One thing at a time ------------------------------------------------------------------------------------------------
@@ -440,11 +374,6 @@ private val SECOND = listOf(true, true, true, false, false)
 }
 
 // --- Settings -------------------------------------------------------------------------------------------------------------
-@Composable private fun Part(title: String, content: @Composable ColumnScope.() -> Unit) { Gap(38); Heading(title); Rows(content) }
-@Composable private fun Help(title: String, text: String) {
-    var open by remember { mutableStateOf(false) }
-    Line(title, if (open) text else "", press = { open = !open }) { Mark(if (open) Sign.Down else Sign.Next, shade.soft, 20.dp, 2f) }
-}
 /** The same profile as in My account in the browser. Name, username and email address come from the person who runs the server. */
 @Composable private fun Profile(model: IdentityModel, me: Me, doors: Doors) = Column {
     val name = me.name.ifEmpty { me.username }; val ok = model.online && !model.busy
@@ -502,33 +431,6 @@ private val SECOND = listOf(true, true, true, false, false)
 }
 private const val FRAME = .83f
 private val PHOTO_PAINT = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
-
-/** Ideas to try before they are finished. */
-@Composable private fun LabsPage(model: IdentityModel, doors: Doors) = Sheet {
-    val labs = model.labs; val some = labs.ideas.isNotEmpty()
-    LaunchedEffect(Unit) { model.labs(labs.looked()) }
-    BackBar { model.back() }; Room(some, if (some) 166.dp else 224.dp, Modifier.padding(top = if (some) 30.dp else 34.dp).align(Alignment.CenterHorizontally)); Title("GoreeCloud Labs", top = if (some) 28.dp else 40.dp)
-    if (!some) {
-        Gap(26); Words("Nothing to try right now", 22, 28, weight = FontWeight(650), modifier = Modifier.semantics { heading() }); Lead("New ideas for Identity come here first, before they are finished. Each one stays off until you turn it on.", 6.dp); Gap(26)
-        Rows { Switch("Tell me about new ones", "A dot in Settings, never an alert", labs.tell) { model.labs(labs.copy(tell = it)) } }
-        return@Sheet
-    }
-    Lead("Try it before it is finished. Turning one off puts everything back."); Gap(22)
-    val contact = model.seen?.me?.contact.orEmpty()
-    Rows {
-        for (idea in labs.ideas) {
-            Row(Modifier.fillMaxWidth().toggleable(labs.isOn(idea.id), role = Role.Switch) { model.labs(labs.turned(idea.id, it)) }.padding(top = 15.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Words(idea.name, 17, 25, weight = Half); Words(idea.does, 15, 22) }; Knob(labs.isOn(idea.id))
-            }
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(bottom = 6.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                Words(idea.risk, 15, 22, shade.soft, modifier = Modifier.weight(1f))
-                if (contact.isNotEmpty()) Act("Tell us", shade.soft, under = true, label = "Tell us about ${idea.name}") { doors.mail("GoreeCloud Labs: ${idea.name}", "How did it go?\n\n\nIdentity for Android ${BuildConfig.VERSION_NAME}, Android ${android.os.Build.VERSION.RELEASE}") }
-            }
-            Rule()
-        }
-    }
-    Quiet("Turn all of them off", 22.dp) { model.labs(labs.allOff()) }
-}
 
 @Composable private fun Settings(model: IdentityModel, doors: Doors) = Sheet {
     val me = model.seen?.me

@@ -137,17 +137,17 @@ class Apps(unittest.TestCase):
 
     def live(self, name):
         app = self.apps[name]
-        host = None if identity.only_programs(app) or identity.on_phone(app) else "app.example.org"
+        host = None if identity.only_programs(app) or identity.on_phone(app) or identity.outside(app) else "app.example.org"
         return Live(*identity.app_records(app, host, {c: {"keys": [key(chr(65 + n))]} for n, c in enumerate(identity.with_keys(app))}), app.get("roles"))
 
     def test_every_app_in_the_list_can_be_built(self):
         for name, app in self.apps.items():
             self.assertTrue(app["title"] and app["may"] and app["about"])
-            if not identity.only_programs(app):
+            if not identity.only_programs(app) and not identity.outside(app):
                 self.assertTrue((identity.SOURCE / f"entrance/page/icons/{name}.svg").is_file(), "My account shows this app's icon")
-            self.assertEqual(identity.app_state(self.live(name), name), (None if identity.only_programs(app) or identity.on_phone(app) else "app.example.org", []))
+            self.assertEqual(identity.app_state(self.live(name), name), (None if identity.only_programs(app) or identity.on_phone(app) or identity.outside(app) else "app.example.org", []))
             for scope in app["scopes"]:
-                self.assertTrue(any(how.get("service") == scope.split(".")[0] for other in self.apps.values() for how in other["clients"].values()), scope)
+                self.assertTrue(any(how.get("service") == scope.split(".")[0] for other in self.apps.values() for how in other["clients"].values()) or (identity.outside(app) and scope in app["permissions"]), scope)
 
     def test_dav_gets_one_short_sign_in(self):
         live = self.live("dav")
@@ -348,6 +348,53 @@ class Apps(unittest.TestCase):
             with self.subTest(keys), self.assertRaises(ValueError):
                 identity.app_records(self.apps["search"], host, keys)
 
+    def test_an_outside_assistant(self):
+        def client(**new):
+            return lambda live: live.answers["/clients"][0].update(new)
+
+        def attribute(name, value):
+            return lambda live: live.answers["/clients"][0]["attributes"].update({name: value})
+
+        def mapper(name, **new):
+            return lambda live: next(m for m in live.answers["/clients"][0]["protocolMappers"] if m["name"] == name)["config"].update({n.replace("_", "."): v for n, v in new.items()})
+
+        app = self.apps["mesh"]
+        self.assertEqual((identity.with_keys(app), identity.on_phone(app)), ([], None))
+        self.assertIn("in Claude, at https://claude.ai/", identity.place(app, None))
+        with unittest.mock.patch.object(identity, "approved_apps", lambda: {"mesh": app}):
+            self.assertEqual(identity.connected_apps(self.live("mesh")), {}, "My account cannot show it: it has no page and no icon")
+        changes = {
+            "another address": client(redirectUris=[identity.outside(app), "https://other.example/callback"]), "no approval": client(consentRequired=False),
+            "a public client": client(publicClient=True), "every right": client(fullScopeAllowed=True), "a password in the app": client(directAccessGrantsEnabled=True),
+            "the name and email address": client(defaultClientScopes=["basic", "offline_access", "profile"]), "a permission more": client(optionalClientScopes=["mesh.read", "mesh.act", "notify.inbox.read"]),
+            "signed in for longer": attribute("client.offline.session.max.lifespan", "31536000"), "signed in without an end": attribute("client.offline.session.max.lifespan", ""),
+            "no proof key": attribute("pkce.code.challenge.method", ""), "other words on the page": attribute("approval.stays", "one day"),
+            "a token for another service": mapper("own-audience", included_client_audience="notify-api"), "no second factor in the token": mapper("sign-in-methods", access_token_claim="false"),
+            "a hidden permission": lambda live: live.answers["/client-scopes"][1]["attributes"].update({"display.on.consent.screen": "false"}),
+            "other words for a permission": lambda live: live.answers["/client-scopes"][1]["attributes"].update({"consent.screen.text": "Look things up|x"}),
+        }
+        for name, change in changes.items():
+            live = self.live("mesh")
+            change(live)
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "mesh")[1])
+        with self.assertRaises(ValueError):
+            identity.app_records(app, "app.example.org", {})
+
+    def test_an_outside_assistant_has_only_its_named_permissions(self):
+        mesh = self.apps["mesh"]
+        self.assertEqual(identity.other_services(mesh), [])
+        self.assertEqual(identity.other_services(self.apps["dav-admin"]), ["dav-api"])
+        # Adding an unrelated API scope cannot be treated as a client-local permission.
+        with self.assertRaises(ValueError):
+            identity.app_records({**mesh, "scopes": [*mesh["scopes"], "dav.server.manage"]}, None, {})
+        with self.assertRaises(ValueError):
+            identity.app_records({**mesh, "permissions": {}}, None, {})
+        dav = self.apps["dav"]
+        with self.assertRaises(ValueError):
+            identity.app_records({**dav, "permissions": {"dav.devices.manage": ["Manage", "Devices"]}}, None,
+                                 {"dav-api": {"keys": [key("A")]}})
+
     def test_an_app_on_a_phone(self):
         for name, new in {"another app": {"redirectUris": ["com.goreecloud.notify:/signed-in", "com.example.other:/signed-in"]}, "a web address": {"redirectUris": ["https://app.example.org/signed-in"]},
                           "more permissions": {"optionalClientScopes": [*self.apps["notify"]["scopes"], "offline_access"]}, "a page may ask": {"webOrigins": ["https://app.example.org"]}}.items():
@@ -511,6 +558,133 @@ class FirstPasswords(unittest.TestCase):
         self.assertEqual({p.name for p in files}, {name + ".service", name + ".timer"})
         self.assertIn(f'"{identity.HOME}/identity.py" expire\n', "".join(files.values()))
 
+
+class AdminPhone(unittest.TestCase):
+    def test_only_an_explicit_none_can_disable_the_app(self):
+        with unittest.mock.patch.object(identity, "settings") as settings:
+            for value in ("", "::", "00", "ab" * 31, "aa:" * 32, "a:" + "a" * 63, "gg" * 32):
+                with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "64 characters"):
+                    identity.admin_phone(identity.argparse.Namespace(fingerprint=value))
+            settings.assert_not_called()
+
+    def test_one_certificate_and_no_default_phone_origin(self):
+        with unittest.mock.patch.object(identity, "settings", return_value={}):
+            self.assertEqual(identity.phone_origins(), [])
+        finger = "5a" * 32
+        with unittest.mock.patch.object(identity, "settings", return_value={"admin_phone": finger}):
+            self.assertEqual(identity.phone_origins(), ["android:apk-key-hash:" + base64.urlsafe_b64encode(bytes.fromhex(finger)).decode().rstrip("=")])
+        link, = json.loads(identity.phone_links(finger))
+        self.assertEqual(link["target"]["package_name"], "com.goreecloud.identity.admin")
+        self.assertEqual(link["target"]["sha256_cert_fingerprints"], [":".join(["5A"] * 32)])
+
+
+class DeploymentFiles(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        home = Path(folder.name)
+        patch = unittest.mock.patch.multiple(identity, HOME=home, BACKUPS=home / "backups")
+        patch.start()
+        self.addCleanup(patch.stop)
+        identity.state().mkdir()
+
+    def test_lost_phone_removes_only_its_person_under_shared_lock(self):
+        identity.state("admin").mkdir()
+        target = identity.state("admin/watchers.json")
+        kept = {"key": "b" * 64, "person": "other", "used": 1760000000000}
+        removed = {"key": "a" * 64, "person": "fixture", "used": 1760000000000}
+        identity.private(target, json.dumps([kept, removed]))
+        identity.forget_phones({"id": "fixture"})
+        self.assertEqual(json.loads(target.read_text()), [kept])
+        self.assertEqual(identity.state("admin/watchers.lock").stat().st_mode & 0o777, 0o600)
+
+    def test_overlapping_writes_publish_whole_files(self):
+        target = identity.state("settings.json")
+        replace = Path.replace
+
+        def overlap(part, destination):
+            with unittest.mock.patch.object(Path, "replace", replace):
+                identity.private(target, "second")
+            self.assertEqual(target.read_text(), "second")
+            return replace(part, destination)
+
+        with unittest.mock.patch.object(Path, "replace", overlap):
+            identity.private(target, "first")
+        self.assertEqual(target.read_text(), "first")
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(list(identity.state().iterdir()), [target])
+
+    def test_failed_replace_leaves_only_the_original(self):
+        target = identity.state("settings.json")
+        target.write_text("original")
+        with unittest.mock.patch.object(Path, "replace", side_effect=OSError), self.assertRaises(OSError):
+            identity.private(target, "new")
+        self.assertEqual(target.read_text(), "original")
+        self.assertEqual(list(identity.state().iterdir()), [target])
+
+    def test_failed_backup_can_retry_in_the_same_second(self):
+        identity.state("ready").touch()
+        identity.state("operator.key").write_text("fixture")
+        identity.state("settings.json").write_text("{}")
+        previous = identity.BACKUPS / "20260101T000000Z"
+        previous.mkdir(parents=True)
+        name = "20260102T000000Z"
+        args = identity.argparse.Namespace(for_update=False)
+        self.addCleanup(identity.os.umask, identity.os.umask(0o077))
+        with unittest.mock.patch.object(identity.time, "strftime", return_value=name), \
+                unittest.mock.patch.object(identity, "database", return_value=b"-- Dump completed\n"), \
+                unittest.mock.patch("builtins.print"):
+            with unittest.mock.patch.object(identity, "save_photos", side_effect=OSError), self.assertRaises(OSError):
+                identity.backup(args)
+            self.assertEqual(list(identity.BACKUPS.iterdir()), [previous])
+            identity.backup(args)
+        current = identity.BACKUPS / name
+        self.assertEqual(identity.saved(), [previous, current])
+        manifest = json.loads((current / "manifest.json").read_text())
+        self.assertEqual(manifest["made"], name)
+        self.assertEqual(set(manifest["sha256"]), {"identity.sql.gz", "operator.key", "photos.tar"})
+
+
+    def restored_news(self, for_update):
+        identity.state("database").mkdir()
+        identity.state("admin").mkdir()
+        name = "20260102T000000Z"
+        folder = identity.BACKUPS / name
+        folder.mkdir(parents=True)
+        host = "identity.example.org"
+        saved = [{"key": "ab" * 32, "person": "fixture", "used": 1760000000000}]
+        files = {"identity.sql.gz": identity.gzip.compress(b"-- Dump completed\n"),
+                 "operator.key": b"fixture", "watchers.json": json.dumps(saved).encode()}
+        for filename, data in files.items():
+            (folder / filename).write_bytes(data)
+        (folder / "manifest.json").write_text(json.dumps({
+            "host": host, "space": identity.SPACE, "made": name,
+            "sha256": {filename: hashlib.sha256(data).hexdigest() for filename, data in files.items()},
+        }))
+        if for_update:
+            identity.untouched().write_text(name)
+        with unittest.mock.patch.multiple(identity, settings=unittest.mock.DEFAULT,
+                                         compose=unittest.mock.DEFAULT, database=unittest.mock.DEFAULT,
+                                         remember=unittest.mock.DEFAULT, start=unittest.mock.DEFAULT,
+                                         addresses=unittest.mock.DEFAULT, web_server_part=unittest.mock.DEFAULT,
+                                         operator=unittest.mock.DEFAULT) as mocks, unittest.mock.patch("builtins.print"):
+            mocks["settings"].return_value = {"host": host}
+            mocks["web_server_part"].return_value = "fixture"
+            identity.restore(identity.argparse.Namespace(folder=str(folder)))
+            if for_update:
+                mocks["operator"].assert_not_called()
+            else:
+                mocks["operator"].return_value.assert_called_once_with(
+                    f"/{identity.SPACE}/logout-all", method="POST", expected=(200, 204))
+        return json.loads(identity.state("admin/watchers.json").read_text()), saved
+
+    def test_old_restore_ends_phone_news_keys(self):
+        restored, _ = self.restored_news(False)
+        self.assertEqual(restored, [])
+
+    def test_untouched_update_preserves_phone_news_keys(self):
+        restored, saved = self.restored_news(True)
+        self.assertEqual(restored, saved)
 
 if __name__ == "__main__":
     unittest.main()

@@ -137,7 +137,7 @@ func byName(roles []map[string]any) map[string]map[string]any {
 }
 
 func (a *admin) everything(ctx context.Context, s *sittingHere) (any, error) {
-	people, err := a.record.look(ctx, a.engine)
+	people, err := a.look(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -490,6 +490,9 @@ func (a *admin) startOver(ctx context.Context, s *sittingHere, w wish) (any, err
 	if err != nil {
 		return nil, err
 	}
+	if err := a.forgetWatchersOf(h.ID); err != nil {
+		return nil, errHalf
+	}
 	return a.handOver(h, word), a.finish(ctx, h.ID, startedOver, s, nil)
 }
 
@@ -524,6 +527,9 @@ func (a *admin) protect(ctx context.Context, s *sittingHere, w wish) (any, error
 		return nil, err
 	}
 	if h, err = a.engine.human(ctx, h.ID); err != nil {
+		return nil, errHalf
+	}
+	if err := a.forgetWatchersOf(h.ID); err != nil {
 		return nil, errHalf
 	}
 	if err := a.finish(ctx, h.ID, protected, s, func(one *change) { one.About = c.Kind }); err != nil {
