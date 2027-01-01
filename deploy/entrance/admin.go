@@ -579,6 +579,19 @@ func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (a
 	return one.do(a, ctx, s, wanted)
 }
 
+// look shares the administrator's mutation lock. Otherwise the background or
+// a second browser can see a newly created account between the engine change
+// and finish's durable audit entry and snapshot, and call it unexplained.
+// A failed mutation still releases the lock so the next look reports it.
+func (a *admin) look(ctx context.Context) ([]*human, error) {
+	a.working.Lock()
+	defer a.working.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return a.record.look(ctx, a.engine)
+}
+
 // --- Starting -----------------------------------------------------------------
 
 func prefixes(text string) (found []netip.Prefix, err error) {
@@ -622,7 +635,7 @@ func runAdmin() {
 	go func() {
 		for wrong := false; ; time.Sleep(lookEach) {
 			ctx, stop := context.WithTimeout(context.Background(), time.Minute)
-			_, err := a.record.look(ctx, a.engine)
+			_, err := a.look(ctx)
 			stop()
 			if err != nil && !wrong {
 				log.Print("cannot look for changes: ", err) // Never names anybody.
