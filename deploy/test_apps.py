@@ -144,7 +144,7 @@ class Engine:
             name = path.split("=")[1]
             return [{"id": name, "clientId": name, "enabled": True, "attributes": dict(self.clients[name])}] if name in self.clients else []
         if path.startswith("/users?first="):
-            return [{"id": name, "username": name} for name in self.people] if "first=0&" in path else []
+            return [{"id": name, "username": name, "requiredActions": []} for name in self.people] if "first=0&" in path else []
         if path.startswith("/users?"):
             name = identity.urllib.parse.parse_qs(path.split("?")[1])["username"][0]
             return [{"id": name, "username": name}] if name in self.people else []
@@ -154,6 +154,8 @@ class Engine:
 
     def __call__(self, path, payload=None, method=None, expected=(200,)):
         parts = path.split("/")[2:]
+        if parts == ["paused"]:
+            return '{"disabled": false}'
         if parts[0] == "users" and parts[2] == "logout":
             self.out.append(parts[1])
         elif parts[0] == "users":
@@ -221,6 +223,8 @@ class Chosen(unittest.TestCase):
         self.assertEqual(engine.steps, [])
         self.assertIn("still open to everybody", self.do(engine, "disallow", name="casey"), "no promise that nothing keeps")
         self.assertIn("still open to everybody", self.do(engine, "allow", name="casey"))
+        with unittest.mock.patch.multiple(identity, methods=lambda *_: ([], {}, 0), pause_of=lambda _: "/x/paused", first_password=lambda *_: 1):
+            self.assertEqual(self.do(engine, "people", ids=False).count("GoreeCloud Notify: like everybody"), 2, "it says no, although they get in")
 
         self.assertIn("Done.", self.do(engine, "restrict"))
         self.assertEqual(engine.steps, ["restart", "give", "give", "record", "my account"], "nobody may lose it for a moment")

@@ -1470,15 +1470,17 @@ def unschedule():
 
 def people(args=None):
     admin = operator()
-    limited = {app["title"]: (app, live[0]["id"]) for app in approved_apps().values() if "roles" in app and (live := admin.get("/clients?clientId=" + people_client(app)))}
+    limited = {app["title"]: (app, live[0]) for app in approved_apps().values() if "roles" in app and (live := admin.get("/clients?clientId=" + people_client(app)))}
     for person in everyone(admin):
         _, passkeys, codes = methods(admin, f"/{SPACE}/users/{person['id']}")
         notes = ["paused"] * json.loads(admin(pause_of(person)))["disabled"] + ["still setting up"] * bool(person["requiredActions"])
         notes += ["first password has ended, start-over makes a new one"] * (first_password(admin, person) is None)
         print(f"{person['username']}: {''.join(n + '; ' for n in notes)}passkeys: {', '.join(passkeys.values()) or 'none'}; recovery codes left: {codes}", end="")
         for title, (app, client) in limited.items():
-            held = {r["name"] for r in json.loads(admin(f"/{SPACE}/users/{person['id']}/role-mappings/clients/{client}"))}
+            held = {r["name"] for r in json.loads(admin(f"/{SPACE}/users/{person['id']}/role-mappings/clients/{client['id']}"))}
             as_what = [what for what, role in app["roles"].items() if role in held]
+            if by_choice(app) and not is_closed(client):
+                as_what = ["like everybody"]
             print(f"; {title}: {', '.join(as_what) or 'no'}", end="")
         print(f"; ID: {person['id']}" if args and args.ids else "")
 

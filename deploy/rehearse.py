@@ -1463,7 +1463,7 @@ def check_chosen_people(web, on, device):
         nonlocal held
         status, answer = token(grant_type="refresh_token", refresh_token=held["refresh_token"])
         held = answer if status == 200 else held
-        return status if status == 200 else (status, answer["error"])
+        return status if status == 200 else (status, answer["error"], answer.get("error_description"))
 
     def active():
         proof = identity.run(identity.HOME / "bin/client-key", "proof", "--key", key, "--client", api, "--issuer", f"https://{HOST}{AT}").strip()
@@ -1474,7 +1474,7 @@ def check_chosen_people(web, on, device):
         return json.loads(body)["active"]
 
     def says(name):
-        return re.search(rf"^{name}: .*; GoreeCloud Notify: (\w+)", tool("people"), re.M)[1]
+        return re.search(rf"^{name}: .*; GoreeCloud Notify: ([\w ]+)", tool("people"), re.M)[1]
 
     on.ask("open", who, like=device)
     status, held = trade(sign_in())
@@ -1483,7 +1483,7 @@ def check_chosen_people(web, on, device):
     said = tool("restrict", "notify")
     count = len(list(identity.everyone(identity.operator())))
     assert count > 1 and f"{count} people have an account now and would keep it" in said and "Nothing has changed" in said, said
-    assert says("alex") == "no" and docker("inspect", "-f", "{{.State.StartedAt}}", f"{identity.PROJECT}-identity-1") == began
+    assert says("alex") == says("casey") == "like everybody" and docker("inspect", "-f", "{{.State.StartedAt}}", f"{identity.PROJECT}-identity-1") == began
 
     # The phone notices nothing.
     assert "Done." in tool("restrict", "notify", "--yes")
@@ -1499,9 +1499,9 @@ def check_chosen_people(web, on, device):
     mine, roles = identity.roles_of(admin, identity.approved_apps()["notify"], alex)
     late = sign_in()
     admin(mine, method="DELETE", payload=[roles[identity.MAY_USE]], expected=(204,))
-    assert not active() and renew() == (400, "invalid_grant"), "the phone still gets in"
+    assert not active() and renew() == (400, "invalid_grant", "Application access denied"), "the phone still gets in"
     status, answer = trade(late)
-    assert (status, answer.get("error")) == (400, "invalid_grant"), (status, sorted(answer))
+    assert (status, answer.get("error"), answer.get("error_description")) == (400, "invalid_grant", "Application access denied"), (status, sorted(answer))
     turned_away()
     turned_away(prompt="none")
     on.visit(who)

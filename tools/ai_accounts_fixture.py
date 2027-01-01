@@ -19,7 +19,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "integrations/oidc"), str(ROOT / "deploy")]
-from identity import app_records, approved_apps
+from identity import MAY_USE, app_records, approved_apps
 from service_access import build_api, build_person_client, build_scope, build_service_client
 from access_token_fixture import payload
 from shield_choices_fixture import new_key
@@ -57,7 +57,7 @@ def qualify_ai_accounts(request, new_opener, LoginForm, challenge, base, fresh_a
         return urllib.parse.urlencode({"client_id": client, "response_type": "code", "scope": scope, "redirect_uri": back,
                                        "state": state, "nonce": nonce, "code_challenge": challenge(verifier), "code_challenge_method": "S256"})
 
-    def sign_in(name, scope=BOTH, realm=MAIN, client=APP, back=RETURN):
+    def sign_in(name, scope=BOTH, realm=MAIN, client=APP, back=RETURN, refused=False):
         verifier, state, nonce = (secrets.token_urlsafe(48) for _ in range(3))
         agent = new_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         form = LoginForm()
@@ -70,7 +70,11 @@ def qualify_ai_accounts(request, new_opener, LoginForm, challenge, base, fresh_a
         location = urllib.parse.urlsplit(headers["Location"])
         assert location._replace(query="", fragment="").geturl() == back
         args = urllib.parse.parse_qs(location.query)
-        assert args.get("state") == [state] and len(args.get("code", [])) == 1
+        assert args.get("state") == [state]
+        if refused:
+            assert args.get("error") == ["access_denied"] and "code" not in args, sorted(args)
+            return None
+        assert len(args.get("code", [])) == 1, args.get("error")
         return json.loads(request(endpoint(realm, "token"), data={
             "grant_type": "authorization_code", "client_id": client, "redirect_uri": back,
             "code": args["code"][0], "code_verifier": verifier}))
@@ -78,10 +82,16 @@ def qualify_ai_accounts(request, new_opener, LoginForm, challenge, base, fresh_a
     def token(*args, **kwargs):
         return sign_in(*args, **kwargs)["access_token"]
 
-    def user_path(name):
-        found = json.loads(admin(MAIN, "/users?" + urllib.parse.urlencode({"username": name, "exact": "true"})))
+    def user_path(name, realm=MAIN):
+        found = json.loads(admin(realm, "/users?" + urllib.parse.urlencode({"username": name, "exact": "true"})))
         assert len(found) == 1 and found[0]["username"] == name
         return "/users/" + urllib.parse.quote(found[0]["id"], safe="")
+
+    def may_use(name, yes=True, realm=MAIN):
+        """What the owner decides in Identity Admin. The person, the session and the tokens stay as they are."""
+        app = json.loads(admin(realm, "/clients?clientId=" + APP))[0]["id"]
+        role = json.loads(admin(realm, f"/clients/{app}/roles/{MAY_USE}"))
+        admin(realm, user_path(name, realm) + "/role-mappings/clients/" + app, payload=[role], method="POST" if yes else "DELETE", expected=204)
 
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
@@ -100,6 +110,7 @@ def qualify_ai_accounts(request, new_opener, LoginForm, challenge, base, fresh_a
             for scope in (READ, WRITE, OTHER_SERVICE):
                 admin(realm, "/client-scopes", expected=201, payload=scopes.get(scope) or build_scope(scope))
             admin(realm, "/clients", expected=201, payload=clients[APP])
+            admin(realm, "/clients/" + json.loads(admin(realm, "/clients?clientId=" + APP))[0]["id"] + "/roles", expected=201, payload={"name": MAY_USE})
             # Another app that Identity knows, but that GoreeCloud AI does not accept.
             admin(realm, "/clients", expected=201, payload={
                 **build_person_client("ai-stranger", "native", CALLBACK, [READ, WRITE, OTHER_SERVICE]), "enabled": True})
@@ -160,6 +171,12 @@ def qualify_ai_accounts(request, new_opener, LoginForm, challenge, base, fresh_a
                 self.out.close()
 
         with Server() as server:
+            # An account alone opens nothing.
+            sign_in("alex", refused=True)
+            may_use("alex")
+            sign_in("blair", refused=True)
+            may_use("blair")
+            may_use("alex", realm=OTHER)
             session = sign_in("alex")
             alex, blair = session["access_token"], token("blair")
             claims, shown = payload(alex), payload(session["id_token"])
@@ -171,6 +188,15 @@ def qualify_ai_accounts(request, new_opener, LoginForm, challenge, base, fresh_a
             assert chats(token("alex")) == [("boat", {"title": PRIVATE})], "A second phone sees the same"
             print(LABEL + "a person signs in with the reviewed phone app and saves a chat; a second phone has it, another "
                   "person has nothing, and the server learns no name.", flush=True)
+
+            may_use("blair", False)
+            ai("GET", "", blair, 401)
+            save(blair, 401)
+            sign_in("blair", refused=True)
+            assert len(chats(alex)) == 1, "Somebody else lost the app, too"
+            may_use("blair")
+            assert chats(blair) == []
+            print(LABEL + "only a person whom the owner chose gets in; taking the app away stops the next request, and nobody else's.", flush=True)
 
             reader = token("alex", "openid " + READ)
             assert chats(reader) and save(reader, 403, "second") and len(chats(alex)) == 1
