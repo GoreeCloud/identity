@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingEnd="14dp" android:orientation="vertical" android:gravity="center_horizontal">
+    <FrameLayout android:layout_width="62dp" android:layout_height="65dp">
+        <ImageView android:id="@+id/arch" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/print_arch_lit" android:importantForAccessibility="no"/>
+        <ImageView android:id="@+id/stem0" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/print_0_lit" android:importantForAccessibility="no"/>
+        <ImageView android:id="@+id/stem1" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/print_1_lit" android:importantForAccessibility="no"/>
+        <ImageView android:id="@+id/stem2" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/print_2_lit" android:importantForAccessibility="no"/>
+        <ImageView android:id="@+id/stem3" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/print_3_lit" android:importantForAccessibility="no"/>
+        <ImageView android:id="@+id/stem4" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/print_4_lit" android:importantForAccessibility="no"/>
+    </FrameLayout>
+</LinearLayout>

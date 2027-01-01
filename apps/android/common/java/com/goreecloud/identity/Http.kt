@@ -7,6 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.nio.ByteBuffer
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -19,10 +20,10 @@ import org.json.JSONTokener
 internal class Trouble(val code: String, message: String, cause: Throwable? = null) : Exception(message, cause)
 internal fun fail(code: String, message: String, cause: Throwable? = null): Nothing = throw Trouble(code, message, cause)
 
-private const val MOST = 1024 * 1024
+private const val MOST = 4 * 1024 * 1024
 
 internal class Ask(val method: String, val url: URI, val headers: Map<String, String> = emptyMap(), val body: ByteArray? = null)
-internal class Answer(val status: Int, val type: String?, val body: ByteArray = byteArrayOf())
+internal class Answer(val status: Int, val type: String?, val body: ByteArray = byteArrayOf(), val cookies: List<String> = emptyList(), val location: String? = null)
 /** One request. IOException stands for "no complete answer". */
 internal fun interface Http { @Throws(IOException::class) fun send(ask: Ask): Answer }
 
@@ -55,7 +56,7 @@ internal class PhoneHttp : Http {
                     out.write(buffer, 0, n)
                 }
             }
-            return Answer(status, line.contentType, out.toByteArray())
+            return Answer(status, line.contentType, out.toByteArray(), line.headerFields.filterKeys { it.equals("Set-Cookie", true) }.values.flatten(), line.getHeaderField("Location"))
         } finally { line.disconnect() }
     }
 }
@@ -93,10 +94,15 @@ private fun checkStructure(text: String) {
 }
 internal fun parseObject(text: String): JSONObject {
     checkStructure(text)
-    val reader = JSONTokener(text)
-    val value = reader.nextValue()
-    if (reader.nextClean() != '\u0000' || value !is JSONObject) fail("invalid", "Invalid answer.")
-    return value
+    try {
+        val reader = JSONTokener(text)
+        val value = reader.nextValue()
+        if (reader.nextClean() != '\u0000' || value !is JSONObject) fail("invalid", "Invalid answer.")
+        return value
+    } catch (_: JSONException) {
+        // A parser message can include the original passkey response.
+        fail("invalid", "Invalid answer.")
+    }
 }
 /** A web server in between answers with a page when Identity does not. That is no answer. */
 internal fun parse(answer: Answer): JSONObject {

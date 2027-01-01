@@ -94,9 +94,10 @@ type admin struct {
 	sessions map[[32]byte]*sittingHere
 	requests *allowance
 
-	working sync.Mutex // One change at a time.
-	guides  guides
-	clients map[string]string
+	working  sync.Mutex // One change at a time.
+	guides   guides
+	watchers watchers
+	clients  map[string]string
 }
 
 var (
@@ -349,29 +350,37 @@ func (a *admin) over(s *sittingHere) bool {
 	return a.now().Sub(s.active) > adminIdle || a.now().Sub(s.began) > adminLimit
 }
 
-// still asks Identity whether this person may be here now: the account is open, it is
-// an administrator, the sign-in has not ended, and it was made with a passkey.
-func (a *admin) still(ctx context.Context, s *sittingHere) error {
+// administrator asks Identity whether this account is open and an administrator's.
+func (a *admin) administrator(ctx context.Context, person string) (*human, error) {
 	var who human
-	if err := a.engine.get(ctx, "/users/"+s.person, &who); err != nil {
-		return a.lost(err)
+	if err := a.engine.get(ctx, "/users/"+person, &who); err != nil {
+		return nil, a.lost(err)
 	}
 	client, err := a.client(ctx, adminClient)
 	if err != nil {
-		return errIdentity
+		return nil, errIdentity
 	}
 	var roles []struct {
 		Name string `json:"name"`
 	}
-	if err := a.engine.get(ctx, "/users/"+s.person+"/role-mappings/clients/"+client, &roles); err != nil {
-		return a.lost(err)
+	if err := a.engine.get(ctx, "/users/"+person+"/role-mappings/clients/"+client, &roles); err != nil {
+		return nil, a.lost(err)
 	}
 	if !who.Enabled || !slices.ContainsFunc(roles, func(one struct {
 		Name string `json:"name"`
 	}) bool {
 		return one.Name == adminRole
 	}) {
-		return errNotAllowed
+		return nil, errNotAllowed
+	}
+	return &who, nil
+}
+
+// still asks Identity whether this person may be here now: the account is open, it is
+// an administrator, the sign-in has not ended, and it was made with a passkey.
+func (a *admin) still(ctx context.Context, s *sittingHere) error {
+	if _, err := a.administrator(ctx, s.person); err != nil {
+		return err
 	}
 	var open []struct {
 		ID string `json:"id"`
@@ -495,6 +504,7 @@ type wish struct {
 	Change   string            `json:"change"`
 	Sure     bool              `json:"sure"`
 	Guide    string            `json:"guide"`
+	Key      string            `json:"key"`
 }
 
 type act struct {
@@ -506,6 +516,7 @@ var acts = map[string]act{
 	"add": {(*admin).addPerson, true}, "app": {(*admin).setApp, true}, "lost": {(*admin).lostDevice, true}, "sign-out": {(*admin).signOut, false},
 	"unpause": {(*admin).unpause, false}, "start-over": {(*admin).startOver, true}, "protect": {(*admin).protect, true}, "known": {(*admin).knownChange, false},
 	"contact": {(*admin).setContact, true}, "backup": {(*admin).wantBackup, false}, "check": {(*admin).wantCheck, false}, "guide": {(*admin).seenGuide, false},
+	"watch": {(*admin).startWatching, true},
 }
 
 func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (any, error) {
@@ -514,6 +525,9 @@ func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (a
 		if r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("Origin") != "https://"+a.host || r.Header.Get("Content-Type") != "application/json" {
 			return nil, errRequest
 		}
+	}
+	if action == "news" || action == "unwatch" {
+		return a.withKey(r, action)
 	}
 	s, err := a.who(r)
 	if err != nil {

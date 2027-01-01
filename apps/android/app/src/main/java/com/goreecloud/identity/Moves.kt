@@ -3,8 +3,6 @@ package com.goreecloud.identity
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -34,28 +32,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 // Identity's own movements. Each plays once and holds nothing up: the page is complete from the start.
 
-/** A value that changes over time: from each moment on, it goes to the next one with that moment's easing. */
-internal class Move(private vararg val points: Triple<Float, Float, Easing>) {
-    fun at(time: Float): Float {
-        val next = points.indexOfFirst { it.first > time }
-        if (next < 0) return points.last().second
-        if (next == 0) return points[0].second
-        val (from, a, ease) = points[next - 1]; val (to, b) = points[next]
-        return a + (b - a) * ease.transform((time - from) / (to - from))
-    }
-}
-private val EVEN = LinearEasing
 private val CURVE = CubicBezierEasing(.45f, 0f, .3f, 1f)
 private val LEAVE = CubicBezierEasing(.5f, 0f, .9f, .5f)
 private val SOFT = CubicBezierEasing(.16f, 1f, .3f, 1f)
-private infix fun Float.to(value: Float) = Triple(this, value, EVEN)
-private infix fun Triple<Float, Float, Easing>.by(ease: Easing) = copy(third = ease)
-
 /** A line, of which only a part shows: all of it at 0, nothing at 1 or -1. It comes and goes from its beginning. */
 private class Line(d: String) {
     private val whole = PathParser().parsePathString(d).toPath()
