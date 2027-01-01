@@ -1465,11 +1465,14 @@ def check_chosen_people(web, on, device):
         held = answer if status == 200 else held
         return status if status == 200 else (status, answer["error"], answer.get("error_description"))
 
+    # Docker restarted since the web server began, and may have given it another address there.
+    services = docker("inspect", WEB, "--format", '{{(index .NetworkSettings.Networks "' + identity.SERVICES + '").IPAddress}}')
+
     def active():
         proof = identity.run(identity.HOME / "bin/client-key", "proof", "--key", key, "--client", api, "--issuer", f"https://{HOST}{AT}").strip()
         status, _, body = web.ask(asset + "token/introspect", "POST", urllib.parse.urlencode({
             "token": held["access_token"], "client_id": api, "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", "client_assertion": proof}),
-            {"Content-Type": "application/x-www-form-urlencoded"}, web.services)
+            {"Content-Type": "application/x-www-form-urlencoded"}, services)
         assert status == 200, (status, body[:300])
         return json.loads(body)["active"]
 
