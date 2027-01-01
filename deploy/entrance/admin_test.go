@@ -28,6 +28,7 @@ import (
 
 // office answers the way Identity's administration interface does, for made-up people.
 type office struct {
+	without     map[string]bool // Apps that are not registered now.
 	mu          sync.Mutex
 	people      map[string]map[string]any
 	held        map[string][]map[string]any
@@ -90,6 +91,10 @@ func (o *office) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	switch {
+	case path == "/clients" && o.without[r.URL.Query().Get("clientId")]:
+		answer([]any{})
+	case len(parts) > 4 && parts[2] == "role-mappings" && o.without[strings.TrimPrefix(parts[4], "id-of-")]:
+		w.WriteHeader(http.StatusNotFound)
 	case path == "/clients":
 		answer([]any{map[string]string{"id": "id-of-" + r.URL.Query().Get("clientId")}})
 	case path == "/clients/id-of-news-app/roles":
@@ -431,6 +436,27 @@ func TestHeavyStepsNeedAFreshPasskey(t *testing.T) {
 		d.want(403, "sign-in-again", d.ask("POST", "/api/"+one, `{}`, nil))
 	}
 	d.want(200, "true", d.ask("POST", "/api/sign-out", `{"id":"`+sam+`"}`, nil))
+}
+
+func TestAnAppThatIsNotHere(t *testing.T) {
+	d := newDesk(t)
+	d.admin.apps = append(d.admin.apps, offered{Name: "news", Title: "News", Client: "news-app", Roles: map[string]string{"user": "identityUse"}})
+	d.office.without = map[string]bool{"news-app": true}
+	d.signIn(alex)
+	look := func(wanted bool) {
+		t.Helper()
+		w := d.ask("GET", "/api/everything", "", nil)
+		d.want(200, `"title":"Files"`, w)
+		if strings.Contains(w.Body.String(), `"title":"News"`) != wanted || strings.Contains(w.Body.String(), `"news":""`) != wanted {
+			t.Fatal("News: wanted ", wanted, w.Body.String())
+		}
+	}
+	look(false)
+	// It registers itself and goes again while this program runs.
+	delete(d.office.without, "news-app")
+	look(true)
+	d.office.without["news-app"] = true
+	look(false)
 }
 
 func TestPerPersonAppAccess(t *testing.T) {
