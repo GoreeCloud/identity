@@ -3,11 +3,17 @@
 Synthetic people only. Never provisions a live realm, client or account.
 """
 import base64
+from contextlib import contextmanager
+import http.client
 import json
+import os
 from pathlib import Path
 import re
 import secrets
+import socket
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 from unittest.mock import patch
@@ -27,8 +33,89 @@ ONE_CODE = re.compile(r"\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b")
 PERMISSIONS = {"mesh.read": ("Look things up", "Read what Mesh can reach"), "mesh.act": ("Make changes", "Only what you have already allowed")}
 
 
+@contextmanager
+def mesh_gateway_check(binary, cert, issuer, introspection, secret, subject):
+    """Run the exact pinned Gateway on a private socket, against this synthetic Identity."""
+    parsed = urllib.parse.urlsplit(issuer)
+    assert parsed.scheme == "https" and parsed.hostname in {"localhost", "127.0.0.1"}
+    assert introspection == issuer + "/protocol/openid-connect/token/introspect"
+    binary = Path(binary).resolve(strict=True)
+    cert = Path(cert).resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="identity-mesh-") as directory:
+        folder = Path(directory)
+        sock, credential, config = folder / "mesh.sock", folder / "client.secret", folder / "mesh.json"
+        credential.touch(mode=0o600, exist_ok=False)
+        credential.write_text(secret + "\n", encoding="utf-8")
+        config.touch(mode=0o600, exist_ok=False)
+        config.write_text(json.dumps({
+            # No real tools or grants. The Gateway can start only this inert local program.
+            "services": [{"name": "fixture", "command": ["/bin/false"], "env": [], "tools": {}}],
+            "http": {"listen": "unix:" + str(sock), "resource": "https://mesh.example.org/mcp",
+                     "issuer": issuer, "introspection_url": introspection, "client_id": CLIENT,
+                     "client_secret_file": str(credential), "subject": subject, "scope": "mesh.read",
+                     "act_scope": "mesh.act", "require_mfa": True, "mfa_days": 14,
+                     "mfa_file": str(folder / "sign-ins.json")},
+        }), encoding="utf-8")
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(folder), "SSL_CERT_FILE": str(cert),
+               "SSL_CERT_DIR": str(folder)}
+        process = subprocess.Popen([str(binary), "-config", str(config), "-http"], cwd=folder, env=env,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 12
+            while not sock.is_socket():
+                assert process.poll() is None, "Mesh Gateway exited before opening its fixture socket"
+                assert time.monotonic() < deadline, "Mesh Gateway did not open its fixture socket"
+                time.sleep(0.05)
+
+            class LocalHTTP(http.client.HTTPConnection):
+                def connect(self):
+                    self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    self.sock.settimeout(self.timeout)
+                    self.sock.connect(str(sock))
+
+            def ask(method, path, body=None, headers=None):
+                c = LocalHTTP("mesh.example.org", timeout=10)
+                try:
+                    c.request(method, path, body, headers or {})
+                    response = c.getresponse()
+                    raw = response.read(65537)
+                    assert len(raw) <= 65536, "Oversized fixture reply"
+                    return response.status, raw
+                finally:
+                    c.close()
+
+            status, raw = ask("GET", "/.well-known/oauth-protected-resource/mcp")
+            assert status == 200 and json.loads(raw)["authorization_servers"] == [issuer]
+            version = "2026-07-28"
+            frame = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list",
+                                "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": version,
+                                                     "io.modelcontextprotocol/clientCapabilities": {}}}})
+            def answer(token):
+                status, raw = ask("POST", "/mcp", frame, {
+                    "Authorization": "Bearer " + token, "Content-Type": "application/json",
+                    "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": version,
+                    "Mcp-Method": "tools/list"})
+                if status == 200:
+                    result = json.loads(raw)
+                    assert result.get("id") == 1 and "tools" in result.get("result", {}), "No real tool-list reply"
+                return status
+
+            yield answer
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
 def qualify_assistant(request, base, challenge, fresh_admin, cert, service_check=None, more=None, look=None):
-    """service_check(issuer, secret, subject) yields a function that gives a real service's answer to a token."""
+    """service_check(issuer, introspection, secret, subject) yields a function that gives a real service's answer to a token."""
+    binary = os.environ.get("IDENTITY_CI_MESH_GATEWAY")
+    if binary and service_check is None:
+        service_check = lambda issuer, introspection, secret, subject: mesh_gateway_check(binary, cert, issuer, introspection, secret, subject)
     site = base.replace("127.0.0.1", "localhost")
     endpoint = "/realms/" + SPACE + "/protocol/openid-connect/"
     secret = secrets.token_urlsafe(48)
