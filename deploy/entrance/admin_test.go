@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -510,6 +511,67 @@ func TestLookDoesNotRaceAdminCreation(t *testing.T) {
 	}
 	if kinds := d.kinds(); !slices.Contains(kinds, "created unknown") || len(kinds) != 2 {
 		t.Fatal("an unexplained creation was not recorded", kinds)
+	}
+}
+
+// A browser can spend time sending a request, then wait for the shared audit
+// lock. It must not hold on to a session or role that no longer authorizes it.
+type pausedRequest struct {
+	io.Reader
+	read, release chan struct{}
+	once          sync.Once
+}
+
+func (p *pausedRequest) Read(out []byte) (int, error) {
+	p.once.Do(func() { close(p.read); <-p.release })
+	return p.Reader.Read(out)
+}
+
+func TestAuthorizationIsCheckedAfterAuditWait(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		change func(*office)
+		status int
+		reason string
+	}{
+		{"role removed", func(o *office) { o.roles[alex+" id-of-"+adminClient] = nil }, 403, "not-allowed"},
+		{"session ended", func(o *office) { o.sessions[alex] = nil }, 401, "sign-in"},
+		{"passkey no longer fresh", func(o *office) { o.at = o.at.Add(adminFresh + time.Second) }, 403, "sign-in-again"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newDesk(t)
+			d.signIn(alex)
+			body := &pausedRequest{Reader: strings.NewReader(`{"username":"robin","first":"Robin","last":"Morgan","email":"robin@example.org"}`),
+				read: make(chan struct{}), release: make(chan struct{})}
+			d.admin.working.Lock()
+			var once sync.Once
+			unblock := func() { once.Do(func() { close(body.release); d.admin.working.Unlock() }) }
+			defer unblock()
+			done := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				done <- d.ask("POST", "/api/add", "", func(r *http.Request) {
+					r.Body = io.NopCloser(body)
+				})
+			}()
+			select {
+			case <-body.read:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the browser could not send its request while an audit held the lock")
+			}
+			d.office.mu.Lock()
+			c.change(d.office)
+			d.office.mu.Unlock()
+			unblock()
+			select {
+			case response := <-done:
+				d.want(c.status, c.reason, response)
+			case <-time.After(5 * time.Second):
+				t.Fatal("the request did not finish")
+			}
+			if len(d.office.calls) != 0 || d.office.people["new-robin-0000"] != nil {
+				t.Fatal("a request changed Identity after its authorization ended", d.office.calls)
+			}
+		})
 	}
 }
 
