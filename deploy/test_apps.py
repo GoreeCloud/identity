@@ -248,6 +248,44 @@ class Chosen(unittest.TestCase):
         self.assertEqual((engine.clients["notify-android"], engine.roles["notify-android"], engine.held["alex", "notify-android"]), ({"other": "stays"}, set(), set()))
         self.assertIn("Nothing to change", self.do(engine, "restrict", undo=True))
 
+    def test_a_half_finished_record_lets_nobody_in_and_can_be_finished(self):
+        engine = Engine("alex", notify_android=dict(identity.ONLY_CHOSEN))
+        self.assertIn("is not finished", self.do(engine, "allow", name="alex"))
+        self.assertIn("is not finished", self.do(engine, "disallow", name="alex"))
+        self.assertIn("Nobody gets into", self.do(engine, "restrict", yes=False))
+        self.assertEqual(engine.steps, [])
+        self.assertIn("Done.", self.do(engine, "restrict"))
+        self.assertEqual((engine.roles["notify-android"], engine.held), ({identity.MAY_USE}, {}), "nobody had it, so nobody gets it")
+        self.assertIn("alex may use", self.do(engine, "allow", name="alex"))
+        self.assertIn("Nothing to change", self.do(engine, "restrict"))
+
+    def test_an_upgrade_finds_several_apps_still_open(self):
+        """My account shows the roles of apps. An app that is still open has none yet, and a half-finished one neither."""
+        own, mark = identity.ACCOUNT, identity.ONLY_CHOSEN
+        there = {own: {}, "account": {}, "ai-android": {}, "notify-android": dict(mark), "shield-web": dict(mark)}
+        roles = {"account": identity.ACCOUNT_ROLES, "notify-android": [identity.MAY_USE]}
+        held, sent = {}, []
+
+        class Admin:
+            def get(self, path):
+                parts = path.strip("/").split("/")
+                if path == "/clients":
+                    return [{"id": name, "clientId": name, "attributes": attributes} for name, attributes in there.items()]
+                if parts[2] == "roles":
+                    return [{"name": role} for role in roles.get(parts[1], ())]
+                return [{"name": role} for role in held.get(parts[4], ())]
+
+            def __call__(self, path, payload=None, method=None, expected=None):
+                sent.append((path.split("/")[-1], [role["name"] for role in payload]))
+                held.setdefault(path.split("/")[-1], set()).update(role["name"] for role in payload)
+        admin = Admin()
+        with unittest.mock.patch.object(identity, "unlike", lambda *_: []):
+            identity.put_own(admin, own, {})
+        self.assertEqual(sorted(sent), [("account", sorted(identity.ACCOUNT_ROLES)), ("notify-android", [identity.MAY_USE])])
+        _, wanted, has = identity.account_roles(admin, own)
+        self.assertNotIn("ai-android", wanted, "check asks for restrict, not for this")
+        self.assertNotEqual(wanted, has, "the half-finished one is still reported")
+
     def test_what_is_refused(self):
         engine = Engine("alex", notify_android={})
         self.assertIn("too old: it would let everybody in", self.do(engine, "restrict", knows=False))

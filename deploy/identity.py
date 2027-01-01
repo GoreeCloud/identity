@@ -454,7 +454,8 @@ def own_records():
 def account_roles(admin, own):
     """The roles that such a token may carry, by client: looking after oneself, and the person's own roles in apps."""
     clients = {c["clientId"]: c for c in admin.get("/clients")}
-    wanted = {"account": set(ACCOUNT_ROLES), **{people_client(app): set(app["roles"].values()) for app in approved_apps().values() if "roles" in app and people_client(app) in clients}}
+    wanted = {"account": set(ACCOUNT_ROLES), **{people_client(app): set(app["roles"].values()) for app in approved_apps().values()
+                                                    if "roles" in app and people_client(app) in clients and (not by_choice(app) or is_closed(clients[people_client(app)]))}}
     mine = clients.get(own)
     held = {name: {r["name"] for r in admin.get(f"/clients/{mine['id']}/scope-mappings/clients/{c['id']}")} for name, c in clients.items()} if mine else {}
     return clients, wanted, {name: roles for name, roles in held.items() if roles}
@@ -489,7 +490,7 @@ def put_own(admin, own, record):
         roles = {r["name"]: r for r in admin.get(f"/clients/{clients[name]['id']}/roles")}
         if surplus := held.get(name, set()) - wanted.get(name, set()):
             admin(at + where, method="DELETE", payload=[roles[r] for r in sorted(surplus)], expected=(204,))
-        if missing := wanted.get(name, set()) - held.get(name, set()):
+        if missing := (wanted.get(name, set()) - held.get(name, set())) & set(roles):
             admin(at + where, payload=[roles[r] for r in sorted(missing)], expected=(204,))
 
 
@@ -829,12 +830,18 @@ def engine_turns_away():
                "/opt/identity/lib/lib/main/org.keycloak.keycloak-services-*.jar && echo yes", check=False).strip() == "yes"
 
 
+def may_use_role(admin, client, make=False):
+    """What a person needs for this app. None when it is not there."""
+    mine = f"/clients/{client}/roles"
+    if not (found := [r for r in admin.get(mine) if r["name"] == MAY_USE]) and make:
+        admin("/" + SPACE + mine, payload={"name": MAY_USE}, expected=(201,))
+        found = [r for r in admin.get(mine) if r["name"] == MAY_USE]
+    return found[0] if found else None
+
+
 def keep_people(admin, client):
     """Everybody who has an account now keeps an app that was open until now. Returns how many that are."""
-    at, mine = "/" + SPACE, f"/clients/{client}/roles"
-    if not any(r["name"] == MAY_USE for r in admin.get(mine)):
-        admin(at + mine, payload={"name": MAY_USE}, expected=(201,))
-    role, = [r for r in admin.get(mine) if r["name"] == MAY_USE]
+    at, role = "/" + SPACE, may_use_role(admin, client, make=True)
     here = list(everyone(admin))
     for person in here:
         admin(f"{at}/users/{person['id']}/role-mappings/clients/{client}", payload=[role], expected=(204,))
@@ -1151,7 +1158,8 @@ def restrict(args):
     web = people_client(app)
     if not (found := admin.get("/clients?clientId=" + web)):
         fail(f"{app['title']} is not connected")
-    if is_closed(found[0]) != args.undo:
+    closed = is_closed(found[0])
+    if not closed if args.undo else closed and may_use_role(admin, found[0]["id"]):
         print("Nothing to change.")
         return
     count = len(list(everyone(admin)))
@@ -1160,21 +1168,24 @@ def restrict(args):
     else:
         if not engine_turns_away():
             fail("this Identity is too old: it would let everybody in. Install the current one first")
-        print(f"{app['title']} would be only for people whom you choose. {count} {'person has' if count == 1 else 'people have'} an account now and would keep it. A new person would not have it.")
+        print(f"Nobody gets into {app['title']}, because its record is not finished. Afterwards you can choose who may use it." if closed else
+              f"{app['title']} would be only for people whom you choose. {count} {'person has' if count == 1 else 'people have'} an account now and would keep it. A new person would not have it.")
     if not args.yes:
         print("Nothing has changed. Repeat this with --yes. Identity restarts then, and nobody can sign in for about a minute.")
         return
     with full_access() as admin:
         live, = admin.get("/clients?clientId=" + web)
         at = f"/{SPACE}/clients/{live['id']}"
-        if not args.undo:
+        if closed and not args.undo:
+            may_use_role(admin, live["id"], make=True)
+        elif not args.undo:
             keep_people(admin, live["id"])
         # The engine removes what is empty.
         admin(at, method="PUT", payload={**live, "attributes": {**live["attributes"], **(dict.fromkeys(ONLY_CHOSEN, "") if args.undo else ONLY_CHOSEN)}}, expected=(204,))
-        if args.undo:
-            admin(f"{at}/roles/{MAY_USE}", method="DELETE", expected=(204,))
-        else:
+        if not args.undo:
             put_account(admin)
+        elif may_use_role(admin, live["id"]):
+            admin(f"{at}/roles/{MAY_USE}", method="DELETE", expected=(204,))
     live, = operator().get("/clients?clientId=" + web)
     if is_closed(live) == args.undo:
         fail("PROBLEM: the change was not kept")
@@ -1204,6 +1215,8 @@ def allow(args, wanted=None):
     mine, roles = found
     if by_choice(app) and not is_closed(admin.get("/clients?clientId=" + people_client(app))[0]):
         fail(f"{app['title']} is still open to everybody with an account. Change that first: restrict {args.app}")
+    if by_choice(app) and MAY_USE not in roles:
+        fail(f"the record of {app['title']} is not finished, and nobody gets in. Finish it first: restrict {args.app}")
     wanted = {app["roles"]["admin" if args.admin else "user"]} if wanted is None else wanted
     held = {r["name"] for r in json.loads(admin(mine))}
     if held == wanted:

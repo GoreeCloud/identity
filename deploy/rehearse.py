@@ -1341,6 +1341,8 @@ def check_phone_app(keys):
     public = json.loads((Path(keys) / "shield-api.json").read_text())
     scopes, clients = identity.app_records(identity.approved_apps()["notify"], None, {"notify-api": public})
     del clients["notify-api"]["name"]
+    # Its own installer does not know who may use it.
+    clients["notify-android"]["attributes"] = {n: v for n, v in clients["notify-android"]["attributes"].items() if n not in identity.ONLY_CHOSEN}
     sender = {**build_service_client("a-server", ["notify.events.publish"]), "name": "A server", "enabled": True}
     space = "/" + identity.SPACE
     with identity.full_access() as admin:
@@ -1348,6 +1350,9 @@ def check_phone_app(keys):
             admin(space + "/client-scopes", payload=record, expected=(201,))
         for record in (*clients.values(), sender):
             admin(space + "/clients", payload=record, expected=(201,))
+    tool("check", refused="restrict notify")
+    tool("restrict", "notify", "--yes")
+    with identity.full_access() as admin:
         assert "Apps: GoreeCloud Notify on the phone, as com.goreecloud.notify (senders: A server)" in tool("check")
         # A sender that could also read is not a sender any more.
         own, = admin.get("/clients?clientId=a-server")
@@ -1455,6 +1460,8 @@ def check_chosen_people(web, on, device):
     settle()
     tool("check", refused="GoreeCloud Notify is open to everybody with an account: restrict notify")
     tool("disallow", "casey", "notify", refused="still open to everybody")
+    tool("update-rules")  # Every upgrade runs this first, while such apps are still open.
+    settle()
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
 
