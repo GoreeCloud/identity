@@ -210,7 +210,7 @@ func (a *admin) news(ctx context.Context, key string) (any, error) {
 		}
 		return nil, err
 	}
-	people, err := a.record.look(ctx, a.engine)
+	people, err := a.look(ctx)
 	if err != nil {
 		return nil, err
 	}
