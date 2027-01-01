@@ -688,6 +688,12 @@ def check_admin(web, on, owner, name):
 
     def go(who, path=""):
         on.ask("go", who, url="about:blank")
+        # CDP navigation can return before the previous document is gone.
+        # A passkey button from the previous login is not a new request.
+        end = time.monotonic() + 10
+        while on.ask("wait", who, selector="html", seconds=2).get("url") != "about:blank":
+            assert time.monotonic() < end, "the previous browser page did not close"
+            time.sleep(0.1)
         on.ask("go", who, url=f"{admin}/{path}")
 
     def sees(who, wants):
@@ -699,9 +705,21 @@ def check_admin(web, on, owner, name):
 
     def passkey(who):
         go(who, "sign-in?again=1")
-        # A device may offer its passkey by itself, and then the button is gone before anybody can press it.
-        if "timeout" not in on.ask("wait", who, selector=PASSKEY_BUTTON, seconds=4):
-            on.service.ask({"do": "press", "name": who, "selector": PASSKEY_BUTTON, "fields": {}})
+        # The real page can offer a passkey automatically. Let that request
+        # finish before making a competing click on the same challenge.
+        if "timeout" in on.ask("wait", who, selector=PASSKEY_BUTTON, seconds=4):
+            return
+        until = time.monotonic() + 3
+        idle = "body:not(.opening) " + PASSKEY_BUTTON
+        while time.monotonic() < until:
+            if not on.ask("has", who, selector=idle)["found"]:
+                return
+            time.sleep(0.15)
+        pressed = on.service.ask({"do": "press", "name": who, "selector": idle, "fields": {}})
+        if "error" in pressed:
+            # A navigation racing this last check may remove the button.
+            # The caller still requires the precise denial or welcome page.
+            assert not on.ask("has", who, selector=idle)["found"], pressed
 
     tool("admin", ADMIN_HOST, refused="name the private network")
     tool("admin", ADMIN_HOST, "--network", "0.0.0.0/0", refused="never opens to the internet")

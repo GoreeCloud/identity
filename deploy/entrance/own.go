@@ -165,7 +165,7 @@ func (a *admin) ownAnswer(ctx context.Context, token, id, mine string) (any, err
 		}
 	}
 	// The newest change may be seconds old.
-	if _, err := a.record.look(ctx, a.engine); err != nil {
+	if _, err := a.look(ctx); err != nil {
 		return nil, errIdentity
 	}
 	list, began := a.record.own(person)
