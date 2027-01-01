@@ -4,7 +4,7 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "GoreeCloudIdentity"
-include(":app")
+include(":app", ":admin")
 includeBuild("../../third_party/gc-ui/android/material3-expressive") {
     dependencySubstitution {
         substitute(module("com.goreecloud.ui:android-expressive")).using(project(":gc-ui-compose"))

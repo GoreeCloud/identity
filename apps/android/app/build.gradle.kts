@@ -20,7 +20,10 @@ android {
         buildConfigField("String", "DEFAULT_SERVER", "\"$identityServer\"")
     }
     // The invented server is for the tests and for looking at the screens. It is in no release.
-    sourceSets { getByName("debug") { kotlin.directories += "src/shared" } }
+    sourceSets {
+        getByName("main") { kotlin.directories += "../common/java"; res.directories += "../common/res" }
+        getByName("debug") { kotlin.directories += "src/shared" }
+    }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

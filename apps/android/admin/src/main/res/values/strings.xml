@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Identity Admin</string>
+    <string name="channel">Changes to accounts</string>
+    <string name="widget_door">At the door</string>
+    <string name="widget_door_about">Shows if anything needs you</string>
+    <string name="widget_people">People</string>
+    <string name="widget_people_about">Shows whose account is complete</string>
+    <string name="widget_health">Health</string>
+    <string name="widget_health_about">Shows if the server is in order, and the last backup</string>
+</resources>

@@ -105,7 +105,7 @@ const answerDirectly = own => async options => {
     const digest = async data => new Uint8Array(await crypto.subtle.digest("SHA-256", data));
     const text = new TextEncoder(), count = new Uint8Array(4);
     new DataView(count.buffer).setUint32(0, own.signCount + 1);
-    const clientDataJSON = text.encode(JSON.stringify({ type: "webauthn.get", challenge: url(options.publicKey.challenge), origin: location.origin, crossOrigin: false }));
+    const clientDataJSON = text.encode(JSON.stringify({ type: "webauthn.get", challenge: url(options.publicKey.challenge), origin: own.origin ?? location.origin, crossOrigin: false }));
     const authenticatorData = new Uint8Array([...await digest(text.encode(options.publicKey.rpId)), own.flags, ...count]);
     const key = await crypto.subtle.importKey("pkcs8", bytes(own.privateKey), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
     const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new Uint8Array([...authenticatorData, ...await digest(clientDataJSON)])));
@@ -122,12 +122,13 @@ const actions = {
     // altered: a browser that uses that device's key directly and reports "present", which means
     // no fingerprint, face or PIN, "verified", or "copied", which is verified but with an old
     // use counter. Only the server is left to refuse.
+    // origin: with altered, an app on a phone that answers in place of the page, or another page.
     // catches: another address whose visits this browser only reports. It may belong to an app on a phone.
     // without: a file that does not arrive the first time, as when a phone changes its network.
     // holds: a form that this browser is about to send waits until "release", as with a slow server.
     // waits: this device asks for a finger, and answers only after "touch".
     // silent: the first request for a new passkey gets no answer at all, as with some password apps.
-    async open({ name, device = false, like, altered, silent = false, catches, without, holds = false, waits = false }) {
+    async open({ name, origin, device = false, like, altered, silent = false, catches, without, holds = false, waits = false }) {
         const { browserContextId } = await send("Target.createBrowserContext");
         const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
         const { sessionId: session } = await send("Target.attachToTarget", { targetId, flatten: true });
@@ -161,7 +162,7 @@ const actions = {
             const held = await pages.get(like).send("WebAuthn.getCredentials", { authenticatorId: pages.get(like).device });
             if (altered) {
                 assert.equal(held.credentials.length, 1);
-                const own = JSON.stringify({ ...held.credentials[0], signCount: altered === "copied" ? 0 : uses, flags: altered === "present" ? 1 : 5 });
+                const own = JSON.stringify({ ...held.credentials[0], origin, signCount: altered === "copied" ? 0 : uses, flags: altered === "present" ? 1 : 5 });
                 await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `navigator.credentials.get = (${answerDirectly})(${own})` });
             }
             for (const credential of held.credentials) await page.send("WebAuthn.addCredential", { authenticatorId: page.device, credential: { ...credential, signCount: uses } });

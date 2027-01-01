@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Asks for news now and then, also after the phone was restarted. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- To open the Identity app and NetBird. -->
+    <queries><package android:name="com.goreecloud.identity"/><package android:name="io.netbird.client"/></queries>
+    <application android:name="com.goreecloud.identity.AdminApp" android:allowBackup="false" android:dataExtractionRules="@xml/no_backup" android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name" android:supportsRtl="true" android:theme="@style/Admin" android:usesCleartextTraffic="false">
+        <activity android:name="com.goreecloud.identity.AdminActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <service android:name="com.goreecloud.identity.Watch" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <receiver android:name="com.goreecloud.identity.DoorWidget" android:exported="false" android:label="@string/widget_door">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_door"/>
+        </receiver>
+        <receiver android:name="com.goreecloud.identity.PeopleWidget" android:exported="false" android:label="@string/widget_people">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_people"/>
+        </receiver>
+        <receiver android:name="com.goreecloud.identity.HealthWidget" android:exported="false" android:label="@string/widget_health">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_health"/>
+        </receiver>
+    </application>
+</manifest>

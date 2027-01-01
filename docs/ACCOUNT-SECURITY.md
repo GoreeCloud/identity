@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.8 |
+| Internal document revision | rev.9 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-25T02:20:00+00:00 |
+| Last edited | 2026-12-25T22:20:00+00:00 |
 | Status | Approved by the founder on December 22, 2026; one installation with a test account; not a release |
 | Owning source | GoreeCloud/identity/docs/ACCOUNT-SECURITY.md |
 
@@ -88,6 +88,8 @@ Two people should be able to do this, so that a family is not locked out when th
 - a paused account, an unaffected account, and identical answers for unknown, wrong and paused
 - starting an account over, including refusal of the old passkey and old sessions
 - sign-in records without passwords or codes
+
+`tools/assistant_fixture.py` checks the note about a second factor, and an outside assistant that relies on it. A step of its own notes when a passkey or a recovery code was used, because the engine files a passkey under the step of the password form. A service can then refuse a sign-in without one.
 
 The browser trusts only the key of that run's own server. All other certificate checks stay on.
 
