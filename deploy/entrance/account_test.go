@@ -69,6 +69,7 @@ func (e *engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type page struct {
 	*rig
 	engine *engine
+	own    *account
 }
 
 func newPage(t *testing.T) *page {
@@ -83,7 +84,7 @@ func newPage(t *testing.T) *page {
 	}
 	own.now = r.now
 	r.account = own
-	return &page{r, e}
+	return &page{r, e, own}
 }
 
 func (p *page) token(change map[string]any) string {

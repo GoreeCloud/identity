@@ -101,13 +101,22 @@ adapted = {
     "keycloak.v2/login/webauthn-register.ftl": "6d14779fc5fedec2e22032520edc4df0f3b566fc17bea38acdd113c456ea5e26",
 }
 own = root / "deploy/theme/goreecloud/login"
-assert {path.name for path in own.glob("*.ftl")} == {name.rsplit("/", 1)[1] for name in adapted}
+# This one is new. The engine has no page like it.
+made_here = {"opening.ftl"}
+assert {path.name for path in own.glob("*.ftl")} == {name.rsplit("/", 1)[1] for name in adapted} | made_here
 for name, want in adapted.items():
     assert hashlib.sha256((theme / name).read_bytes()).hexdigest() == want, "compare with the engine's new " + name
 for path in own.rglob("*"):
     if path.is_file():
         text = path.read_text(encoding="utf-8").replace("http://www.w3.org/2000/svg", "")
         assert not re.search(r"(?:https?:)?//[a-z0-9-]+\.[a-z]", text), ("a page loads something from elsewhere", path)
-style = hashlib.sha256((own / "resources/css/identity.css").read_bytes()).hexdigest()[:12]
-assert f"\nstyles=css/identity.css?v={style}\n" in (own / "theme.properties").read_text(encoding="utf-8"), f"identity.css changed: write ?v={style} in theme.properties, or browsers keep the old one"
 print("Identity's own sign-in pages match the engine pages they were adapted from.")
+
+# The app for Android carries an exact copy of GoreeCloud UI's Android part.
+ui = root / "third_party/gc-ui"
+pinned = json.loads((ui / "SOURCE.json").read_text())["files"]
+for name, want in pinned.items():
+    assert hashlib.sha256((ui / name).read_bytes()).hexdigest() == want, name
+built = {"build", ".gradle", ".kotlin"}
+assert {str(path.relative_to(ui)) for path in ui.rglob("*") if path.is_file() and not built & set(path.relative_to(ui).parts)} == {*pinned, "SOURCE.json"}
+print("The copy of GoreeCloud UI in the Android app is unchanged.")

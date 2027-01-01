@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 // "My account". Tokens stay in this page's memory.
 import { root, make, draw, print, arrow, named, row, button, section, lead, date, ago, show, announce, guide, tip } from "./parts.js";
+import { portrait, placing } from "./photo.js";
+import { meeting, resting } from "./moves.js";
+import * as labs from "./labs.js";
 
-const CLIENT = "identity-account", HOME = location.origin + "/account/", KEPT = "identity-account-pending";
+const CLIENT = "identity-account", HOME = location.origin + "/account/", KEPT = "identity-account-pending", MET = "identity-account-met";
+// What somebody can try in this version, see labs.js.
+const IDEAS = [];
 const space = document.documentElement.dataset.space;
-let tokens = null, me = null, notice = "";
+let tokens = null, me = null, notice = "", photo = null, chosen = null, greet = false, tries = null;
 
 // --- Building the page --------------------------------------------------------
 
 const brand = (...more) => named("GoreeCloud Identity", more);
 // A page with only a few words and what to do next.
 function short(title, lit, heading, words, ...buttons) {
-    show(title, [brand(), print(lit)], make("h1", {}, heading), words.map(lead), buttons);
+    show(title, [brand(), lit ? print(lit) : resting()], make("h1", {}, heading), words.map(lead), buttons);
     root.className = "short";
     announce([heading, ...words].join(" "));
 }
@@ -39,17 +44,25 @@ async function trade(form) {
 async function ask(action, given) {
     if (!tokens) throw Error("sign-in");
     if (Date.now() > tokens.until) await trade({ grant_type: "refresh_token", refresh_token: tokens.renew });
-    const headers = { Authorization: "Bearer " + tokens.access };
-    if (given) headers["Content-Type"] = "application/json";
-    const answer = await fetch(HOME + "api/" + action, { method: given ? "POST" : "GET", credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000), headers, body: given && JSON.stringify(given) });
+    const headers = { Authorization: "Bearer " + tokens.access }, picture = given instanceof Blob;
+    if (given) headers["Content-Type"] = picture ? "image/jpeg" : "application/json";
+    const answer = await fetch(HOME + "api/" + action, { method: given ? "POST" : "GET", credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000), headers, body: picture ? given : given && JSON.stringify(given) });
     if (answer.status === 204) return null;
+    if (answer.ok && answer.headers.get("Content-Type") === "image/jpeg") return answer.blob();
     const got = await answer.json().catch(() => ({}));
     if (!answer.ok) throw Error(got.error ?? "unavailable");
     return got;
 }
 // Something that a tip can point at, and how far from its left edge at most.
 const marked = (name, element, reach) => { if (name) element.dataset.tip = name; if (reach) element.dataset.reach = reach; return element; };
-const signOut = () => location.assign(`${space}/protocol/openid-connect/logout?` + new URLSearchParams({ client_id: CLIENT, post_logout_redirect_uri: location.origin + "/signed-out" }));
+function greeted() {
+    greet = false;
+    try { sessionStorage.setItem(MET, "1"); } catch { }
+}
+const signOut = () => {
+    sessionStorage.removeItem(MET);
+    location.assign(`${space}/protocol/openid-connect/logout?` + new URLSearchParams({ client_id: CLIENT, post_logout_redirect_uri: location.origin + "/signed-out" }));
+};
 
 // --- Pages --------------------------------------------------------------------
 
@@ -60,7 +73,7 @@ function failed(error) {
 }
 function signedOut() {
     tokens = me = null;
-    short("Signed out", [1, 0, 0, 0, 1], "You are signed out", ["Sign in again to look after your account."], button("Sign in", () => leave(), "main"));
+    short("Signed out", null, "You are signed out", ["Sign in again to look after your account."], button("Sign in", () => leave(), "main"));
 }
 async function attempt(event, work) {
     const pressed = event.currentTarget;
@@ -81,7 +94,7 @@ function home() {
     const add = kind => marked("passkey", button(own ? "Add a passkey on this device" : "Add a passkey", () => leaveFor("webauthn-register-passwordless", "added"), kind), 40);
     const again = kind => marked("codes", button("Make new codes", () => leaveFor("CONFIGURE_RECOVERY_AUTHN_CODES", "codes"), kind));
     show("My account", [
-        brand(), print(lit), make("h1", {}, complete ? `Hello, ${hello}` : `Almost there, ${hello}`), lead(words),
+        brand(), greet ? meeting(print(lit), me.name || me.username, photo) : print(lit), make("h1", {}, complete ? `Hello, ${hello}` : `Almost there, ${hello}`), lead(words),
         !own ? [add("main passkey"), make("p", { class: "under" }, "Uses your fingerprint, face or PIN")] : !complete && again("main"),
         make("nav", {}, make("a", { href: "#settings" }, "Settings"), button("Sign out", signOut, "plain")),
     ],
@@ -99,6 +112,7 @@ function home() {
             s.here ? marked(me.sessions.length === 1 && "session", make("span", { class: "now" }, "Now")) : marked(s === me.sessions.findLast(one => !one.here) && "session", button("Sign out", event => attempt(event, async () => { await ask("sign-out", { id: s.id }); notice = `Signed out: ${s.title}.`; await load(); }), "text", `Sign out ${s.title}`))))),
             me.sessions.some(s => !s.here) && button("Sign out everywhere else", event => attempt(event, async () => { await ask("sign-out-others", {}); notice = "Every other device is signed out."; await load(); }), "link")),
         me.apps.length > 0 && section("Your apps", appList()));
+    greeted();
     if (notice) announce(notice);
     notice = "";
     // The page itself says what is missing. Tips wait until nothing is.
@@ -113,6 +127,7 @@ const keep = () => { try { localStorage.setItem(tour.place, tour.at); } catch { 
 async function remembered() {
     const name = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(space + " " + me.username)));
     tour.place = "identity-tips-" + plain(name).slice(0, 12);
+    tries = labs.choices("identity-labs-" + plain(name).slice(0, 12), IDEAS);
     try { tour.at = Number(localStorage.getItem(tour.place)) || 0; } catch { }
 }
 const TIPS = [
@@ -146,6 +161,7 @@ function ready(app) {
         words: [me.apps.length ? "Your apps are ready. They let you in with your fingerprint, face or PIN." : "From now on, your fingerprint, face or PIN lets you in."], body: me.apps.length > 0 && appList(),
         does: [onward && to(`Go on to ${onward.title}`, onward.url, "main"), to("Look at my account", "#", onward ? "after" : "main")] });
     root.classList.add("lights");
+    greeted(); // Here the lines have just lit up. That is enough.
 }
 // The same steps as at the first sign-in, with what is there now. Nothing changes by itself.
 function setup(step) {
@@ -184,15 +200,62 @@ function remove(id) {
         }), "main"), back(last ? "main" : "quiet"));
 }
 
+function profile() {
+    const name = me.name || me.username, file = make("input", { type: "file", accept: "image/*", hidden: "" });
+    file.addEventListener("change", () => open(file.files[0]));
+    show("Profile", [brand(make("a", { href: "#settings", class: "done" }, "Done")), portrait(name, photo), make("h1", {}, name), make("p", { class: "lead" }, me.username),
+        make("nav", {}, make("a", { href: "#" }, "My account"), button("Sign out", signOut, "plain"))],
+        make("p", { class: "notice" }, notice),
+        me.photos && section("Profile", make("p", { class: "soft above" }, "Your photo is kept on your own GoreeCloud. For now only you see it, here and in the Identity app."),
+            make("ul", {}, row("Photo", me.photo ? `Added ${date(me.photo)}` : "None yet", make("div", { class: "both" },
+                me.photo > 0 && button("Remove", event => attempt(event, async () => { await ask("remove-photo", {}); notice = "Your photo is removed."; await load(); }), "text", "Remove photo"),
+                button(me.photo ? "Change" : "Add a photo", () => file.click(), "text", me.photo ? "Change photo" : undefined), file)), row("Name", me.name || "None"))),
+        section(me.photos ? "Used to sign in" : "About you", make("ul", {}, !me.photos && row("Name", me.name || "None"), row("Username", me.username), row("Email address", me.email || "None")),
+            make("p", { class: "soft note" }, "Is a name or address wrong? Ask the person who runs your GoreeCloud.")));
+    if (notice) announce(notice);
+    notice = "";
+}
+// The picture stays in this page until the person presses "Use this photo".
+async function open(file) {
+    if (!file) return;
+    chosen?.close();
+    chosen = null;
+    try { chosen = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch { }
+    if (!chosen || Math.min(chosen.width, chosen.height) < 64) {
+        notice = chosen ? "This picture is too small. Choose a larger one." : "This picture cannot be opened here. Choose a JPEG, PNG or WebP picture.";
+        return profile();
+    }
+    location.hash = "photo";
+}
+function place() {
+    if (!chosen || !me.photos) return void history.replaceState(null, "", HOME + "#profile"), profile();
+    const it = placing(chosen);
+    show("Place your photo", [brand(make("a", { href: "#profile", class: "done" }, "Cancel")), make("h1", {}, "Place your photo"), lead("Move it until it fits the frame.")],
+        it.frame, make("div", { class: "sizes" }, make("label", { for: "size" }, "Size"), it.size, button("Turn", it.turn)),
+        make("p", { class: "soft" }, "Where it was taken and other hidden details are removed before it is saved."),
+        button("Use this photo", event => attempt(event, async () => {
+            try { await ask("photo", await it.result()); notice = "Your new photo is saved."; } catch (error) {
+                if (error.message !== "photo") throw error;
+                notice = "This picture could not be saved. Choose another one.";
+            }
+            chosen.close();
+            chosen = null;
+            history.replaceState(null, "", HOME + "#profile");
+            await load();
+        }), "main"));
+    root.className = "place";
+}
+
+const mail = (subject, body) => `mailto:${me.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 function settings() {
-    const mail = (subject, body) => `mailto:${me.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    const line = (title, about, href, outside) => make("li", {}, make("a", { href, target: outside ? "_blank" : undefined, rel: outside ? "noopener noreferrer" : undefined },
-        make("div", {}, make("strong", {}, title), make("span", { class: "soft" }, about)), arrow()));
+    const line = (title, about, href, outside, news) => make("li", {}, make("a", { href, target: outside ? "_blank" : undefined, rel: outside ? "noopener noreferrer" : undefined },
+        make("div", {}, make("strong", {}, title), make("span", { class: "soft" }, about)), news, arrow()));
+    const [found, news] = labs.about(tries);
     const help = (title, text) => make("details", {}, make("summary", {}, title), make("p", { class: "soft" }, text));
     show("Settings", [brand(make("a", { href: "#", class: "done" }, "Done")), print([1, 1, 1, 1, 1]), make("h1", {}, "Settings")],
-        section("About you", make("ul", {}, row(me.name || me.username, "Name"), row(me.username, "Username"), row(me.email || "None", "Email address")),
-            make("p", { class: "soft note" }, "Something wrong? Ask the person who runs your GoreeCloud.")),
+        section("Profile", make("ul", {}, line(me.name || me.username, me.photos ? "Photo, name, username and email address" : "Name, username and email address", "#profile"))),
         section("AI", make("p", { class: "soft" }, "Identity has no AI feature and sends nothing to one. If that changes, you connect your own GoreeCloud AI server or OpenRouter key here. Until then it stays off.")),
+        section("GoreeCloud Labs", make("ul", {}, line("Try new ideas", found, "#labs", false, news))),
         section("Help", make("div", { class: "help" },
             help("I lost my phone", "Sign in with your password and a recovery code. Then remove the phone's passkey here. No codes left? Ask the person who runs your GoreeCloud to start your account over."),
             help("I have a new phone", "Open this page on it, sign in with your password and a recovery code, and add a passkey."),
@@ -207,10 +270,16 @@ function settings() {
         make("div", { class: "about" }, make("img", { src: "/icon.svg", alt: "", width: 64, height: 64 }), make("div", {}, make("strong", {}, "GoreeCloud Identity"), make("span", { class: "soft" }, "One you. Every app."))));
 }
 
+const lab = () => labs.open({ labs: tries, app: "Identity", picture: labs.print, brand: brand(make("a", { href: "#settings", class: "done" }, "Done")),
+    tell: me.contact && (name => mail(`GoreeCloud Labs: ${name}`, `How did it go?\n\n\nBrowser: ${navigator.userAgent}`)) });
+
 function route() {
     if (!me) return;
     const at = location.hash.slice(1);
     if (at === "settings") settings();
+    else if (at === "profile") profile();
+    else if (at === "labs") lab();
+    else if (at === "photo") place();
     else if (at === "tips") tips();
     else if (at === "setup" || at.startsWith("setup=")) setup(at.slice(6));
     else if (at === "ready" || at.startsWith("ready=")) ready(at.slice(6));
@@ -219,6 +288,8 @@ function route() {
 }
 async function load() {
     me = await ask("me");
+    // Without the photo everything else still works.
+    photo = me.photo ? await ask("photo").then(createImageBitmap).catch(() => null) : null;
     if (!tour.place) await remembered();
     route();
 }
@@ -230,10 +301,12 @@ async function begin() {
     sessionStorage.removeItem(KEPT);
     if (!back.has("code") && !back.has("error")) return leave({}, location.hash.slice(1));
     const mine = kept && back.get("state") === kept.state && Date.now() - kept.at < 45 * 60000, then = mine ? kept.then : "";
-    history.replaceState(null, "", HOME + (/^(settings|tips|remove=.*|(setup|ready)(=[a-z0-9-]+)?)$/.test(then) ? "#" + then : ""));
+    history.replaceState(null, "", HOME + (/^(settings|profile|labs|tips|remove=.*|(setup|ready)(=[a-z0-9-]+)?)$/.test(then) ? "#" + then : ""));
     if (!mine || back.has("error")) return signedOut();
     await trade({ grant_type: "authorization_code", code: back.get("code"), redirect_uri: HOME, code_verifier: kept.verifier });
     if (back.get("kc_action_status") === "success") notice = { added: "Your new passkey works from now on.", codes: "Your new codes are ready. The old ones no longer work.", password: "Your password is changed." }[then] ?? "";
+    // Once for each sign-in in this tab, not each time the page opens.
+    try { greet = !sessionStorage.getItem(MET); } catch { }
     await load();
 }
 addEventListener("hashchange", route);

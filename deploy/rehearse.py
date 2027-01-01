@@ -19,12 +19,14 @@ import shutil
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import urllib.parse
+import zlib
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -78,7 +80,8 @@ class WebServer:
 
     def __init__(self, folder):
         self.folder = folder
-        (folder / "Caddyfile").write_text(self.GLOBAL + (identity.HOME / "identity.caddy").read_text())
+        self.own = (identity.HOME / "identity.caddy").read_text()
+        (folder / "Caddyfile").write_text(self.GLOBAL + self.own)
         for name, subnet in SUBNETS.items():
             docker("network", "create", "--subnet", subnet, name)
         (folder / "Caddyfile").chmod(0o644)
@@ -105,6 +108,14 @@ class WebServer:
 
     def connect(self, address, host=HOST):
         return self.trust.wrap_socket(socket.create_connection((address, 443), 10), server_hostname=host)
+
+    def takes_over(self):
+        """Put Identity's newly generated part in the place of the earlier one, as the owner would."""
+        now, new = (self.folder / "Caddyfile").read_text(), (identity.HOME / "identity.caddy").read_text()
+        assert now.count(self.own) == 1
+        (self.folder / "Caddyfile").write_text(now.replace(self.own, new))
+        self.own = new
+        docker("exec", WEB, "caddy", "reload", "--config", "/etc/caddy/Caddyfile")
 
     def also_serves(self, part, host):
         """Add another site and reload, as the owner would. Its certificate joins the ones that the browser trusts."""
@@ -223,7 +234,7 @@ class Browsers:
         self.on(name, SIGNED_IN)
 
     def comes_back(self, name, like, limit=60):
-        """After a database crash, the engine may first answer with an error from a lost connection."""
+        """The engine itself needs some time until it answers again."""
         began, attempt = time.monotonic(), 0
         while True:
             attempt += 1
@@ -233,6 +244,24 @@ class Browsers:
             if "timeout" not in seen:
                 return print(f"     {name}: signed in at attempt {attempt}, {time.monotonic() - began:.0f}s after it was ready again", flush=True)
             assert time.monotonic() - began < limit, seen
+
+
+def hold_connections():
+    """Many ask at once, so that Identity keeps several connections to its database."""
+    admin, wrong = identity.operator(), []
+
+    def ask():
+        try:
+            for _ in range(5):
+                admin.sign_in()
+        except Exception as error:
+            wrong.append(error)
+    many = [threading.Thread(target=ask) for _ in range(12)]
+    for one in many:
+        one.start()
+    for one in many:
+        one.join()
+    assert not wrong, wrong
 
 
 def ask_entrance(path, method="GET", address="198.51.100.7", port=8080):
@@ -331,10 +360,85 @@ class MyAccount:
         return status, json.loads(body) if body else None
 
 
+def check_opening(web, on, like, who):
+    """While an app opens, the sign-in page shows that app. It only watches what the browser sends."""
+    client = identity.people_client(identity.approved_apps()["drive"])
+    record, = identity.operator().get("/clients?clientId=" + client)
+    back = next(at for at in record["redirectUris"] if at.startswith("https://"))
+    def leave(name, held=False):
+        """The checks after this one count the devices."""
+        MyAccount(web, on).open(name, "Sign out")
+        on.press(name, "button", text="Sign out")
+        on.on(name, "#kc-logout")
+        on.press(name, "#kc-logout")
+        if held:
+            on.ask("release", name)
+        assert "You are signed out" in on.on(name, "svg .s")
+    def ask_for(client, back):
+        return AT + "/protocol/openid-connect/auth?" + urllib.parse.urlencode({"client_id": client, "response_type": "code", "scope": "openid", "redirect_uri": back,
+                                                                                "code_challenge": "A" * 43, "code_challenge_method": "S256"})
+    body = web.ask(ask_for(client, back))[2]
+    assert "Opening Drive" in body and 'src="/account/icons/drive.svg"' in body and 'id="opening" hidden' in body, "the page does not know which app opens"
+    for at in re.findall(r'(?:href|src)="([^"]*(?:(?:opening[.](?:css|js)|unanswered[.]js)[?][0-9a-f]{12}|icons/drive[.]svg))"', body):
+        assert web.ask(at)[0] == 200, at
+    assert 'id="opening"' not in web.ask(ask_for(identity.ACCOUNT, f"https://{HOST}/account/"))[2], "My account greets people itself"
+
+    on.ask("open", "opens an app", like=like, catches=f"https://{DRIVE}/", holds=True, waits=True)
+    on.visit("opens an app", ask_for(client, back))
+    on.on("opens an app", PASSKEY_BUTTON)
+    on.press("opens an app", PASSKEY_BUTTON)
+    on.on("opens an app", "body.opening.asking")
+    on.press("opens an app", "main")  # Somebody changes their mind: one tap, and the page is as before.
+    assert on.ask("has", "opens an app", selector="body:not(.opening, .asking) #opening[hidden]")["found"], "the sign-in page does not come back"
+    on.press("opens an app", PASSKEY_BUTTON)  # And another try, on a fresh page.
+    on.on("opens an app", "html:not([data-old]) " + PASSKEY_BUTTON)
+    on.press("opens an app", PASSKEY_BUTTON)
+    on.on("opens an app", "body.opening.asking")
+    on.ask("touch", "opens an app")
+    on.on("opens an app", "body.opening.known #opening:not([hidden]) .ring")
+    on.ask("release", "opens an app")
+    landed = on.ask("wait", "opens an app").get("landed", "")
+    assert landed.startswith(back) and "code=" in landed, "the movement stopped a sign-in"
+    leave("opens an app", held=True)
+    # A browser that the device refuses never answers. The page notices, comes back, and still takes a late answer.
+    on.ask("open", "refused browser", like=like, catches=f"https://{DRIVE}/", waits=True)
+    on.visit("refused browser", ask_for(client, back))
+    on.on("refused browser", PASSKEY_BUTTON)
+    on.press("refused browser", PASSKEY_BUTTON)
+    on.on("refused browser", "body.opening.asking")
+    assert "did not answer" in on.ask("wait", "refused browser", selector="body:not(.opening) #noPasskey:not([hidden])", seconds=20)["text"], "the page waits in silence"
+    on.ask("touch", "refused browser")
+    assert "code=" in on.ask("wait", "refused browser").get("landed", ""), "a late answer is lost"
+    leave("refused browser")
+    # A password can be wrong. The page does not say that the app opens, and comes back complete.
+    on.ask("open", "wrong password", holds=True)
+    on.visit("wrong password", ask_for(client, back))
+    on.password("wrong password", who, "not-the-password-of-anybody")
+    on.on("wrong password", "body.opening:not(.known)")
+    on.ask("release", "wrong password")
+    on.on("wrong password", "html:not([data-old]) .refused #username")
+    assert on.ask("has", "wrong password", selector="body:not(.opening) #opening[hidden]")["found"]
+    passed("while an app opens, the sign-in page shows which one; it stops no sign-in, and a wrong password brings the page back")
+
+
 def check_account(web, on, other, word, codes, signed_in):
     """Casey looks after an account alone. The other person's account stays out of reach."""
     mine = MyAccount(web, on)
     fresh_allowance()
+    # Identity's own movement plays once after a sign-in, and never holds the page up.
+    on.ask("open", "recognized", like="casey phone")
+    on.visit("recognized", "/account/")
+    assert "Hello, Casey" in on.on("recognized", ".meet .ring"), "the page waits for the movement"
+    on.on("recognized", ".side > svg.print")
+    on.visit("recognized", "/account/")
+    on.on("recognized", ".side > svg.print")
+    assert not on.ask("has", "recognized", selector=".meet")["found"]
+    mine.press("recognized", "Sign out")
+    on.on("recognized", "#kc-logout")
+    on.press("recognized", "#kc-logout")
+    assert "You are signed out" in on.on("recognized", "svg .s")
+    passed("Identity's own movement plays once after a sign-in and does not hold up the page; signing out has its own")
+
     text = mine.open("casey phone", "Hello, Casey", "home")
     assert all(part in text for part in ("Your print is complete", "casey phone", "12 of 12 left", "This browser")) and "Your apps" not in text and "alex" not in text, text
     assert re.search(r"casey phone\s+Passkey, added", text), text
@@ -366,9 +470,19 @@ def check_account(web, on, other, word, codes, signed_in):
     settle()
     assert "Your files" not in mine.open("casey phone", "Hello, Casey")
     tool("allow", "casey", "drive")
+    check_opening(web, on, "casey phone", "casey")
     assert re.search(r"Your apps\s+Drive\s+Your files", mine.open("casey phone", "Your apps")), "the new app is missing"
     text = mine.open("casey phone", "Report a security problem", "settings", "/account/#settings")
-    assert "casey@example.invalid" in text and "One you. Every app." in text and "no AI feature" in text, text
+    assert "Casey Made-Up" in text and "One you. Every app." in text and "no AI feature" in text and re.search(r"GoreeCloud Labs\s+Try new ideas\s+Nothing to try right now", text), text
+    # Labs has nothing to try yet, says so, and remembers the one choice there is.
+    mine.open("casey phone", "Nothing to try right now", "labs", "/account/#labs")
+    on.on("casey phone", ".switch[aria-checked=true]")
+    on.press("casey phone", ".switch")
+    mine.open("casey phone", "Hello, Casey")
+    mine.open("casey phone", "Nothing to try right now", None, "/account/#labs")
+    on.on("casey phone", ".switch[aria-checked=false]")
+    text = mine.open("casey phone", "Used to sign in", "profile", "/account/#profile")
+    assert "casey@example.invalid" in text and re.search(r"Username\s+casey", text) and "None yet" in text, text
     passed("a person sees the own sign-in methods, devices and only the apps that the owner allows")
 
     # Its script does not arrive. The page still offers a way out, and that works.
@@ -516,6 +630,58 @@ def check_account(web, on, other, word, codes, signed_in):
     passed("the check notices a changed record of My account, and update-rules corrects it")
 
 
+PHONE_KEY = "5a" * 32
+
+
+def check_admin_phone(web, on, like):
+    """The admin app of the phone answers for a passkey instead of the page. Only that one app may."""
+    mark = lambda key: "android:apk-key-hash:" + base64.urlsafe_b64encode(bytes.fromhex(key)).decode().rstrip("=")
+    count = iter(range(100))
+
+    def comes_in(at=None, how="verified"):
+        fresh_allowance()
+        name = f"{like} app {next(count)}"
+        on.ask("open", name, like=like, altered=how, **({"origin": at} if at else {}))
+        on.visit(name)
+        on.on(name, PASSKEY_BUTTON)
+        on.press(name, PASSKEY_BUTTON)
+        seen = on.ask("wait", name, selector=SIGNED_IN, seconds=12)
+        on.leave(name)
+        return "timeout" not in seen
+
+    def part():
+        web.takes_over()
+        settle()
+        return web.ask("/.well-known/assetlinks.json")
+
+    tool("admin-phone", "5a5a", refused="64 characters")
+    assert web.ask("/.well-known/assetlinks.json")[0] == 404 and not comes_in(mark(PHONE_KEY)) and comes_in()
+    tool("admin-phone", ":".join(["5A"] * 32))
+    assert f"signed by {PHONE_KEY[:16]}" in tool("check")
+    status, headers, body = part()
+    assert status == 200, (status, body[:300])
+    named, = json.loads(body)
+    assert headers["Content-Type"] == "application/json" and named["target"] == {"namespace": "android_app", "package_name": "com.goreecloud.identity.admin", "sha256_cert_fingerprints": [":".join(["5A"] * 32)]}, (status, body)
+    assert comes_in(mark(PHONE_KEY)) and comes_in()
+    for at, how in ((mark("5b" * 32), "verified"), ("https://other.example", "verified"), (f"https://{HOST}.other.example", "verified"), (mark(PHONE_KEY), "present")):
+        assert not comes_in(at, how), (at, how)
+    with identity.full_access() as admin:
+        live = admin.get("")
+        for name in ("webAuthnPolicyPasswordlessExtraOrigins", "webAuthnPolicyExtraOrigins"):
+            admin("/" + identity.SPACE, method="PUT", payload={**live, name: [*live[name], "https://other.example"]}, expected=(204,))
+            assert name in identity.differences(admin), name
+        admin("/" + identity.SPACE, method="PUT", payload=live, expected=(204,))
+    settle()
+    tool("admin", "none", refused="admin-phone none")
+    tool("admin-phone", "none")
+    assert part()[0] == 404 and not comes_in(mark(PHONE_KEY))
+    tool("admin-phone", PHONE_KEY)
+    part()
+    settle()
+    fresh_allowance()
+    passed("only the admin app of the phone that the server names may answer for a passkey, and the check notices any other")
+
+
 def check_admin(web, on, owner, name):
     """The admin app: who gets in, what it can do, and what it notices."""
     admin, page = f"https://{ADMIN_HOST}", "main:not([aria-busy]) h1"
@@ -553,6 +719,7 @@ def check_admin(web, on, owner, name):
     assert web.ask("/api/everything", host=ADMIN_HOST)[0] == 401
     passed("the admin app opens only on the private network, and only after a sign-in")
 
+    check_admin_phone(web, on, owner)
     passkey(owner)
     sees(owner, "This app is not for you")
     tool("administrator", name)
@@ -578,6 +745,7 @@ def check_admin(web, on, owner, name):
     sees(owner, "Step 3 of 3")
     on.press(owner, "form [type=submit]", {"[name=first]": "Robin", "[name=last]": "Made-Up", "[name=username]": "robin", "[name=email]": "robin@example.invalid"})
     word = re.search(r"First password\s+([a-z0-9-]{24})", sees(owner, "Robin's account is ready"))[1]
+    assert on.ask("has", owner, selector=".doorway.coming.moves .new")["found"], "somebody new comes in without the movement"
     # Only the page ever shows this word. The note of the command line is missing on purpose.
     assert not identity.state("handover", "robin.txt").exists() and not any(word in p.read_text(errors="replace") for p in identity.state("admin").rglob("*") if p.is_file())
     on.press(owner, "button.main")
@@ -594,6 +762,11 @@ def check_admin(web, on, owner, name):
     on.press(owner, ".tip button")
     go(owner)
     assert "of 3" not in sees(owner, "Robin Made-Up")
+    go(owner, "#settings")
+    sees(owner, "Try new ideas")
+    on.press(owner, 'a[href="#labs"]')
+    sees(owner, "New ideas for Identity Admin")
+    go(owner)
     passed("the admin app leads a new administrator through the setup once, and then shows three tips")
     identity.private(identity.state("handover", "robin.txt"), f"Temporary password: {word}\n")
     robin, codes = on.enroll("robin phone", "robin")
@@ -617,7 +790,8 @@ def check_admin(web, on, owner, name):
     go(owner, "#protect=" + found["id"])
     sees(owner, "Protect Robin's account")
     on.press(owner, "button.main")
-    sees(owner, "Robin's account is ready")
+    sees(owner, "Robin's account is protected")
+    assert on.ask("has", owner, selector=".doorway.closing.moves .lock")["found"], "the doorway closes without the movement"
     assert "robin: still setting up; passkeys: none; recovery codes left: 0" in tool("people")
     on.visit("robin thief", "/account/")
     on.on("robin thief", FORM)
@@ -645,6 +819,191 @@ def check_admin(web, on, owner, name):
     assert identity.HOME.exists() and not any(identity.state("admin/wishes").iterdir())
     passed("the admin app can ask the server for a backup, and for nothing that it does not know")
     on.leave(owner)
+
+
+def check_without_passkey(web, on, word, codes, shot=lambda name, what: None):
+    """An administrator on a device without a passkey: the app stays shut, says why, and leads to a passkey."""
+    who, page = "borrowed phone", "main:not([aria-busy]) h1"
+
+    def sees(wants):
+        end = time.monotonic() + 20
+        while wants not in (text := (found := on.ask("wait", who, selector=page)).get("text", "")):
+            assert time.monotonic() < end, (wants, text[:600], found.get("trouble"))
+            time.sleep(0.2)
+        return text
+
+    def shut(then):
+        """What the app's own requests get in this browser. Then back to the page."""
+        on.ask("go", who, url=f"https://{ADMIN_HOST}/api/everything")
+        answer = on.ask("wait", who, selector="body")["text"]
+        on.ask("go", who, url=f"https://{ADMIN_HOST}/{then}")
+        return '"sign-in"' in answer and "people" not in answer
+
+    on.ask("open", who, device=True)
+    on.ask("go", who, url=f"https://{ADMIN_HOST}/sign-in")
+    on.use_code(who, "alex", word, codes)
+    text = sees("Use your passkey")
+    assert "Sign in with a passkey" in text and "uses up a recovery code" in text and "Add a passkey on this" in text, text
+    assert shut("signed-out#passkey"), "a password and a code opened the admin app"
+    sees("Use your passkey")
+    shot(who, "1-passkey")
+    on.press(who, "a[href='#other-phone']")
+    assert "square code" in sees("Use your")
+    shot(who, "2-other")
+    on.press(who, "a[href='#passkey']")
+    sees("No passkey on this")
+    on.press(who, "a[href='/sign-in?add=1']")
+    on.on(who, NEW_PASSKEY)
+    on.press(who, NEW_PASSKEY)
+    sees("Your passkey is ready")
+    assert shut("signed-out#passkey-ready"), "making a passkey opened the admin app"
+    sees("Your passkey is ready")
+    shot(who, "3-ready")
+    on.press(who, "button.passkey")
+    if "timeout" not in on.ask("wait", who, selector=PASSKEY_BUTTON, seconds=4):
+        on.service.ask({"do": "press", "name": who, "selector": PASSKEY_BUTTON, "fields": {}})
+    sees("Alex")
+    assert not shut("")
+    on.ask("go", who, url=f"https://{ADMIN_HOST}/signed-out#no-passkey")
+    assert "one more recovery code" in sees("You need a passkey first")
+    shot(who, "4-none")
+    passed("without a passkey, the admin app stays shut and leads to one")
+    on.leave(who)
+
+
+class IdentityApp:
+    """What the phone app does: it signs in through the browser and then talks to My account's own interface."""
+    BACK = f"{identity.PHONE_PACKAGE}:/signed-in"
+
+    def __init__(self, web, on, name, like):
+        self.web, self.on, self.name, self.like, self.held = web, on, name, like, {}
+        self.sign_in()
+
+    def tokens(self, **form):
+        status, _, body = self.web.ask(AT + "/protocol/openid-connect/token", "POST", urllib.parse.urlencode({"client_id": identity.PHONE, **form}), {"Content-Type": "application/x-www-form-urlencoded"})
+        if status == 200:
+            self.held = json.loads(body)
+        return status
+
+    def sign_in(self):
+        verifier = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        self.on.ask("open", self.name, like=self.like, catches=self.BACK)
+        self.on.visit(self.name, AT + "/protocol/openid-connect/auth?" + urllib.parse.urlencode({
+            "client_id": identity.PHONE, "response_type": "code", "scope": "openid offline_access", "redirect_uri": self.BACK, "code_challenge": challenge, "code_challenge_method": "S256"}))
+        landed = self.on.ask("wait", self.name).get("landed", "")
+        code = urllib.parse.parse_qs(urllib.parse.urlsplit(landed).query).get("code")
+        assert code, ("the app got no code", landed.split("?")[0])
+        assert self.tokens(grant_type="authorization_code", redirect_uri=self.BACK, code_verifier=verifier, code=code[0]) == 200
+
+    def renew(self):
+        return self.tokens(grant_type="refresh_token", refresh_token=self.held["refresh_token"])
+
+    def call(self, action, given=None):
+        assert self.renew() == 200
+        headers = {"Authorization": "Bearer " + self.held["access_token"], **({"Content-Type": "application/json"} if given is not None else {})}
+        status, _, body = self.web.ask("/account/api/" + action, "GET" if given is None else "POST", None if given is None else json.dumps(given), headers)
+        return status, json.loads(body) if body else None
+
+
+def check_app_without_record(web, on, like):
+    app = IdentityApp(web, on, "identity app", like)
+    status, me = app.call("me")
+    assert status == 200 and me["username"] == "alex" and [s for s in me["sessions"] if s["here"]], (status, me)
+    assert app.call("changes") == (404, {"error": "not-found"}), app.call("changes")
+    passed("the phone app signs in, stays signed in and shows the account; without the admin app there is no record of changes")
+
+
+def check_own_changes(web, on, owner, word, codes):
+    """Somebody with a stolen password and code adds a passkey. The phone app asks, and "Not me" ends it."""
+    app, other = IdentityApp(web, on, "identity app", owner), IdentityApp(web, on, "a second phone", owner)
+    thief = "stolen passkey"
+    on.ask("open", thief, device=True)
+    on.visit(thief, "/add-device")
+    on.use_code(thief, "alex", word, codes)
+    on.on(thief, NEW_PASSKEY)
+    on.press(thief, NEW_PASSKEY)
+    on.on(thief, SIGNED_IN)
+    status, answer = app.call("changes")
+    assert status == 200, (status, answer)
+    newest = answer["changes"][0]
+    assert (newest["kind"], newest["about"], newest["by"], newest.get("asks")) == ("passkey-added", thief, "person", True), newest
+    text = json.dumps(answer)
+    assert "robin" not in text.lower() and "address" not in text and '"key"' not in text, text[:2000]
+    assert "stolen passkey" in tool("people")
+    status, answer = app.call("not-me", {"id": newest["id"]})
+    assert status == 200 and answer["removed"], (status, answer)
+    said = {c["id"]: c for c in answer["changes"]}
+    assert said[newest["id"]]["mine"] == "no" and not [c for c in answer["changes"] if c["about" if "about" in c else "id"] == thief and c.get("asks")], answer
+    assert "stolen passkey" not in tool("people")
+    assert app.renew() == 200, "the phone that answered was signed out, too"
+    assert other.renew() == 400, "another phone is still signed in"
+    on.visit(thief)
+    on.on(thief, FORM)
+    # The administrator has to look at it.
+    on.ask("go", owner, url="about:blank")
+    on.ask("go", owner, url=f"https://{ADMIN_HOST}/sign-in?again=1&to=changes")
+    end = time.monotonic() + 20
+    while "says that this was somebody else" not in (text := on.ask("wait", owner, selector="main:not([aria-busy]) h1", seconds=3).get("text", "")):
+        if on.ask("has", owner, selector=PASSKEY_BUTTON)["found"]:
+            on.service.ask({"do": "press", "name": owner, "selector": PASSKEY_BUTTON, "fields": {}})
+        assert time.monotonic() < end, text[:800]
+        time.sleep(0.3)
+    on.leave(owner)
+    passed("the phone app shows a person's own changes; Not me removes the passkey, signs out every other device and tells the administrator")
+
+
+def drawn_picture(path):
+    """A made-up picture with a note about where it was taken, as a phone would leave one."""
+    def part(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    lines = b"".join(b"\0" + bytes(v for x in range(900) for v in (x * 255 // 900, y * 255 // 700, 120)) for y in range(700))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 900, 700, 8, 2, 0, 0, 0)) + part(b"tEXt", b"Comment\0taken at a secret place") + part(b"IDAT", zlib.compress(lines)) + part(b"IEND", b""))
+    return path
+
+
+def check_photo(web, on, like, folder):
+    """A person places a photo in My account. The phone app has it, too; nobody else does."""
+    file, notes = drawn_picture(Path(folder) / "picture.png"), Path(folder) / "notes.png"
+    notes.write_text("This is no picture")
+    for one in (file, notes):
+        one.chmod(0o644)
+    app = IdentityApp(web, on, "photo app", like)
+    assert app.call("me")[1]["photo"] == 0 and app.call("me")[1]["photos"] is True
+    who = "photo page"
+    on.ask("open", who, like=like)
+    on.visit(who, "/account/#profile")
+    assert "None yet" in on.on(who, ".portrait.none")
+    on.ask("choose", who, selector="input[type=file]", file=str(notes))
+    on.on(who, ".notice:not(:empty)")
+    assert "cannot be opened" in on.ask("wait", who, selector=".notice:not(:empty)")["text"]
+    on.ask("choose", who, selector="input[type=file]", file=str(file))
+    on.on(who, ".crop canvas")
+    on.press(who, ".sizes button", text="Turn")
+    on.press(who, "button.main", text="Use this photo")
+    assert "Your new photo is saved." in on.on(who, ".portrait:not(.none)")
+    me = app.call("me")[1]
+    assert abs(me["photo"] / 1000 - time.time()) < 120, me["photo"]
+    at = {"Authorization": "Bearer " + app.held["access_token"]}
+    status, headers, body = web.ask("/account/api/photo", headers=at)
+    assert status == 200 and headers["Content-Type"] == "image/jpeg" and headers["Cache-Control"] == "no-store" and "secret" not in body and len(body) > 3000, (status, len(body))
+    assert web.ask("/account/api/photo")[0] == 401
+    kept, = identity.state("photos").iterdir()
+    assert kept.stat().st_mode & 0o777 == 0o600 and b"secret" not in kept.read_bytes()
+    # A photo of an account that is gone goes, too.
+    lost = identity.state("photos", "00000000-0000-4000-8000-000000000000.jpg")
+    lost.write_bytes(kept.read_bytes())
+    tool("expire")
+    assert not lost.exists() and kept.exists()
+    on.leave(who)
+    passed("a person places a photo; hidden details are gone, only that person gets it, and it goes with the account")
+
+
+def check_photo_after_restore(web, on, like, when):
+    app = IdentityApp(web, on, "photo app after restore", like)
+    assert abs(app.call("me")[1]["photo"] - when) <= 1, (app.call("me")[1]["photo"], when)
+    assert app.call("remove-photo", {}) == (204, None) and app.call("me")[1]["photo"] == 0 and not list(identity.state("photos").iterdir())
+    passed("a restore brings the photo back, and removing it leaves nothing")
 
 
 def check_guessing(web, on):
@@ -687,11 +1046,9 @@ def check_entrance(web):
     # Identity's own look, with nothing from another site and without the engine's style library.
     body = web.ask(web.ask("/")[1]["Location"])[2]
     linked = [html.unescape(at) for at in re.findall(r'<(?:link|script|img)[^>]+?(?:href|src)="([^"]+)"', body)]
-    # The stylesheet URL is versioned by its content so browsers cannot keep an old look.
     style, = [at for at in linked if urllib.parse.urlsplit(at).path.endswith(".css")]
     parts = urllib.parse.urlsplit(style)
-    style_version = hashlib.sha256((HERE / "theme" / identity.THEME / "login/resources/css/identity.css").read_bytes()).hexdigest()[:12]
-    assert parts.path.endswith(f"/login/{identity.THEME}/css/identity.css") and parts.query == f"v={style_version}" and not parts.fragment, style
+    assert parts.path.endswith(f"/login/{identity.THEME}/css/identity.css") and parts.query == identity.fresh(identity.SOURCE / "theme") and not parts.fragment, style
     assert all(at.startswith("/resources/") or at in ICONS for at in linked) and ICONS <= {*linked}, linked
     for at in (*linked, parts.path.replace("css/identity.css", "img/print.svg")):
         assert web.ask(at, address=web.others)[0] == 200, at
@@ -731,7 +1088,7 @@ def check_entrance(web):
     assert status == 302 and headers["Location"].startswith(AT + "/protocol/openid-connect/auth?client_id=" + identity.PAGE)
     for path, text in (("/ready?code=x&session_state=y", "You are signed in"), ("/ready?error=access_denied", "did not finish"), ("/ready", "did not finish"), ("/signed-out", "signed out")):
         status, headers, body = web.ask(path)
-        assert status == 200 and text in body and identity.STYLE in body and "@" not in body.replace("@media", ""), (path, status, body[:300])
+        assert status == 200 and text in body and identity.STYLE in body and "@" not in body.replace("@media", "").replace("@keyframes", ""), (path, status, body[:300])
         assert headers["Content-Type"].startswith("text/html") and "default-src 'none'" in headers["Content-Security-Policy"] and headers["Referrer-Policy"] == "no-referrer"
     status, headers, body = web.ask("/icon.svg", address=web.others)
     assert status == 200 and headers["Content-Type"] == "image/svg+xml" and body.split() == (HERE / "icon.svg").read_text().split(), (status, body[:200])
@@ -855,7 +1212,7 @@ class Shield:
 
     def connects(self, folder):
         connect = ["connect", "goreeshield", "--host", APP_HOST, "--keys", self.keys]
-        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: drive, goreeshield, notify, search")
+        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: ai, database, dav, dav-admin, drive, goreeshield, notify, search")
         tool("connect", "goreeshield", "--host", "https://" + APP_HOST, "--keys", self.keys, refused="--host is a full host name")
         tool("connect", "goreeshield", "--host", APP_HOST, "--keys", folder, refused="public keys: shield-api.json, shield-web.json")
         wrong = folder / "wrong-keys"
@@ -915,6 +1272,47 @@ def check_app(on):
     assert "1 of " in on.on("app", ".count")
     passed("a person signs in to a real app with only the passkey, makes a choice, signs out and finds it again")
     return sign_in
+
+
+def check_programs(web, folder):
+    """GoreeCloud Database: an API and one program, with no page and no person."""
+    # Docker was restarted since the web server started, which can give it another address there.
+    services = docker("inspect", WEB, "--format", '{{(index .NetworkSettings.Networks "' + identity.SERVICES + '").IPAddress}}')
+    keys = Path(folder) / "database-keys"
+    keys.mkdir()
+    public = {}
+    for client in ("database-api", "database-check"):
+        public[client] = identity.run(identity.HOME / "bin/client-key", "new", "--out", keys / (client + ".key"))
+        (keys / (client + ".json")).write_text(public[client])
+    tool("connect", "database", "--host", APP_HOST, "--keys", keys, refused="nobody opens this app in a browser")
+    tool("connect", "database", refused="--keys is needed")
+    assert "never sign a person in" in tool("connect", "database", "--keys", keys)
+    tool("connect", "database", "--keys", keys, "--yes")
+    assert "GoreeCloud Database for programs" in tool("check")
+    tool("allow", "alex", "database", refused="nobody signs in to GoreeCloud Database")
+
+    def ask(client, where, **form):
+        proof = identity.run(identity.HOME / "bin/client-key", "proof", "--key", keys / (client + ".key"), "--client", client, "--issuer", f"https://{HOST}{AT}").strip()
+        status, _, body = web.ask(f"{AT}/protocol/openid-connect/{where}", "POST", urllib.parse.urlencode({
+            **form, "client_id": client, "client_assertion": proof, "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"}),
+            {"Content-Type": "application/x-www-form-urlencoded"}, services)
+        return status, json.loads(body)
+
+    status, given = ask("database-check", "token", grant_type="client_credentials", scope="database.rows.read database.rows.write")
+    assert status == 200 and set(given["scope"].split()) == {"database.rows.read", "database.rows.write"}, (status, sorted(given))
+    status, seen = ask("database-api", "token/introspect", token=given["access_token"])
+    assert status == 200 and seen["active"] and seen["aud"] == "database-api" and seen["client_id"] == "database-check", (status, sorted(seen))
+    for client, scope in (("database-check", "shield.choices.read"), ("database-check", "databaseadmin.projects.read"), ("database-api", "database.rows.read")):
+        status, refused = ask(client, "token", grant_type="client_credentials", scope=scope)
+        assert status in (400, 401) and "access_token" not in refused, (client, scope, status)
+    # New keys replace the old ones, and connecting again keeps the record.
+    tool("connect", "database", "--keys", keys, "--yes")
+    tool("check")
+    tool("disconnect", "database", "--yes")
+    status, seen = ask("database-api", "token/introspect", token=given["access_token"])
+    assert status == 401, (status, "a disconnected API still gets answers")
+    assert "Database" not in tool("check")
+    passed("an app that only programs use is connected without a page, gets only its own permissions, and can be disconnected")
 
 
 def check_phone_app(keys):
@@ -1020,6 +1418,74 @@ def check_update(web, on, install, device, who, word, codes):
     settle()
     tool("check")
     passed("an update keeps a phone and a browser signed in; every other restore signs everybody out")
+
+
+def check_program_part(web, folder):
+    """A program of the owner that uses an app of people: a key, an account of its own, one role, and nothing else."""
+    # As above: a restart of Docker can give the web server another address there.
+    services = docker("inspect", WEB, "--format", '{{(index .NetworkSettings.Networks "' + identity.SERVICES + '").IPAddress}}')
+    keys = Path(folder) / "drive-keys"
+    keys.mkdir(mode=0o700)
+    tool("connect", "drive", "--host", APP_HOST, "--keys", keys, refused="drive-programs.json")
+    (keys / "drive-programs.json").write_text(identity.run(identity.HOME / "bin/client-key", "new", "--out", keys / "drive-programs.key"))
+    said = tool("connect", "drive", "--host", APP_HOST, "--keys", keys)
+    assert "let your own programs sign in" in said and "Nothing has changed" in said
+    assert "let your own programs sign in" not in tool("connect", "drive", "--host", APP_HOST)
+    tool("connect", "drive", "--host", APP_HOST, "--keys", keys, "--yes")
+    assert "as approved" in tool("check") and "drive-programs" not in tool("people"), "a program is not a person"
+
+    def claims(token):
+        return json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
+
+    def ask(where, method="POST", token=None, program="drive-programs", **form):
+        proof = identity.run(identity.HOME / "bin/client-key", "proof", "--key", keys / (program + ".key"), "--client", program, "--issuer", f"https://{HOST}{AT}").strip()
+        body = None if token else urllib.parse.urlencode({**form, "client_id": program, "client_assertion": proof, "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"})
+        status, _, answer = web.ask(f"{AT}/protocol/openid-connect/{where}", method, body, {"Authorization": "Bearer " + token} if token else {"Content-Type": "application/x-www-form-urlencoded"}, services)
+        return status, json.loads(answer or b"{}")
+
+    status, given = ask("token", grant_type="client_credentials", scope="openid")
+    assert status == 200 and "refresh_token" not in given and given["expires_in"] <= 300, (status, sorted(given))
+    held = claims(given["access_token"])
+    assert held["aud"] == "goreecloud-drive" and held["roles"] == ["driveUser"] and held["client_id"] == held["azp"] == "drive-programs", sorted(held)
+    assert not {"name", "email", "preferred_username", "clientHost", "clientAddress", "realm_access", "resource_access"} & set(held), sorted(held)
+    status, seen = ask("userinfo", "GET", token=given["access_token"])
+    assert status == 200 and seen["name"] == "Drive Programs" and seen["sub"] == held["sub"] and "email" not in seen, (status, sorted(seen))
+    for scope in ("openid offline_access", "openid shield.choices.read", "openid kc-admin-api"):
+        status, refused = ask("token", grant_type="client_credentials", scope=scope)
+        assert status in (400, 401) or not set(scope.split()[1:]) & set(refused["scope"].split()) and "refresh_token" not in refused, (scope, status)
+    with identity.full_access() as admin:
+        part, main = (admin.get("/clients?clientId=" + name)[0]["id"] for name in ("drive-programs", "goreecloud-drive"))
+        mine = f"/{identity.SPACE}/users/{held['sub']}/role-mappings/clients/{main}"
+        more = [r for r in admin.get(f"/clients/{main}/roles") if r["name"] == "driveAdmin"]
+        admin(mine, payload=more, expected=(204,))
+    tool("check", refused="drive-programs: may do something else")
+    with identity.full_access() as admin:
+        admin(mine, method="DELETE", payload=more, expected=(204,))
+    # Connecting again, with or without the key, keeps the account: what was opened for it in Drive stays.
+    for again in (("--keys", keys), ()):
+        tool("connect", "drive", "--host", APP_HOST, *again, "--yes")
+        assert claims(ask("token", grant_type="client_credentials", scope="openid")[1]["access_token"])["sub"] == held["sub"]
+    # A second program, connected with nothing but its own key: another account, and the first one goes on. Ended alone, too.
+    second = Path(folder) / "drive-keys-2"
+    second.mkdir(mode=0o700)
+    (second / "drive-home-server.json").write_text(identity.run(identity.HOME / "bin/client-key", "new", "--out", keys / "drive-home-server.key"))
+    tool("connect", "drive", "--host", APP_HOST, "--keys", second, "--yes")
+    assert "as approved" in tool("check")
+    other = ask("token", program="drive-home-server", grant_type="client_credentials", scope="openid")[1]["access_token"]
+    assert claims(other)["client_id"] == "drive-home-server" and claims(other)["roles"] == ["driveUser"] and claims(other)["sub"] != held["sub"]
+    assert ask("userinfo", "GET", token=other)[1]["name"] == "Home Server"
+    assert claims(ask("token", grant_type="client_credentials", scope="openid")[1]["access_token"])["sub"] == held["sub"]
+    tool("disconnect", "drive", "--program", "drive-home-server", "--yes")
+    assert ask("token", program="drive-home-server", grant_type="client_credentials", scope="openid")[0] == 401
+    assert ask("token", grant_type="client_credentials", scope="openid")[0] == 200 and "as approved" in tool("check")
+    tool("disconnect", "drive", "--program", "drive-android", refused="no such program")
+    assert "Nothing has changed" in tool("disconnect", "drive", "--program", "drive-programs")
+    tool("disconnect", "drive", "--program", "drive-programs", "--yes")
+    assert ask("token", grant_type="client_credentials", scope="openid")[0] == 401
+    assert ask("userinfo", "GET", token=given["access_token"])[0] == 401, "its last token still gets answers"
+    assert f"Apps: GoreeCloud Drive at https://{APP_HOST}" in tool("check")
+    tool("disconnect", "drive", "--yes")
+    passed("a program of the owner gets into an app of people with its key, as an account of its own with one role, and can be ended alone")
 
 
 def check_phone_part():
@@ -1156,6 +1622,8 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
             passed("an app can be disconnected")
             check_phone_app(shield.keys)
             check_phone_part()
+            check_programs(web, folder)
+            check_program_part(web, folder)
             check_assistant()
     finally:
         WebServer.remove()
@@ -1283,6 +1751,8 @@ def people(web, on, install, restart_docker, shield):
     passed("the machine's key can be replaced, and the old one stops working")
 
     for part in identity.PARTS:
+        if part == "database":
+            hold_connections()
         pid = int(docker("inspect", "-f", "{{.State.Pid}}", f"{identity.PROJECT}-{part}-1"))
         os.kill(pid, signal.SIGKILL)
         for _ in range(60):
@@ -1292,6 +1762,10 @@ def people(web, on, install, restart_docker, shield):
         else:
             raise AssertionError(part + " did not start again")
         identity.healthy()
+        if part == "database":
+            admin = identity.operator()
+            for _ in range(20):  # Fails at the first error, as a person would see it.
+                admin.sign_in()
         on.comes_back(f"after a {part} crash", "new phone")
     if restart_docker:
         docker("update", "--restart", "unless-stopped", WEB)
@@ -1301,7 +1775,17 @@ def people(web, on, install, restart_docker, shield):
     passed("everything comes back by itself after a crash" + (" and after Docker restarts" if restart_docker else ""))
 
     check_update(web, on, install, "new phone", "alex", word, codes)
+    fresh_allowance()
+    check_app_without_record(web, on, "new phone")
     check_admin(web, on, "new phone", "alex")
+    fresh_allowance()
+    check_without_passkey(web, on, word, codes)
+    tool("remove-device", "alex", "borrowed phone")
+    fresh_allowance()
+    check_own_changes(web, on, "new phone", word, codes)
+    fresh_allowance()
+    check_photo(web, on, "new phone", web.folder)
+    placed = int(next(identity.state("photos").glob("*.jpg")).stat().st_mtime * 1000)
     for old in identity.saved():
         shutil.rmtree(old)
 
@@ -1347,9 +1831,12 @@ def people(web, on, install, restart_docker, shield):
     assert "1 of " in on.on("after restore", ".count")
     on.ask("go", "after restore", url=f"https://{ADMIN_HOST}/")
     assert "People" in on.on("after restore", "main:not([aria-busy]) h1")
+    check_photo_after_restore(web, on, "new phone", placed)
     passed("after a total loss, a backup brings back people, passkeys and signing keys, but no old session; the app and the admin app work again without a change")
 
     check_logs(word, codes)
+    assert "signed by" in tool("check") and "assetlinks.json" in (identity.HOME / "identity.caddy").read_text(), "the restore forgot the admin app of the phone"
+    tool("admin-phone", "none")
     tool("admin", "none")
     assert "Admin app" not in tool("check") and not identity.state("admin-key/admin.key").exists()
     passed("the logs name nobody and hold no secret")

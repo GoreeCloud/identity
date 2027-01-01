@@ -68,6 +68,7 @@ type offered struct {
 type try struct {
 	nonce, verifier, to string
 	until               time.Time
+	adding              bool // The way there leads through making a passkey.
 }
 
 type sittingHere struct {
@@ -93,9 +94,10 @@ type admin struct {
 	sessions map[[32]byte]*sittingHere
 	requests *allowance
 
-	working sync.Mutex // One change at a time.
-	guides  guides
-	clients map[string]string
+	working  sync.Mutex // One change at a time.
+	guides   guides
+	watchers watchers
+	clients  map[string]string
 }
 
 var (
@@ -205,7 +207,7 @@ func hidden(text string) [32]byte { return sha256.Sum256([]byte(text)) }
 
 // leave sends the browser to Identity. The page's own address comes back in "to".
 func (a *admin) leave(w http.ResponseWriter, r *http.Request) {
-	id, one := random(), try{nonce: random(), verifier: random(), to: r.URL.Query().Get("to"), until: a.now().Add(tryLimit)}
+	id, one := random(), try{nonce: random(), verifier: random(), to: r.URL.Query().Get("to"), until: a.now().Add(tryLimit), adding: r.URL.Query().Has("add")}
 	if len(one.to) > 200 || strings.ContainsFunc(one.to, func(c rune) bool {
 		return !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-_=", c))
 	}) {
@@ -232,6 +234,9 @@ func (a *admin) leave(w http.ResponseWriter, r *http.Request) {
 		"state": {id}, "nonce": {one.nonce}, "code_challenge": {plainText.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"}}
 	if r.URL.Query().Has("again") {
 		query.Set("prompt", "login")
+	}
+	if one.adding {
+		query.Set("kc_action", newPasskeyStep)
 	}
 	w.Header().Set("Location", a.engine.issuer()+"/protocol/openid-connect/auth?"+query.Encode())
 	w.WriteHeader(http.StatusSeeOther)
@@ -269,7 +274,7 @@ func (a *admin) arrive(w http.ResponseWriter, r *http.Request) {
 		case errNotAllowed:
 			back("signed-out#not-allowed")
 		case errPasskey:
-			back("signed-out#passkey")
+			back("signed-out#" + a.without(r.Context(), person, one.adding && query.Get("kc_action_status") == "success"))
 		default:
 			back("signed-out#unavailable")
 		}
@@ -297,6 +302,18 @@ func (a *admin) arrive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back("")
+}
+
+// without says what somebody needs who came without a passkey. Only an administrator
+// gets this far, so it tells nobody else anything about an account.
+func (a *admin) without(ctx context.Context, person string, made bool) string {
+	if made {
+		return "passkey-ready"
+	}
+	if h, err := a.engine.human(ctx, person); err == nil && len(h.of(passkeyType)) == 0 {
+		return "no-passkey"
+	}
+	return "passkey"
 }
 
 // exchange turns the code into the account's fixed number. The answer comes straight
@@ -333,29 +350,37 @@ func (a *admin) over(s *sittingHere) bool {
 	return a.now().Sub(s.active) > adminIdle || a.now().Sub(s.began) > adminLimit
 }
 
-// still asks Identity whether this person may be here now: the account is open, it is
-// an administrator, the sign-in has not ended, and it was made with a passkey.
-func (a *admin) still(ctx context.Context, s *sittingHere) error {
+// administrator asks Identity whether this account is open and an administrator's.
+func (a *admin) administrator(ctx context.Context, person string) (*human, error) {
 	var who human
-	if err := a.engine.get(ctx, "/users/"+s.person, &who); err != nil {
-		return a.lost(err)
+	if err := a.engine.get(ctx, "/users/"+person, &who); err != nil {
+		return nil, a.lost(err)
 	}
 	client, err := a.client(ctx, adminClient)
 	if err != nil {
-		return errIdentity
+		return nil, errIdentity
 	}
 	var roles []struct {
 		Name string `json:"name"`
 	}
-	if err := a.engine.get(ctx, "/users/"+s.person+"/role-mappings/clients/"+client, &roles); err != nil {
-		return a.lost(err)
+	if err := a.engine.get(ctx, "/users/"+person+"/role-mappings/clients/"+client, &roles); err != nil {
+		return nil, a.lost(err)
 	}
 	if !who.Enabled || !slices.ContainsFunc(roles, func(one struct {
 		Name string `json:"name"`
 	}) bool {
 		return one.Name == adminRole
 	}) {
-		return errNotAllowed
+		return nil, errNotAllowed
+	}
+	return &who, nil
+}
+
+// still asks Identity whether this person may be here now: the account is open, it is
+// an administrator, the sign-in has not ended, and it was made with a passkey.
+func (a *admin) still(ctx context.Context, s *sittingHere) error {
+	if _, err := a.administrator(ctx, s.person); err != nil {
+		return err
 	}
 	var open []struct {
 		ID string `json:"id"`
@@ -479,6 +504,7 @@ type wish struct {
 	Change   string            `json:"change"`
 	Sure     bool              `json:"sure"`
 	Guide    string            `json:"guide"`
+	Key      string            `json:"key"`
 }
 
 type act struct {
@@ -490,6 +516,7 @@ var acts = map[string]act{
 	"add": {(*admin).addPerson, true}, "app": {(*admin).setApp, true}, "lost": {(*admin).lostDevice, true}, "sign-out": {(*admin).signOut, false},
 	"unpause": {(*admin).unpause, false}, "start-over": {(*admin).startOver, true}, "protect": {(*admin).protect, true}, "known": {(*admin).knownChange, false},
 	"contact": {(*admin).setContact, true}, "backup": {(*admin).wantBackup, false}, "check": {(*admin).wantCheck, false}, "guide": {(*admin).seenGuide, false},
+	"watch": {(*admin).startWatching, true},
 }
 
 func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (any, error) {
@@ -498,6 +525,9 @@ func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (a
 		if r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("Origin") != "https://"+a.host || r.Header.Get("Content-Type") != "application/json" {
 			return nil, errRequest
 		}
+	}
+	if action == "news" || action == "unwatch" {
+		return a.withKey(r, action)
 	}
 	s, err := a.who(r)
 	if err != nil {
@@ -599,6 +629,15 @@ func runAdmin() {
 			}
 			wrong = err != nil
 		}
+	}()
+	inside, err := prefixes(os.Getenv("ADMIN_INSIDE"))
+	if err != nil {
+		log.Fatal("ADMIN_INSIDE is not a list of networks")
+	}
+	go func() {
+		door := &http.Server{Addr: ownPort, Handler: a.ownDoor(inside), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: time.Minute,
+			IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0)}
+		log.Fatal(door.ListenAndServe())
 	}()
 	server := &http.Server{Addr: adminPort, Handler: a, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute,
 		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(io.Discard, "", 0)}

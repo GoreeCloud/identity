@@ -2,7 +2,12 @@
 // The admin app. This page holds no key and no token: the server behind it checks each
 // step again. The drawings are on the canvas "Identity: Admin".
 import { root, make, draw, print, arrow, named, row, button, section, lead, date, ago, show, announce, guide, tip } from "/parts.js";
+import { coming, closing, room } from "/doorway.js";
+import * as labs from "/labs.js";
 
+// What an administrator can try in this version, see labs.js. An idea that changes something for other
+// people also needs a choice on the server: whether it is offered to them.
+const tries = labs.choices("identity-admin-labs", []);
 let all = null, notice = "", handed = null, asked = 0, filled = null, added = "";
 const go = to => { if (location.hash === "#" + to || !to && !location.hash) route(); else location.hash = to; };
 const ALL = [1, 1, 1, 1, 1], NONE = [0, 0, 0, 0, 0];
@@ -54,7 +59,7 @@ const until = at => `${weekday.format(at)}, ${date(at)} at ${clock.format(at)}`;
 const list = words => new Intl.ListFormat("en").format(words);
 const some = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const HOW = { "webauthn-passwordless": "A passkey", "recovery-authn-codes": "Password and a recovery code", password: "Password", "just-before": "A complete sign-in just before" };
-const WHERE = { "identity-account": "My account", "identity-page": "Identity's own page" };
+const WHERE = { "identity-account": "My account", "identity-android": "the Identity app", "identity-page": "Identity's own page" };
 
 const who = c => all.people.find(p => p.id === c.person)?.first ?? c.name;
 function title(c) {
@@ -77,7 +82,7 @@ function title(c) {
     }
     return `${name}'s account changed`;
 }
-const strange = c => c.by === "unknown" ? "Identity did not record who did this" : c.newDevice ? `From a device that is new for ${who(c)}` : c.newAddress ? `From a network address that is new for ${who(c)}` : "";
+const strange = c => c.mine === "no" ? `${who(c)} says that this was somebody else` : c.by === "unknown" ? "Identity did not record who did this" : c.newDevice ? `From a device that is new for ${who(c)}` : c.newAddress ? `From a network address that is new for ${who(c)}` : "";
 const change = c => make("li", {}, make("a", { href: "#change=" + c.id }, !c.seen && make("span", { class: "new", role: "img", "aria-label": "New" }),
     make("div", {}, make("strong", {}, title(c)),
         make("span", { class: "soft" }, when(c.at), c.about && c.kind.startsWith("passkey") ? `: ${c.about}` : "", { admin: ", in this app", server: ", with a command on the server" }[c.by] ?? "", c.before && c.after && c.kind !== "app" ? `. ${c.before} is now ${c.after}` : ""),
@@ -117,7 +122,7 @@ function frame(at, lit, heading, words, ...body) {
 }
 // One thing to look at or to do.
 function sheet(name, back, lit, heading, words, ...body) {
-    show(name, [named("Identity Admin", back && make("a", { href: "#" + back[0], class: "done" }, back[1])), lit && make("div", { class: "sum" }, print(lit))], make("h1", {}, heading), words.map(lead), make("p", { class: "problem", role: "alert" }), body);
+    show(name, [named("Identity Admin", back && make("a", { href: "#" + back[0], class: "done" }, back[1])), lit && make("div", { class: "sum" }, lit instanceof Element ? lit : print(lit))], make("h1", {}, heading), words.map(lead), make("p", { class: "problem", role: "alert" }), body);
     root.className = "sheet";
     if (lit === NONE) root.querySelector(".print").classList.add("off");
 }
@@ -159,7 +164,7 @@ function oneChange(id) {
     sheet(title(c), ["changes", "Changes"], null, title(c), [odd ? `${odd}. If you did not expect this, ask ${name} in person, or on a call that you start.` : c.by === "admin" ? "You or another administrator did this." : c.by === "server" ? "Somebody with access to the server itself did this." : `If you did not expect this, ask ${name} in person, or on a call that you start.`],
         make("dl", {}, fact(c.kind === "app" ? "Before" : "Before", c.kind === "app" ? AS[c.before] : c.before), fact("Now", c.kind === "app" ? AS[c.after] : c.after), fact("Passkey", c.kind.startsWith("passkey") && (c.about || "Without a name")), fact("When", `${when(c.at)}${midnight(c.at) >= midnight(Date.now()) - 86400000 ? ` (${date(c.at)})` : ""}`),
             fact("Who and where", did), c.by === "person" && fact("Device", c.device || "Not known", c.newDevice && `New for ${name}`), c.by === "person" && fact("Network address", c.address || "No longer kept", c.newAddress && `New for ${name}`),
-            c.by === "person" && fact(`How ${name} proved it`, HOW[c.how] ?? "Not known"), c.seen > 0 && c.by !== "admin" && fact("You looked at it", when(c.seen))),
+            c.by === "person" && fact(`How ${name} proved it`, HOW[c.how] ?? "Not known"), c.told > 0 && fact(`What ${name} says`, `${c.mine === "no" ? "It was somebody else" : "It was me"}, ${lower(when(c.told))}`), c.seen > 0 && c.by !== "admin" && fact("You looked at it", when(c.seen))),
         waits && pressable("I know about this", async () => { await ask("known", { change: c.id }); all = null; await load("changes"); }, "main"),
         c.by !== "admin" && c.answer !== "protected" && there && !there.you && make("a", { href: "#protect=" + c.id, class: "quiet" }, `This was not ${name}`),
         there?.you && waits && make("p", { class: "soft note" }, "Was this not you? Then open My account, change your password and sign out everywhere else."));
@@ -173,7 +178,7 @@ function protect(id) {
     sheet("Protect the account", ["change=" + id, "Cancel"], NONE, `Protect ${name}'s account`, ["This stops whoever is in there, at once:"],
         lined(row("Every device is signed out", "In every app"), row("Every way in stops working", "Passkeys, password and codes"), back?.[1] && row(...back)),
         make("p", { class: "soft note" }, `Files stay. Then you get a new first password to give to ${name} yourself.`),
-        pressable("Protect the account", async () => { handed = await ask("protect", { change: id, sure: true }); handOver(); }, "main"));
+        pressable("Protect the account", async () => { handed = { ...await ask("protect", { change: id, sure: true }), picture: closing, is: "protected" }; handOver(); }, "main"));
 }
 
 async function person(id) {
@@ -241,7 +246,7 @@ function personForm(press, after = "") {
         // A new sign-in leaves this page, so what was typed waits in this tab. It holds no secret.
         sessionStorage.setItem("identity-admin-new", JSON.stringify(filled));
         attempt({ currentTarget: form.querySelector("[type=submit]") }, async () => {
-            handed = { ...await ask("add", filled), after };
+            handed = { ...await ask("add", filled), after, picture: coming };
             filled = null;
             sessionStorage.removeItem("identity-admin-new");
             handOver();
@@ -251,9 +256,10 @@ function personForm(press, after = "") {
 }
 
 function handOver() {
-    const { first, username, password, address, ends } = handed;
+    const { first, username, password, address, ends, picture, is = "ready", seen } = handed;
+    handed.seen = true; // The movement plays once.
     const text = `Open https://${address}/\nUsername: ${username}\nFirst password: ${password}\nUse it before ${until(ends)}.`;
-    sheet("First password", null, NONE, `${first}'s account is ready`, [`Give ${first} these three things yourself, not by email. The password is shown only now.`],
+    sheet("First password", null, picture?.(!seen) ?? NONE, `${first}'s account is ${is}`, [`Give ${first} these three things yourself, not by email. The password is shown only now.`],
         make("dl", { class: "slip" }, [["Address", address], ["Username", username], ["First password", password]].map(([what, value]) => make("div", {}, make("dt", {}, what), make("dd", { class: what === "First password" && "secret" }, value)))),
         make("div", { class: "pair" }, button("Copy all", async event => { const pressed = event.currentTarget; await navigator.clipboard.writeText(text); pressed.textContent = "Copied"; announce("Copied"); }, "quiet"), button("Print", () => window.print(), "quiet")),
         make("p", { class: "soft note" }, `It ends on ${until(ends)} if ${first} does not use it. After that, you can make a new one.`),
@@ -272,20 +278,20 @@ function over(id) {
 
 function apps() {
     const wrong = all.health?.areas.apps ?? [];
-    frame("apps", wrong.length ? dim(wrong.length) : ALL, counted(all.apps.length, "app", "apps"), wrong.length ? "Something is not as you approved it." : "They sign people in through Identity, and all of them are as you approved them.",
+    frame("apps", wrong.length ? dim(wrong.length) : ALL, all.apps.length ? counted(all.apps.length, "app", "apps") : "No apps yet", wrong.length ? "Something is not as you approved it." : !all.apps.length ? "They appear here once you connect them on the server." : "They sign people in through Identity, and all of them are as you approved them.",
         section("Apps", lined(all.apps.map(a => {
             const allowed = all.people.filter(p => p.apps[a.name]).map(p => p.first);
             return make("li", {}, make("img", { src: `/icons/${a.name}.svg`, alt: "", width: 52, height: 52 }), make("div", {}, make("strong", {}, a.title), make("span", { class: "soft" },
-                `${a.host ?? "On the phone"}. ${a.roles ? allowed.length ? `Only people you choose: ${list(allowed)}` : "Nobody yet" : a.client === "search-web" ? "Only people on its own list" : "Everyone with an account"}`)),
+                `${a.host ?? "On the phone"}. ${a.roles ? allowed.length ? `Only people you choose: ${list(allowed)}` : "Nobody yet" : ["search-web", "dav-admin"].includes(a.client) ? "Only people on its own list" : "Everyone with an account"}`)),
                 make("span", { class: wrong.length ? "odd" : "now" }, wrong.length ? "Look" : "In order"));
         })), wrong.map(text => make("p", { class: "warning" }, upper(text))), make("p", { class: "soft note" }, "A new app needs a review first. Then it appears here, and you decide who may use it.")),
-        section("What they may do", make("div", { class: "help" }, all.apps.map(a => make("details", {}, make("summary", {}, a.title), make("ul", { class: "may" }, a.may.map(what => make("li", {}, upper(what)))))))));
+        all.apps.length > 0 && section("What they may do", make("div", { class: "help" }, all.apps.map(a => make("details", {}, make("summary", {}, a.title), make("ul", { class: "may" }, a.may.map(what => make("li", {}, upper(what)))))))));
 }
 
 function health() {
     const h = all.health;
     if (!h) return frame("health", NONE, "Not checked yet", "The server checks itself every hour. The first result comes soon.", pressable("Check now", wants("check"), "main"));
-    const old = Date.now() - h.checked > 3 * 3600000, CHECKS = [["rules", "Account rules", "As approved"], ["apps", "Apps", `${NUMBER[all.apps.length] ?? all.apps.length}, all as approved`], ["backup", "Backup", h.backup ? when(h.backup) : "Never"],
+    const old = Date.now() - h.checked > 3 * 3600000, CHECKS = [["rules", "Account rules", "As approved"], ["apps", "Apps", all.apps.length ? `${NUMBER[all.apps.length] ?? all.apps.length}, all as approved` : "None yet"], ["backup", "Backup", h.backup ? when(h.backup) : "Never"],
         ["first", "First passwords", `Unused ones end after ${all.days} days`], ["closed", "Closed to the internet", "Administration cannot be reached"]];
     const lit = CHECKS.map(([name]) => !old && !h.areas[name].length), wrong = lit.filter(one => !one).length;
     frame("health", lit, old ? "The last check is old" : wrong ? counted(wrong, "problem", "problems") : "Everything is in order", old ? `The server last checked itself ${lower(when(h.checked))}. It should do that every hour.` : "Each line of the print stands for one of the five checks. A dark line needs you.",
@@ -312,9 +318,12 @@ async function answered() {
     }
 }
 
+const mail = (subject, body) => `mailto:${all.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+const lab = () => labs.open({ labs: tries, app: "Identity Admin", others: " The rest of the family sees no difference.", picture: room, brand: named("Identity Admin", make("a", { href: "#settings", class: "done" }, "Done")),
+    tell: all.contact && (name => mail(`GoreeCloud Labs: ${name}`, `How did it go?\n\n\nBrowser: ${navigator.userAgent}`)) });
 function settings() {
-    const me = all.people.find(p => p.you), mail = (subject, body) => `mailto:${all.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    const line = (text, about, href, outside) => make("li", {}, make("a", { href, target: outside ? "_blank" : undefined, rel: outside ? "noopener noreferrer" : undefined }, make("div", {}, make("strong", {}, text), make("span", { class: "soft" }, about)), arrow()));
+    const me = all.people.find(p => p.you), [found, news] = labs.about(tries);
+    const line = (text, about, href, outside, news) => make("li", {}, make("a", { href, target: outside ? "_blank" : undefined, rel: outside ? "noopener noreferrer" : undefined }, make("div", {}, make("strong", {}, text), make("span", { class: "soft" }, about)), news, arrow()));
     const place = make("div", {}), shown = () => place.replaceChildren(lined(row("Problem reports go to", all.contact || "Nobody", button("Change", edit)))), edit = () => {
         const input = make("input", { type: "email", name: "email", spellcheck: "false", autocomplete: "off" }), form = make("form", {}, make("label", { class: "field" }, "Problem reports go to", input, make("span", { class: "soft" }, "Leave it empty for nobody. Everyone with an account can see this address")), make("p", { class: "problem", role: "alert" }),
             make("div", { class: "pair" }, make("button", { type: "submit", class: "main" }, "Save"), button("Cancel", shown, "quiet")));
@@ -328,6 +337,7 @@ function settings() {
         section("Profile", lined(make("li", {}, make("a", { href: `https://${all.identity}/account/` }, make("span", { class: "face", "aria-hidden": "true" }, (me.name.match(/\b\p{L}/gu) ?? ["?"]).slice(0, 2).join("")), make("div", {}, make("strong", {}, me.name), make("span", { class: "soft" }, "Opens in My account")), arrow()))), make("p", { class: "soft note" }, "One profile for every app.")),
         section("Who runs this", lined(row(me.name, "Administrator, that is you")), place, make("p", { class: "soft note" }, "Tip: a second administrator keeps the family from being locked out. Only a command on the server makes one.")),
         section("AI", make("p", { class: "soft" }, "Identity Admin has no AI feature and sends nothing to one. If that changes, you connect your own GoreeCloud AI server or OpenRouter key here. Until then it stays off.")),
+        section("GoreeCloud Labs", lined(line("Try new ideas", found, "#labs", false, news))),
         section("Support", lined(all.contact && line("Report a problem", "Opens your mail app. You see everything before you send it", mail("Identity Admin: a problem", `What happened?\n\n\nWhat did you expect?\n\n\nBrowser: ${navigator.userAgent}`)),
             line("Show the tips again", "Three short tips in this app", "#tips"), line("Go through setup again", "Shows each step. Changes nothing by itself", "#setup"),
             all.contact && line("Report a security problem", "Goes only to you and stays private", mail("Identity Admin: a security problem", "What did you notice? Please leave out passwords and codes.\n\n")), line("Source code and licenses", "Opens GitHub", "https://github.com/GoreeCloud/identity", true))),
@@ -421,9 +431,44 @@ function setup(step) {
 const outside = (name, heading, words, ...more) => sheet(name, null, NONE, heading, words, more);
 const missing = () => outside("Not here", "This is not here", ["It may have changed in the meantime."], make("a", { href: "#", class: "main" }, "Go to People"));
 const unavailable = () => outside("Not available", "Identity is not available", ["Nothing has changed. Check your connection, or try again in a few minutes."], button("Try again", () => location.reload(), "main"));
+// A password with a code does not open this app, and each try with it uses up a code. So these pages lead to a passkey.
+const HERE = navigator.userAgentData?.mobile || /iPhone|Android.*Mobile/.test(navigator.userAgent) ? "phone" : /iPad|Android/.test(navigator.userAgent) ? "tablet" : "computer";
+const usePasskey = () => button("Sign in with a passkey", () => location.assign("/sign-in?again=1"), "main passkey");
+function refused(lit, { picture = () => print(lit), dim = false, ...given }) {
+    guide({ name: "Identity Admin", picture, ...given });
+    root.classList.add("door");
+    if (dim) root.querySelector(".print").classList.add("off");
+}
+const DOOR = {
+    passkey: () => refused(NONE, { dim: true, title: "Use your passkey", heading: "Use your passkey", words: ["This app opens only with a passkey. A password and a code are not enough here."], body: [usePasskey(),
+        section(`No passkey on this ${HERE}?`, lined(leads(HERE === "computer" ? "Use your phone" : "Use your other phone", "It scans a square code and lets you in here", "#other-phone"),
+            leads(`Add a passkey on this ${HERE}`, "Opens Identity, then you come back", "/sign-in?add=1"))),
+        make("p", { class: "soft note" }, "Your password does not open this app, and each try with it uses up a recovery code.")] }),
+    "other-phone": () => refused(ALL, { picture: twoDevices, title: "Use another phone", heading: HERE === "computer" ? "Use your phone" : "Use your other phone", words: ["Keep both close, with Bluetooth on."],
+        body: make("ol", {}, ["Press the button below, and choose a different phone.", `This ${HERE} shows a square code. Scan it with the ${HERE === "computer" ? "phone" : "other phone"}'s camera.`, "Use your fingerprint, face or PIN there."]
+            .map((text, n) => make("li", {}, make("span", { class: "now", "aria-hidden": "true" }, n + 1), make("div", {}, text)))),
+        does: [usePasskey(), make("a", { href: "#passkey", class: "after" }, "Back")] }),
+    "no-passkey": () => refused([1, 0, 0, 0, 0], { title: "You need a passkey first", heading: "You need a passkey first", words: ["This app opens only with a passkey, and your account has none yet. Add one, then you come back here."],
+        body: [button("Add a passkey", () => location.assign("/sign-in?add=1"), "main passkey"), make("p", { class: "soft note" }, "It may ask for your password and one more recovery code.")] }),
+    "passkey-ready": () => refused([1, 1, 1, 0, 0], { title: "Your passkey is ready", heading: "Your passkey is ready", words: ["Use it once, and this app opens."], body: usePasskey() }),
+};
+const leads = (title, about, href) => make("li", {}, make("a", { href }, make("div", {}, make("strong", {}, title), make("span", { class: "soft" }, about)), arrow()));
+// Two devices: one shows a square code, the other has the print. The code is a picture only.
+function twoDevices() {
+    const wide = HERE === "computer", corner = (x, y) => x < 8 && y < 8 || x > 16 && y < 8 || x < 8 && y > 16, dots = [];
+    for (let y = 0; y < 25; y++) for (let x = 0; x < 25; x++) if (!corner(x, y) && (x * 7 + y * 13 + x * y * 3 + (x ^ y) * 5) % 11 < 5) dots.push(`M${x} ${y}h1v1h-1z`);
+    for (const [x, y] of [[0, 0], [18, 0], [0, 18]]) dots.push(`M${x} ${y}h7v7h-7zM${x + 1} ${y + 1}v5h5v-5zM${x + 2} ${y + 2}h3v3h-3z`);
+    const other = print(ALL), at = wide ? 100 : 0;
+    for (const [name, value] of Object.entries({ x: 155 + at, y: 48, width: 64, height: 67 })) other.setAttribute(name, value);
+    return draw("svg", { viewBox: `0 0 ${236 + at} 150`, class: "two-devices", "aria-hidden": "true" },
+        draw("rect", { x: 8, y: wide ? 14 : 4, width: 82 + at, height: wide ? 112 : 142, rx: wide ? 12 : 17, class: "frame-lit" }), wide && draw("path", { d: "M62 143h74", class: "frame-lit" }) || "",
+        draw("path", { d: dots.join(""), transform: wide ? "translate(74 45) scale(2)" : "translate(24 50) scale(2)", class: "lit" }),
+        ...[106, 118, 130].map(x => draw("circle", { cx: x + at, cy: 75, r: 4.5, class: "dim" })), draw("rect", { x: 146 + at, y: 4, width: 82, height: 142, rx: 17, class: "frame-lit" }), other);
+}
 function left() {
     const why = location.hash.slice(1), again = button("Sign in again", () => location.assign("/sign-in?again=1"), "main");
-    if (why === "passkey") return outside("Use a passkey", "Use your passkey", ["This app opens only after a sign-in with a passkey. A password and a code are not enough here."], again);
+    const page = DOOR[why];
+    if (page) return page();
     if (why === "not-allowed") return outside("Not for this account", "This app is not for you", ["It is for the person who runs this GoreeCloud. Your own account is in My account."], again);
     if (why === "unavailable") return unavailable();
     if (why === "unfinished") return outside("Not finished", "Sign-in did not finish", ["Nothing has changed. Start again from the beginning."], button("Sign in", () => location.assign("/sign-in"), "main"));
@@ -436,7 +481,7 @@ function route() {
     if (!all) return;
     if (handed) return handOver(); // The password is shown only once, so nothing takes it away by accident.
     const [at, id] = location.hash.slice(1).split("=");
-    ({ "": people, changes, apps, health, settings, add, tips, setup: () => setup(id), change: () => oneChange(id), protect: () => protect(id), person: () => person(id), over: () => over(id) }[at] ?? missing)();
+    ({ "": people, changes, apps, health, settings, labs: lab, add, tips, setup: () => setup(id), change: () => oneChange(id), protect: () => protect(id), person: () => person(id), over: () => over(id) }[at] ?? missing)();
 }
 async function load(to) {
     const first = !all && !handed;
@@ -448,7 +493,7 @@ async function load(to) {
 }
 const failed = error => error.message === "sign-in" ? signIn() : ["not-allowed", "passkey"].includes(error.message) ? location.assign("/signed-out#" + error.message) : unavailable();
 
-addEventListener("hashchange", route);
+addEventListener("hashchange", location.pathname === "/signed-out" ? left : route);
 addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 addEventListener("beforeunload", event => { if (handed) event.preventDefault(); });
 // Look again now and then, but never while somebody types or holds a password.

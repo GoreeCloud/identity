@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Looks for changes to the account now and then, also after the phone was restarted. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <queries>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+    </queries>
+    <application android:name=".IdentityApp" android:allowBackup="false" android:dataExtractionRules="@xml/no_backup" android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name" android:supportsRtl="true" android:theme="@style/Identity" android:usesCleartextTraffic="false">
+        <!-- One window: the answer of the sign-in page comes back to the one that asked. -->
+        <activity android:name=".IdentityActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- Another app could claim this address too. The code in it is worthless without the secret that only this app has (PKCE). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="com.goreecloud.identity"/>
+            </intent-filter>
+        </activity>
+        <service android:name=".Watch" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <!-- "It was me" in a notification and in a widget. -->
+        <receiver android:name=".Said" android:exported="false"/>
+        <receiver android:name=".PrintWidget" android:exported="false" android:label="@string/widget_print">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_print"/>
+        </receiver>
+        <receiver android:name=".ChangesWidget" android:exported="false" android:label="@string/widget_changes">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_changes"/>
+        </receiver>
+        <receiver android:name=".AppsWidget" android:exported="false" android:label="@string/widget_apps">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_apps"/>
+        </receiver>
+    </application>
+</manifest>

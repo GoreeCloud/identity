@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.8 |
+| Internal document revision | rev.12 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-25T22:20:00+00:00 |
+| Last edited | 2026-12-30T14:31:38+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -34,6 +34,8 @@ This package installs Identity for a family on one Linux machine and looks after
 ## How the pages look
 
 The sign-in and set-up pages have Identity's own look, based on its official icon. They put the passkey first, use plain words, follow the device's light or dark setting, and work with a keyboard and on small screens. They load nothing from another site.
+
+While the device waits for a finger, the print on the sign-in page lights up, and then closes around the icon of the app that opens. `identity.py install` tells the page which apps there are, from `apps.json`. A new app needs an icon in `entrance/page/icons/`. The movement only watches the page: signing in works the same without it.
 
 The files are in `theme/`. **They change how pages look, never how signing in works.** Thirteen kinds of changed settings, the look included, show up in `check`. The pages are adapted from the engine's own (Apache-2.0). `tools/check-source.py` fails when an engine update changes one of those, so that somebody compares them first.
 
@@ -82,6 +84,7 @@ Then, in this order:
 | `expire` | Ends unused first passwords. It runs every hour by itself. `--days 0` ends all of them now, for example when one was sent to the wrong person |
 | `admin HOST --network NETWORK` | Switches the admin app on. `admin none` switches it off. Restarts Identity for about a minute |
 | `administrator NAME` | Lets a person open the admin app. `--remove` ends that |
+| `admin-phone FINGERPRINT` | Lets the admin app of the phone sign in with a passkey. `admin-phone none` ends that. Restarts Identity for about a minute |
 | `people` | Lists accounts, their passkeys and the number of unused recovery codes |
 | `remove-device NAME DEVICE` | Removes a lost device's passkey and signs the person out everywhere |
 | `unpause NAME` | Ends the pause after wrong passwords |
@@ -115,6 +118,10 @@ Every person looks after their own account at `/account/`. **"One you. Every app
 - **Three tips** show at the things that they explain, once nothing is missing any more. "No more tips" ends them. Settings, Support shows them again, and also the steps of the first sign-in. The browser remembers which tip came last, under a name that says nothing about the person.
 - **Names and email addresses are shown, not changed.** That stays with you.
 - **The engine's own account interface stays closed to the internet.** The entrance asks it on the person's behalf and passes on only what the page shows. Internet addresses are left out.
+- **A person's own changes** (`/account/api/changes`) come from the record that the admin app keeps, and exist only while it is switched on. The record's container answers only the entrance's network, and only for a token that Identity accepts at that moment. The token says whose changes these are, so nobody can ask for somebody else's. Network addresses are left out.
+- **"It was me" and "Not me":** a person is asked about new changes for 7 days, but not about the first day of a new account unless a new device was used. "Not me" needs a sign-in of the last 5 minutes. It removes the passkey if one was added, signs out every other device and phone, and the administrator has to look at the change again. Nobody can take it back.
+- **A profile photo** (`/account/api/photo`) lies in `state/photos` under the person's permanent ID, readable only for the account that runs Identity. Only that person gets it, with a token that Identity accepts at that moment. The server takes one square JPEG of 512 by 512 pixels and at most 512 KB, and draws it anew. So the place where it was taken, other hidden details and files that only pretend to be a picture are gone. A backup holds the photos in `photos.tar`, and `restore` brings them back. A photo goes with its account, at the latest an hour later.
+- **The phone app** signs in as `identity-android`, a record of its own beside My account's. It has no key, stays signed in, and its token may do exactly what My account's may. `update-rules` adds it to an older installation; `check` reports a change to it.
 - **The entrance refuses every other route to removing a sign-in method**, also for apps. An app may start only three extra steps at a sign-in: a new password, a new passkey or new codes.
 - **An app appears only for people who may use it, or who have used it.** `connect` and `disconnect` keep the list up to date.
 - `contact EMAIL` sets who gets a problem report. Only people with an account see that address. Without one, the page tells people to ask you. The report opens in the person's own mail app, and nothing is sent by itself.
@@ -136,6 +143,7 @@ Then make the name lead to this server on your private network, add the generate
 - **The first time, it leads through a short setup:** who gets reports, the backup, the first person. Every step can be skipped. Three tips follow. The server keeps for each administrator that this was seen, so it does not begin again on another device. Settings, Support shows both again.
 - **It never opens to the internet.** `admin` accepts only private networks. The web server and the app both check the visitor's address. Everybody else sees one page that says so.
 - **Only administrators get in, and only with a passkey.** A password with a code is not enough. Only the command above makes somebody an administrator; the app cannot. Before each change it asks Identity again whether the sign-in, the role and the account still count.
+- **Without a passkey on this device,** the app stays shut and says what to do: use the passkey on a phone, or add one here on Identity's own page. A new passkey alone opens nothing; it has to be used once. Nobody else learns whether an account has a passkey.
 - **Heavy steps need the passkey again** if its last use was more than 10 minutes ago: adding a person, starting over, removing a passkey, changing apps, and changing who gets reports.
 - **It is a container of its own**, with a key of its own that may look after people and nothing else. The browser gets no key and no token. For a backup, a new check or a new address for reports it leaves a wish in a folder, and `identity.py wishes` on the machine does it. That command knows only these three.
 - **It writes down every change to an account:** name, username, email address, password, passkeys, recovery codes, apps. It compares Identity's own events with the accounts themselves once a minute. So a change without an event is still found, and is marked. If the record cannot be written, the app changes nothing.
@@ -143,6 +151,23 @@ Then make the name lead to this server on your private network, add the generate
 - **"This was not Sam"** ends every sign-in and every way in, takes a changed name or address back, and shows a new first password once. It is stored nowhere.
 
 `identity.py admin none` switches it off. The record of changes stays.
+
+### The admin app on a phone
+
+[Identity Admin for Android](../docs/ANDROID-ADMIN.md) does the same without a browser. It is off until you switch it on with the SHA-256 fingerprint of the key that signed the app:
+
+```sh
+apksigner verify --print-certs Identity-Admin.apk        # shows the fingerprint
+identity.py admin-phone FINGERPRINT                      # restarts Identity for about a minute
+```
+
+Then put the newly generated `identity.caddy` in the place of the earlier part in the web server, check the file, and reload it.
+
+- **Use the fingerprint of an app that you built or that you trust.** An app signed with this key can ask Android for Identity's passkeys, though never without a finger, a face or a PIN.
+- **Two things change.** Identity's address shows a public file, `/.well-known/assetlinks.json`, that names the app. And Identity accepts a passkey that was answered in this one app. Another app, another page and an answer without a finger are refused.
+- `check` compares this setting with the live one, and shows the first 16 characters of the fingerprint.
+- **Alerts and widgets** use a key that can only ask whether something is new. It opens nothing and changes nothing. The server keeps only its fingerprint, in `state/admin/watchers.json`.
+- A lost phone: `remove-device` and `start-over` end its key for news, too.
 
 ## Connect a service on the same machine
 
@@ -156,12 +181,67 @@ Connect its container to `goreecloud-identity-services`. It then reaches Identit
 - **Services on that network can reach each other's open ports, and every site on your web server.** Connect only services that you trust with that.
 - A program that runs directly on the machine, not in a container, still uses the public address and a visitor's limit.
 
+## An app that only programs use
+
+GoreeCloud Database keeps the data of other apps. Nobody signs in to it, so it has no page and no place in My account.
+
+```sh
+python3 identity.py connect database --keys FOLDER --yes
+```
+
+- **The folder** holds the public halves of two keys, `database-api.json` and `database-check.json`. Make each with `client-key new --out FILE.key`, and keep the private half with the program that uses it.
+- **`database-api`** is Database's own API. It can only ask whether a token is still valid, and never gets one.
+- **`database-check`** is a test program. It may read and change rows only in the projects that Database's settings list for it.
+- **Another program** needs a line in the reviewed list, `apps.json`. `check` reports any that is not there.
+
 ## GoreeCloud Notify
 
 Notify registers itself, its phone app and its senders with its own installer. Identity never changes those records. `check` compares them with the reviewed list:
 
 - **The phone app and the server part** must be exactly as reviewed.
 - **A sender** is a program that may only send notifications. `check` names each one. A sender that may do anything else is reported as a problem.
+
+## GoreeCloud DAV Connect
+
+The phone app for calendars and contacts. A calendar app can only send a name and a password, so DAV gives each phone a password of its own. The person signs in here once to get it.
+
+```sh
+python3 identity.py connect dav --keys FOLDER --yes     # FOLDER holds dav-api.json, the public key of the DAV server
+```
+
+- **The phone app has no key and does not stay signed in.** It learns the person's name, account name and email address for its own settings page. The DAV server gets none of these from Identity.
+- **The token** names only DAV, lasts 5 minutes, and allows only `dav.devices.manage`. DAV asks Identity about it each time.
+- **An account here is not yet an account in DAV.** The person who runs DAV links the two with DAV's own admin tool.
+- **After `disconnect`, phones keep syncing** with the passwords that they already have. End those in DAV.
+
+## GoreeCloud DAV Admin
+
+The page for the person who runs DAV. It is part of the DAV server, but it signs in with a key of its own, so it is an app of its own here. Connect GoreeCloud DAV Connect first, because that brings the server.
+
+```sh
+python3 identity.py connect dav-admin --host dav.example.org --keys FOLDER --yes     # FOLDER holds dav-admin.json, the public key of the page
+```
+
+- **The page learns** the person's name, account name and email address, to show whose account is open. The token has none of these.
+- **The token** names only DAV, lasts 5 minutes, and allows only `dav.server.manage`. DAV asks Identity about it each time.
+- **Being signed in is not enough.** DAV's own settings on the server name the administrators. Nobody can change that from the page or from here.
+- **An address may have a port** from 1024 up, such as `dav.example.org:8443`, for a server that shares its name with others.
+
+## GoreeCloud AI
+
+A person's chats, projects, files, agents and tasks, kept on your own GoreeCloud AI server and the same on every phone.
+
+```sh
+python3 identity.py connect ai --keys FOLDER --yes     # FOLDER holds ai-api.json, the public key of the AI server
+```
+
+`python3 -m goreecloud_ai server … make-identity-key FILE` makes that key on the AI server and shows its public half.
+
+- **The phone app has no key.** It learns the person's account name for its own pages. The AI server gets no name or address from Identity, only a number that stays the same.
+- **The token** names only the AI server, lasts 5 minutes, and allows only `ai.data.read` and `ai.data.write`. The AI server asks Identity about it each time, so signing out works at once.
+- **The phone app stays signed in** until it was not used for 30 days, or until the person ends it.
+- **The package name is the one of the development app.** When the app gets its final name, this record changes with it.
+- **After `disconnect`, what people saved stays on the AI server.** Remove it there.
 
 ## An app for the people you choose
 
@@ -178,6 +258,22 @@ python3 identity.py people                    # shows who may use what
 - **Drive's phone app** has a record of its own, because it stays signed in until it was not used for 30 days. Its token is otherwise the same. The page in the browser cannot ask for that.
 - **The token** names only Drive, lasts 5 minutes and holds the role. It holds no name or email address. Drive asks Identity for those over the network for services, which also shows whether the person is still signed in.
 - **After `disallow`, an open page stops within 5 minutes.** The person's files stay in Drive.
+
+**Your own programs**, such as a backup or an assistant, can use Drive too, with a key instead of a person:
+
+```sh
+client-key new --out drive-programs.key > KEYS/drive-programs.json        # on the server
+client-key new --out drive-home-server.key > KEYS/drive-home-server.json  # on your computer at home
+python3 identity.py connect drive --host drive.example.org --keys KEYS --yes
+python3 identity.py disconnect drive --program drive-programs --yes    # ends only that
+```
+
+- **There are two, each with a key and an account of its own** in Drive: "Drive Programs" for backups and assistants on the server, and "Home Server" for a computer at home that shows Drive as a folder. Each holds the role of an ordinary user and sees only what somebody opens for it there. Losing one machine means ending one of them; the other goes on.
+- **KEYS holds only what you want to connect now.** A program that is connected already and has no file there stays as it is.
+- **Nobody can sign in with it.** The private half of the key stays on the machine that uses it. A token lasts 5 minutes and cannot be renewed: the program signs in again.
+- **The program asks for the scope `openid`.** Without it, Identity does not tell Drive whose token it is.
+- **Connecting again** keeps the account. After `disconnect --program`, a new connection gets a new account, and it has to be let in again in Drive.
+- `check` reports a program that holds another role or can do anything else.
 
 Connect Drive's backend to `goreecloud-identity-services`, and set in its `.env`:
 
@@ -246,7 +342,7 @@ Some password apps save a new passkey but never tell the browser. The page would
 - **Real devices, screen readers** and a public certificate. The rehearsal uses its own certificate authority.
 - **An upgrade to a different version.** Only the steps were rehearsed, with one version.
 - **Apps.** Adding one needs a separate, reviewed step. Services on the same server were rehearsed with the machine's own key, not with a real app.
-- **Database crashes.** Identity recovers by itself, but visitors may see an error page for up to about 20 seconds.
+- **Database restarts or crashes.** Identity recovers by itself. Visitors may see an error page while the database starts again, usually for a few seconds. Whoever comes after that gets no error.
 - **A patient or large attack.** Someone who knows a username can still pause that account now and then, passkey included: with patience from one address, or faster from many. The account stays safe, but its owner may have to wait up to 15 minutes. `unpause` ends it at once.
 - **A household shares one internet address**, so everyone at home shares the 8 password tries. That matters mainly when several people set up their accounts on the same evening.
 - **Machines without systemd**, or where this account may not keep timers running. There, `start` says so, and `expire` has to be run some other way.

@@ -30,6 +30,7 @@ var pageFiles embed.FS
 
 const (
 	accountClient = "identity-account"
+	phoneClient   = "identity-android" // My account as an app on a phone.
 	passkeyType   = "webauthn-passwordless"
 	codesType     = "recovery-authn-codes"
 	totalCodes    = 12
@@ -38,6 +39,9 @@ const (
 	maxAnswer   = 1 << 20
 	accountRoot = "/account/"
 )
+
+// Whose tokens these pages accept: My account in the browser, and as an app.
+var ownClients = []string{accountClient, phoneClient}
 
 var plainID = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 
@@ -65,6 +69,9 @@ type app struct {
 
 // find says which app a client belongs to, and whether it is on a phone.
 func (a *account) find(client string) (*app, bool) {
+	if client == phoneClient {
+		return &app{Client: phoneClient, Title: "Identity"}, true
+	}
 	for i := range a.apps {
 		one := &a.apps[i]
 		if one.Client == client {
@@ -79,11 +86,13 @@ func (a *account) find(client string) (*app, bool) {
 
 type account struct {
 	host, space, contact string
+	record               string // Where the record of changes answers.
 	identity             *url.URL
 	apps                 []app
 	client               *http.Client
 	now                  func() time.Time
 	removing             sync.Mutex
+	photos               photos
 }
 
 func newAccount(host, space, contact, apps string, identity *url.URL) (*account, error) {
@@ -179,6 +188,12 @@ func (a *account) act(w http.ResponseWriter, r *http.Request, action, visitor st
 		json.NewEncoder(w).Encode(map[string]string{"error": no.reason})
 		return
 	}
+	if picture, ok := answer.(jpegPhoto); ok {
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		w.Write(picture)
+		return
+	}
 	if answer == nil {
 		w.Header().Del("Content-Type")
 		w.WriteHeader(http.StatusNoContent)
@@ -196,6 +211,25 @@ func (a *account) do(r *http.Request, action, visitor string) (any, error) {
 	if r.Method == http.MethodGet && action == "me" {
 		return who.me()
 	}
+	if r.Method == http.MethodGet && action == "changes" {
+		list, err := who.changes("", "")
+		if err != nil {
+			return nil, err
+		}
+		return shownChanges(list), nil
+	}
+	if action == "photo" {
+		if err := who.known(); err != nil {
+			return nil, err
+		}
+		switch {
+		case r.Method == http.MethodGet:
+			return a.photos.read(who.claims.ID)
+		case r.Method == http.MethodPost && r.Header.Get("Content-Type") == "image/jpeg":
+			return nil, a.photos.keep(who.claims.ID, r.Body)
+		}
+		return nil, errRequest
+	}
 	// A form on another site cannot send this content type, nor the token.
 	if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
 		return nil, errRequest
@@ -208,7 +242,7 @@ func (a *account) do(r *http.Request, action, visitor string) (any, error) {
 	if err := decoder.Decode(&wanted); err != nil {
 		return nil, errRequest
 	}
-	if action != "sign-out-others" && !plainID.MatchString(wanted.ID) {
+	if action != "sign-out-others" && action != "remove-photo" && !plainID.MatchString(wanted.ID) {
 		return nil, errRequest
 	}
 	switch action {
@@ -218,6 +252,19 @@ func (a *account) do(r *http.Request, action, visitor string) (any, error) {
 		return nil, who.ask(http.MethodDelete, "sessions", nil)
 	case "remove-passkey":
 		return nil, who.removePasskey(wanted.ID)
+	case "remove-photo":
+		if err := who.known(); err != nil {
+			return nil, err
+		}
+		return nil, a.photos.remove(who.claims.ID)
+	case "it-was-me":
+		list, err := who.changes(wanted.ID, "yes")
+		if err != nil {
+			return nil, err
+		}
+		return shownChanges(list), nil
+	case "not-me":
+		return who.notMe(wanted.ID)
 	}
 	return nil, errGone
 }
@@ -228,6 +275,7 @@ type person struct {
 	token, visitor string
 	ctx            context.Context
 	claims         struct {
+		ID       string `json:"sub"`
 		Client   string `json:"azp"`
 		SignedIn int64  `json:"auth_time"`
 		Access   map[string]struct {
@@ -244,10 +292,16 @@ func (p *person) read() error {
 		return errSignIn
 	}
 	body, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil || json.Unmarshal(body, &p.claims) != nil || p.claims.Client != accountClient {
+	if err != nil || json.Unmarshal(body, &p.claims) != nil || !slices.Contains(ownClients, p.claims.Client) {
 		return errSignIn
 	}
 	return nil
+}
+
+// known lets Identity check the token. After that its content can be relied on.
+func (p *person) known() error {
+	var anything map[string]any
+	return p.ask(http.MethodGet, "", &anything)
 }
 
 func (p *person) ask(method, what string, into any) error {
@@ -480,5 +534,6 @@ func (p *person) me() (any, error) {
 		}
 	}
 	return map[string]any{"username": profile.Username, "first": profile.First, "name": strings.TrimSpace(profile.First + " " + profile.Last), "email": profile.Email,
-		"ways": ways, "allCodes": totalCodes, "sessions": sessions, "apps": apps, "contact": p.contact}, nil
+		"ways": ways, "allCodes": totalCodes, "sessions": sessions, "apps": apps, "contact": p.contact,
+		"photos": p.photos.folder != "", "photo": p.photos.added(p.claims.ID)}, nil
 }

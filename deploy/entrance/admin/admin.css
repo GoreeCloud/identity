@@ -23,7 +23,6 @@ main .print.small { width: 2.75rem; height: auto; margin: 0; flex-shrink: 0; }
 .wide { display: none !important; }
 .odd { display: block; color: var(--problem); font-size: .9375rem; font-weight: 600; }
 .you { color: var(--soft); font-weight: 400; }
-.new { width: .625rem; height: .625rem; flex-shrink: 0; border-radius: 50%; background: var(--good); }
 li > .now, li > .odd { flex-shrink: 0; }
 li img { flex-shrink: 0; border-radius: 24%; }
 .head .fit { width: auto; min-height: 3rem; margin: 0; padding: .5rem 1.375rem; border-radius: 1rem; font-size: 1rem; }
@@ -32,6 +31,56 @@ li img { flex-shrink: 0; border-radius: 24%; }
 .body > .quiet { margin-top: 2rem; }
 section ul + div > ul { border-top: 0; }
 .note a { color: var(--ink); font-weight: 600; text-underline-offset: .25em; }
+
+/* This app's own movements, see doorway.js. Every rule without a movement describes how it ends. */
+.doorway { --beside: #0b7a5c; --stranger: #7c8597; --leaf: #0b7a5c; --run: #5ef2c0; --glow: .38; width: 11.5rem; overflow: visible; }
+@media (prefers-color-scheme: dark) { .doorway { --beside: #6fa3a6; --stranger: #73819a; --leaf: #4a7480; --run: #fff; --glow: .2; } }
+.doorway .inside { fill: #5ef2c0; opacity: 0; }
+.doorway .beside { fill: var(--beside); }
+.doorway .new { fill: var(--ink); }
+.doorway .halo { fill: var(--ground); stroke: var(--ground); stroke-width: 8; }
+.doorway .comes, .doorway .goes, .doorway .walks { transform-origin: 64px 103px; }
+.doorway .goes { fill: var(--stranger); opacity: 0; }
+.doorway .run { fill: none; stroke: var(--run); stroke-width: 4; stroke-linecap: round; stroke-dasharray: .14 3; opacity: 0; }
+.doorway .leaves { fill: var(--leaf); }
+.doorway .leaves .l { transform-origin: 31.5px 66px; }
+.doorway .leaves .r { transform-origin: 96.5px 66px; }
+.doorway .lock, .doorway .wave { transform-origin: 64px 73px; }
+.doorway .lock { fill: #0c1222; }
+.doorway .hole { fill: #5ef2c0; }
+.doorway .wave { fill: none; stroke: #5ef2c0; stroke-width: 1.6; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+    .moves :where(.inside, .beside, .comes, .goes, .walks, .halo, .run, .leaves path, .lock, .hole, .wave) { animation: 4.4s -.3s both; }
+    .coming.moves .inside { animation-name: lit-coming; } .coming.moves .l { animation-name: aside-l; } .coming.moves .r { animation-name: aside-r; }
+    .moves .comes { animation-name: comes-in; } .coming.moves .walks { animation-name: walks-in; } .moves .halo { animation-name: halo; } .moves .run { animation-name: runs; }
+    .closing.moves .inside { animation-name: lit-closing; } .moves .goes { animation-name: goes-away; } .closing.moves .walks { animation-name: walks-off; }
+    .closing.moves .leaves .l { animation-name: leaf-l; } .closing.moves .leaves .r { animation-name: leaf-r; }
+    .moves .lock { animation-name: lock; } .moves .hole { animation-name: hole; } .moves .wave { animation-name: wave; }
+}
+@keyframes aside-l { 0%, 15.9% { transform: translateX(8.5px); animation-timing-function: cubic-bezier(.45,0,.2,1.15); } 33%, 67% { transform: none; animation-timing-function: cubic-bezier(.3,0,.5,1); } 71.1% { transform: translateY(-4.2px); animation-timing-function: cubic-bezier(.5,0,.7,1); } 75.7%, 100% { transform: none; } }
+@keyframes aside-r { 0%, 15.9% { transform: translateX(-8.5px); animation-timing-function: cubic-bezier(.45,0,.2,1.15); } 33%, 69.8% { transform: none; animation-timing-function: cubic-bezier(.3,0,.5,1); } 73.9% { transform: translateY(-4.2px); animation-timing-function: cubic-bezier(.5,0,.7,1); } 78.4%, 100% { transform: none; } }
+@keyframes lit-coming { 0%, 13.6% { opacity: 0; } 26.1%, 34.1% { opacity: var(--glow); } 45.5%, 100% { opacity: 0; } }
+@keyframes comes-in { 0%, 26.1% { transform: translateY(-15px) scale(.3); opacity: 0; animation-timing-function: cubic-bezier(.35,.1,.35,1); } 30.7% { opacity: 1; } 61.8%, 100% { transform: none; opacity: 1; } }
+@keyframes walks-in { 0%, 27.3% { transform: none; } 32.3% { transform: translateY(-3.4px) rotate(-1.6deg); } 37.3% { transform: none; } 42.3% { transform: translateY(-3.4px) rotate(1.6deg); } 47.7% { transform: none; } 53.6% { transform: translateY(-3px) rotate(-1deg); } 60.5% { transform: none; } 63.2% { transform: scale(1.045, .955); } 68.2%, 100% { transform: none; } }
+@keyframes halo { 0%, 39.8% { opacity: 0; } 45.5%, 100% { opacity: 1; } }
+@keyframes runs { 0%, 62.5% { stroke-dashoffset: .2; opacity: 1; animation-timing-function: cubic-bezier(.5,0,.4,1); } 89.8% { stroke-dashoffset: -1.08; opacity: 1; } 90%, 100% { stroke-dashoffset: -1.08; opacity: 0; } }
+@keyframes lit-closing { 0%, 20.5% { opacity: var(--glow); } 50%, 100% { opacity: 0; } }
+@keyframes goes-away { 0%, 17% { transform: none; opacity: 1; animation-timing-function: cubic-bezier(.45,0,.6,1); } 37.5% { opacity: 1; } 44.3%, 100% { transform: translateY(-15px) scale(.3); opacity: 0; } }
+@keyframes walks-off { 0%, 18.2% { transform: none; } 22.7% { transform: translateY(-2.6px); } 27.3% { transform: none; } 31.8% { transform: translateY(-3px); } 36.4%, 100% { transform: none; } }
+@keyframes leaf-l { 0%, 33% { transform: skewY(13deg) scaleX(0); animation-timing-function: cubic-bezier(.5,0,.35,1); } 53.4% { transform: skewY(0deg) scaleX(1); animation-timing-function: cubic-bezier(.3,0,.6,1); } 56.1% { transform: skewY(1.6deg) scaleX(.975); } 60.5%, 100% { transform: none; } }
+@keyframes leaf-r { 0%, 33% { transform: skewY(-13deg) scaleX(0); animation-timing-function: cubic-bezier(.5,0,.35,1); } 53.4% { transform: skewY(0deg) scaleX(1); animation-timing-function: cubic-bezier(.3,0,.6,1); } 56.1% { transform: skewY(-1.6deg) scaleX(.975); } 60.5%, 100% { transform: none; } }
+@keyframes lock { 0%, 58% { transform: scale(0); animation-timing-function: cubic-bezier(.2,1.5,.4,1); } 67%, 100% { transform: none; } }
+@keyframes hole { 0%, 67% { opacity: .25; } 77.3%, 100% { opacity: 1; } }
+@keyframes wave { 0%, 69.3% { transform: none; opacity: 0; } 70.9% { transform: none; opacity: .75; animation-timing-function: cubic-bezier(.1,.6,.3,1); } 95.5%, 100% { transform: scale(2.5); opacity: 0; } }
+
+/* GoreeCloud Labs, see room() in doorway.js. */
+.lab.room { --beside: #0b7a5c; width: 11.875rem; }
+@media (prefers-color-scheme: dark) { .lab.room { --beside: #6fa3a6; --you: #fff; } }
+.some .lab.room { width: 8.625rem; }
+.lab .beside { fill: var(--beside); }
+.lab .around { fill: var(--ground); stroke: var(--ground); stroke-width: 8; }
+.lab .you { fill: var(--you, #0c1222); }
+.lab.room .dots { stroke: var(--edge); stroke-width: 3; stroke-dasharray: .1 6.1; }
 
 /* Setup */
 .frame-lit, .frame-dim { fill: none; stroke: var(--lit); stroke-width: 9; stroke-linecap: round; }
@@ -42,6 +91,17 @@ section ul + div > ul { border-top: 0; }
 .guide .does > .main { margin-top: 0; }
 .guide .side { order: 0; }
 .guide section { margin-top: 1.75rem; }
+
+/* What to do without a passkey on this device */
+.door .side > .print { width: 11rem; }
+.door .side > .two-devices { width: min(14.75rem, 60vw); overflow: visible; }
+.door .side > .two-devices > .frame-lit { stroke-width: 7; }
+.door .side > .two-devices .print { width: 64px; height: 67px; margin: 0; }
+.door .body > .main { margin-top: 1.5rem; }
+.door .body > section { margin-top: 2.25rem; }
+.door ol { margin: 1.25rem 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.door ol li { align-items: baseline; }
+.door ol .now { width: 1.125rem; flex-shrink: 0; }
 
 dl { margin: 1.75rem 0 0; border-top: 1px solid var(--line); }
 dl > div { padding: .75rem 0; border-bottom: 1px solid var(--line); }
@@ -81,6 +141,8 @@ dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 }
 @media (min-width: 40rem) { .wide { display: block !important; flex-shrink: 0; max-width: 40%; } }
 @media (min-width: 60rem) {
+    .side .lab.room { --beside: #6fa3a6; width: min(82%, 15.625rem); }
+    .side .lab .you { fill: #fff; }
     .frame .sum { display: block; order: 0; margin-top: 0; }
     .frame .print:not(.small) { display: block; width: 12.75rem; margin: 2.5rem 0 0; }
     .frame h1 { margin: 1.875rem 0 0; font-size: 2.25rem; }
@@ -95,11 +157,17 @@ dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
     .body > .main, .body > .quiet { max-width: none; }
     .guide .body > .quiet { width: auto; align-self: flex-start; padding-inline: 2rem; }
     .guide .field { max-width: 28rem; }
+    .door .side > .print { width: min(82%, 21rem); }
+    .door .side > .two-devices { width: min(82%, 25rem); }
+    .door .body > .main { width: auto; min-width: 20rem; align-self: flex-start; }
+    .door .body > section { width: 100%; }
+    .door .body > .does { margin-top: 1.75rem; }
     .guide .pair { max-width: 28rem; }
     .sheet { display: block; max-width: 34rem; padding: 2.5rem 1.5rem 4rem; }
     .sheet .side { position: static; height: auto; min-height: 0; padding: 0; background: none; color: inherit; --lit: inherit; }
     .sheet .side { --lit: #0c1222; --rest: #c3cad5; --soft: #4b5466; --focus: #0b7a5c; }
-    .sheet .print { width: 12rem; margin: 2.5rem auto 0; }
+    .sheet .print:not(.doorway) { width: 12rem; }
+    .sheet .print { margin: 2.5rem auto 0; }
     .sheet .body { max-width: none; padding: 0; }
     .sheet h1 { margin-top: 2.25rem; }
     .sheet .body > section { margin-top: 2.75rem; }

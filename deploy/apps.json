@@ -1,4 +1,30 @@
 {
+  "database": {
+    "title": "GoreeCloud Database",
+    "about": "Keeps the data of other apps",
+    "may": [
+      "check whether a program's sign-in is still valid",
+      "let the program database-check read and change rows in the projects that Database lists for it, and nothing else",
+      "never sign a person in"
+    ],
+    "scopes": [
+      "database.rows.read",
+      "database.rows.write"
+    ],
+    "clients": {
+      "database-api": {
+        "kind": "api",
+        "service": "database"
+      },
+      "database-check": {
+        "kind": "program",
+        "scopes": [
+          "database.rows.read",
+          "database.rows.write"
+        ]
+      }
+    }
+  },
   "goreeshield": {
     "title": "GoreeShield",
     "about": "Your privacy choices",
@@ -50,6 +76,20 @@
         "package": "com.goreecloud.drive",
         "callback": "/signed-in",
         "of": "goreecloud-drive"
+      },
+      "drive-programs": {
+        "kind": "program part",
+        "name": "Drive Programs",
+        "of": "goreecloud-drive",
+        "role": "user",
+        "may": "let your own programs sign in to Drive with a key, as an account of its own that sees only what somebody opens for it there"
+      },
+      "drive-home-server": {
+        "kind": "program part",
+        "name": "Home Server",
+        "of": "goreecloud-drive",
+        "role": "user",
+        "may": "let your computer at home show Drive as a folder, with a key and an account of its own that sees only what somebody opens for it there"
       }
     }
   },
@@ -102,6 +142,87 @@
         "kind": "gate",
         "callback": "/sign-in/callback",
         "left": "/sign-in/left"
+      }
+    }
+  },
+  "dav": {
+    "title": "GoreeCloud DAV Connect",
+    "about": "Your calendars and contacts",
+    "may": [
+      "show the person's name, account name and email address",
+      "see, make and end the passwords of that person's own devices in DAV, and nothing else",
+      "be used only by people whom the owner added in DAV"
+    ],
+    "scopes": [
+      "dav.devices.manage"
+    ],
+    "clients": {
+      "dav-api": {
+        "kind": "api",
+        "service": "dav"
+      },
+      "dav-connect-android": {
+        "kind": "phone",
+        "package": "com.goreecloud.dav.connect",
+        "callback": "/signed-in",
+        "account_name": true,
+        "name_and_email": true,
+        "stays": false,
+        "scopes": [
+          "dav.devices.manage"
+        ]
+      }
+    }
+  },
+  "dav-admin": {
+    "title": "GoreeCloud DAV Admin",
+    "about": "Who may open which calendar",
+    "may": [
+      "show the person's name, account name and email address",
+      "manage the calendars, address books, people and devices of the DAV server, and nothing else",
+      "be used only by people whom the server's own settings name as an administrator"
+    ],
+    "scopes": [
+      "dav.server.manage"
+    ],
+    "clients": {
+      "dav-admin": {
+        "kind": "web",
+        "callback": "/.goreecloud/app/signed-in",
+        "account_name": true,
+        "name_and_email": true,
+        "scopes": [
+          "dav.server.manage"
+        ]
+      }
+    }
+  },
+  "ai": {
+    "title": "GoreeCloud AI",
+    "about": "Your assistant",
+    "may": [
+      "show the person's account name",
+      "read and change that person's own chats, projects and other things in GoreeCloud AI, and nothing else",
+      "stay signed in on the phone, until 30 days without use"
+    ],
+    "scopes": [
+      "ai.data.read",
+      "ai.data.write"
+    ],
+    "clients": {
+      "ai-api": {
+        "kind": "api",
+        "service": "ai"
+      },
+      "ai-android": {
+        "kind": "phone",
+        "package": "com.goreecloud.ai.preview.connected",
+        "callback": "/signed-in",
+        "account_name": true,
+        "scopes": [
+          "ai.data.read",
+          "ai.data.write"
+        ]
       }
     }
   },

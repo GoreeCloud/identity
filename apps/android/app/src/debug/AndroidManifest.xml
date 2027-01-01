@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Shows every screen with an invented account and without a server. Release builds do not contain it. -->
+        <activity android:name=".WidgetsActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"/>
+        <activity android:name=".FixtureActivity" android:exported="true" android:theme="@android:style/Theme.NoDisplay"/>
+    </application>
+</manifest>

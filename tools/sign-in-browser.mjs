@@ -59,6 +59,11 @@ function received({ data }) {
     if (message.method === "Network.requestWillBeSent") page.asked.set(requestId, message.params.request.url.split("?")[0]);
     if (message.method === "Network.responseReceived" && response.status >= 400) page.trouble.push(`${response.status} ${response.url.split("?")[0]}`);
     if (message.method === "Network.loadingFailed" && !canceled) page.trouble.push(`${errorText} ${page.asked.get(requestId)}`);
+    if (message.method === "Network.responseReceivedExtraInfo" && page.app) {
+        // No browser opens an app's own address here. The answer that names it is enough.
+        const [, at] = Object.entries(message.params.headers).find(([name]) => name.toLowerCase() === "location") ?? [];
+        if (at?.startsWith(page.app)) page.landed = at;
+    }
     if (message.method === "Fetch.requestPaused") {
         if (page.without && message.params.request.url.startsWith(page.without)) {
             page.without = undefined;
@@ -100,7 +105,7 @@ const answerDirectly = own => async options => {
     const digest = async data => new Uint8Array(await crypto.subtle.digest("SHA-256", data));
     const text = new TextEncoder(), count = new Uint8Array(4);
     new DataView(count.buffer).setUint32(0, own.signCount + 1);
-    const clientDataJSON = text.encode(JSON.stringify({ type: "webauthn.get", challenge: url(options.publicKey.challenge), origin: location.origin, crossOrigin: false }));
+    const clientDataJSON = text.encode(JSON.stringify({ type: "webauthn.get", challenge: url(options.publicKey.challenge), origin: own.origin ?? location.origin, crossOrigin: false }));
     const authenticatorData = new Uint8Array([...await digest(text.encode(options.publicKey.rpId)), own.flags, ...count]);
     const key = await crypto.subtle.importKey("pkcs8", bytes(own.privateKey), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
     const raw = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new Uint8Array([...authenticatorData, ...await digest(clientDataJSON)])));
@@ -117,25 +122,38 @@ const actions = {
     // altered: a browser that uses that device's key directly and reports "present", which means
     // no fingerprint, face or PIN, "verified", or "copied", which is verified but with an old
     // use counter. Only the server is left to refuse.
-    // catches: another address whose visits this browser only reports.
+    // origin: with altered, an app on a phone that answers in place of the page, or another page.
+    // catches: another address whose visits this browser only reports. It may belong to an app on a phone.
     // without: a file that does not arrive the first time, as when a phone changes its network.
+    // holds: a form that this browser is about to send waits until "release", as with a slow server.
+    // waits: this device asks for a finger, and answers only after "touch".
     // silent: the first request for a new passkey gets no answer at all, as with some password apps.
-    async open({ name, device = false, like, altered, silent = false, catches, without }) {
+    async open({ name, origin, device = false, like, altered, silent = false, catches, without, holds = false, waits = false }) {
         const { browserContextId } = await send("Target.createBrowserContext");
         const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
         const { sessionId: session } = await send("Target.attachToTarget", { targetId, flatten: true });
-        const page = { name, session, without, altered, asked: new Map(), trouble: [], send: (method, params) => send(method, params, session) };
+        const page = { name, session, without, altered, app: catches?.startsWith("https:") ? undefined : catches, asked: new Map(), trouble: [], send: (method, params) => send(method, params, session) };
         pages.set(name, page);
         for (const domain of ["Page", "Runtime", "Network"]) await page.send(domain + ".enable");
-        await page.send("Fetch.enable", { patterns: [callback, ...(catches ? [catches] : []), ...(without ? [without] : [])].map(start => ({ urlPattern: start + "*" })) });
+        await page.send("Fetch.enable", { patterns: [callback, ...(catches?.startsWith("https:") ? [catches] : []), ...(without ? [without] : [])].map(start => ({ urlPattern: start + "*" })) });
         if (device || like) {
             await page.send("WebAuthn.enable");
             page.device = (await page.send("WebAuthn.addVirtualAuthenticator", { options: {
                 protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true,
                 isUserVerified: true, automaticPresenceSimulation: true } })).authenticatorId;
         }
+        // It comes last, after everything that the page itself does with the form.
+        if (holds) await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `addEventListener("submit", event => {
+            if (event.defaultPrevented) return;
+            event.preventDefault();
+            window.heldForm = event.target;
+        })` });
+        if (waits) await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+            const ask = navigator.credentials.get.bind(navigator.credentials);
+            navigator.credentials.get = options => new Promise((answer, refuse) => { if (options.mediation !== "conditional") window.touch = () => void ask(options).then(answer, refuse); });
+        })()` });
+        if (silent || waits) await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
         if (silent) {
-            await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
             await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `if (!sessionStorage.getItem("asked"))
                 navigator.credentials.create = () => { sessionStorage.setItem("asked", "1"); return new Promise(() => {}); }` });
         }
@@ -144,7 +162,7 @@ const actions = {
             const held = await pages.get(like).send("WebAuthn.getCredentials", { authenticatorId: pages.get(like).device });
             if (altered) {
                 assert.equal(held.credentials.length, 1);
-                const own = JSON.stringify({ ...held.credentials[0], signCount: altered === "copied" ? 0 : uses, flags: altered === "present" ? 1 : 5 });
+                const own = JSON.stringify({ ...held.credentials[0], origin, signCount: altered === "copied" ? 0 : uses, flags: altered === "present" ? 1 : 5 });
                 await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `navigator.credentials.get = (${answerDirectly})(${own})` });
             }
             for (const credential of held.credentials) await page.send("WebAuthn.addCredential", { authenticatorId: page.device, credential: { ...credential, signCount: uses } });
@@ -176,6 +194,12 @@ const actions = {
         return see(page);
     },
     // Fills fields, then presses. Marks the page first, so that "the same page again" is noticed.
+    async choose({ name, selector, file }) {
+        const page = pages.get(name);
+        const { result } = await page.send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(selector)})` });
+        await page.send("DOM.setFileInputFiles", { files: [file], objectId: result.objectId });
+        return {};
+    },
     async press({ name, fields = {}, selector, text }) {
         const page = pages.get(name);
         await count(page);
@@ -211,6 +235,19 @@ const actions = {
             return JSON.stringify(before) === JSON.stringify(now);
         }, "The page keeps changing");
         return now;
+    },
+    async release({ name }) {
+        const page = pages.get(name);
+        await until(() => read(page, "Boolean(window.heldForm)"), "Nothing was about to be sent");
+        await read(page, "document.documentElement.dataset.old = 'true', void window.heldForm.submit()");
+        return {};
+    },
+    async touch({ name }) {
+        const page = pages.get(name);
+        await count(page);
+        await until(() => read(page, "Boolean(window.touch)"), "Nothing asks for a finger");
+        await read(page, "window.touch()");
+        return {};
     },
     async has({ name, selector }) {
         return { found: await read(pages.get(name), `document.querySelector(${JSON.stringify(selector)}) !== null`) };

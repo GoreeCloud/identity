@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from service_access import api_id, build_account_page, build_assistant_client, build_permission, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_scope, build_service_client
+from service_access import api_id, build_account_page, build_account_phone, build_assistant_client, build_permission, build_api, build_browser_app, build_operator_client, build_person_client, build_phone_app, build_phone_part, build_program_part, build_scope, build_service_client
 
 SCOPE = "mesh.status.read"
 CALLBACK = "http://127.0.0.1:18772/callback"
@@ -247,6 +247,23 @@ class PhoneApp(unittest.TestCase):
         self.assertTrue(app["publicClient"] and not app["enabled"] and not app["fullScopeAllowed"])
         self.assertEqual(app["attributes"]["pkce.code.challenge.method"], "S256")
 
+    def test_a_profile_is_opt_in_and_reaches_only_the_app(self):
+        plain, more = (build_phone_app("notes-android", "org.example.notes", "/signed-in", ["notes.pages.read"], account_name=True, name_and_email=yes) for yes in (False, True))
+        extra = more["protocolMappers"][len(plain["protocolMappers"]):]
+        self.assertEqual({**more, "protocolMappers": plain["protocolMappers"]}, plain)
+        self.assertEqual([m["name"] for m in extra], ["email-address", "full-name"])
+        for mapper in extra:
+            self.assertEqual({k: v for k, v in mapper["config"].items() if k.endswith(".token.claim")},
+                             {"id.token.claim": "true", "access.token.claim": "false", "introspection.token.claim": "false", "userinfo.token.claim": "false"})
+
+    def test_an_app_can_leave_out_the_long_sign_in(self):
+        once = build_phone_app("notes-android", "org.example.notes", "/signed-in", ["notes.pages.read"], stays=False)
+        self.assertEqual(once["optionalClientScopes"], ["notes.pages.read"])
+        for bad in ("true", 1, None):
+            for name in ("stays", "name_and_email"):
+                with self.subTest((name, bad)), self.assertRaises(ValueError):
+                    build_phone_app("notes-android", "org.example.notes", "/signed-in", ["notes.pages.read"], **{name: bad})
+
     def test_refusals(self):
         for package, callback in (("https", "/x"), ("org.example", "/signed-in"), ("org.example.*", "/signed-in"), ("Org.Example.Notes", "/signed-in"), ("javascript", "/x"),
                                   ("org.example.notes", "signed-in"), ("org.example.notes", "/*"), ("org.example.notes", "//host/x"), (None, "/signed-in"), ("org.example.notes", None)):
@@ -270,6 +287,26 @@ class PhonePart(unittest.TestCase):
                                        ("org.example.files", "/signed-in", None), ("org.example.files", "/signed-in", "Files*")):
             with self.subTest((package, callback, app)), self.assertRaises(ValueError):
                 build_phone_part("files-android", package, callback, app)
+
+
+class ProgramPart(unittest.TestCase):
+    def test_the_record(self):
+        page, program = build_browser_app("files-app", "https://files.example.org/open.html", ["filesUser"]), build_program_part("files-programs", "files-app", "Files Programs", {"keys": KEYS[:1]})
+        self.assertEqual((program["clientAuthenticatorType"], program["serviceAccountsEnabled"], program["defaultClientScopes"], program["optionalClientScopes"], program["redirectUris"], program["webOrigins"]),
+                         ("client-jwt", True, ["basic"], [], [], []))
+        for name in ("enabled", "publicClient", "standardFlowEnabled", "directAccessGrantsEnabled", "implicitFlowEnabled", "fullScopeAllowed"):
+            self.assertIs(program[name], False, name)
+        self.assertEqual((program["attributes"]["client_credentials.use_refresh_token"], program["attributes"]["access.token.lifespan"]), ("false", "300"))
+        # The app sees the same audience and roles as from its page, and only for itself a fixed name.
+        same = [m for m in page["protocolMappers"] if m["name"] in ("own-audience", "own-roles")]
+        self.assertEqual(program["protocolMappers"][:-1], same)
+        self.assertEqual({k: v for k, v in program["protocolMappers"][-1]["config"].items() if v != "false"}, {"claim.name": "name", "claim.value": "Files Programs", "jsonType.label": "String", "userinfo.token.claim": "true"})
+
+    def test_refusals(self):
+        good = ("files-programs", "files-app", "Files Programs", {"keys": KEYS[:1]})
+        for at, bad in ((0, "files-api"), (0, "account"), (1, "files-programs"), (1, None), (1, "Files*"), (2, "alex"), (2, "A" * 90), (2, "Alex <b>"), (2, None), (3, None), (3, {"keys": []}), (3, {"keys": [{**KEYS[0], "d": "x"}]})):
+            with self.subTest((at, bad)), self.assertRaises(ValueError):
+                build_program_part(*[bad if n == at else v for n, v in enumerate(good)])
 
 
 class BrowserApp(unittest.TestCase):
@@ -303,6 +340,18 @@ class AccountPage(unittest.TestCase):
         # The page asks Identity for the name and the email address. No token holds them.
         self.assertEqual([m["name"] for m in page["protocolMappers"]], ["client-id", "account-audience", "roles", "sign-in-level"])
         self.assertEqual({m["config"].get("id.token.claim") for m in page["protocolMappers"]}, {"false"})
+
+    def test_the_same_on_a_phone(self):
+        page, phone = build_account_page("identity-account", "identity.example.org"), build_account_phone("identity-android", "org.example.identity", "/signed-in")
+        self.assertTrue(phone["publicClient"] and not phone["fullScopeAllowed"] and not phone["enabled"] and not phone["directAccessGrantsEnabled"])
+        self.assertEqual((phone["redirectUris"], phone["webOrigins"], phone["optionalClientScopes"], phone["attributes"]["pkce.code.challenge.method"]),
+                         (["org.example.identity:/signed-in"], [], ["offline_access"], "S256"))
+        # Its token says the same as the page's, apart from its own name.
+        self.assertEqual([m for m in phone["protocolMappers"] if m["name"] != "client-id"], [m for m in page["protocolMappers"] if m["name"] != "client-id"])
+        self.assertEqual(phone["attributes"]["access.token.lifespan"], page["attributes"]["access.token.lifespan"])
+        for package, callback in (("identity", "/signed-in"), ("org.example.identity", "signed-in"), ("https://example.org", "/x"), (None, "/x"), ("org.example.identity", "/*")):
+            with self.subTest(package), self.assertRaises(ValueError):
+                build_account_phone("identity-android", package, callback)
 
 
 if __name__ == "__main__":

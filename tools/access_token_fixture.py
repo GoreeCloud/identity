@@ -73,16 +73,17 @@ def test_service(command, config, cert, default_scope=SCOPE):
     process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, text=True, env=env)
 
-    def ask(value):
+    def ask(value, limit=20):
         process.stdin.write(json.dumps(value) + "\n")
         process.stdin.flush()
-        assert select.select([process.stdout], [], [], 20)[0], "Test service timeout"
+        assert select.select([process.stdout], [], [], limit)[0], "Test service timeout"
         line = process.stdout.readline()
         assert line, "Test service stopped"
         return json.loads(line)
 
     try:
-        assert ask({**config, "caFile": str(cert)}) == {"ready": True}
+        # A browser can start slowly on a shared machine.
+        assert ask({**config, "caFile": str(cert)}, 70) == {"ready": True}
         def check(token, scope=default_scope, online=False):
             return ask({"token": token, "scope": scope, "online": online})
 

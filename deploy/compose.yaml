@@ -13,7 +13,7 @@ x-locked: &locked
 services:
   database:
     <<: *locked
-    image: docker.io/library/mariadb@sha256:18a884978dccdcf201eafc7a38d0ca86fec6d37000abf68da951337e1abb4529
+    image: docker.io/library/mariadb@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
     environment:
       MARIADB_DATABASE: identity
       MARIADB_USER: identity
@@ -38,6 +38,9 @@ services:
     pull_policy: never
     environment:
       JAVA_OPTS_KC_HEAP: "-Xms256m -Xmx768m"
+      # Test a connection to the database before using it. Otherwise the first people after
+      # a restart of the database get an error from connections that ended with it.
+      QUARKUS_DATASOURCE_JDBC_VALIDATE_ON_BORROW: "true"
       # Believe the entrance about a visitor's address, and nobody else.
       KC_PROXY_TRUSTED_ADDRESSES: "${IDENTITY_PROXIES:?}"
     volumes:
@@ -71,7 +74,12 @@ services:
       ENTRANCE_APPS: '${IDENTITY_APPS:-}'
       # Only from there does anybody ask from which device a sign-in came.
       ENTRANCE_INSIDE: "${IDENTITY_PROXIES:?}"
+      # The record of changes, if the admin app is switched on. A person sees only the own ones.
+      ENTRANCE_RECORD: "${IDENTITY_RECORD:-}"
+      ENTRANCE_PHOTOS: /photos
       GOMEMLIMIT: 48MiB
+    volumes:
+      - "${IDENTITY_STATE:?}/photos:/photos"
     networks:
       inside: {aliases: [entrance-inside]}
       ingress: {aliases: [goreecloud-identity]}
@@ -102,12 +110,14 @@ services:
       ADMIN_SETTINGS: '${ADMIN_SETTINGS:-}'
       # A name of its own there, because both also meet on the web server's network.
       ADMIN_DEVICES: http://entrance-inside:8082/
+      # Only from there does anybody ask for a person's own changes.
+      ADMIN_INSIDE: "${IDENTITY_PROXIES:?}"
       GOMEMLIMIT: 96MiB
     volumes:
       - "${IDENTITY_STATE:?}/admin:/admin"
       - "${IDENTITY_STATE:?}/admin-key:/run/admin:ro"
     networks:
-      inside: {}
+      inside: {aliases: [admin-inside]}
       ingress: {aliases: [goreecloud-identity-admin]}
     mem_limit: 128m
     pids_limit: 64

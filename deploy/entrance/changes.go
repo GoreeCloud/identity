@@ -73,6 +73,11 @@ type change struct {
 	Seen   int64  `json:"seen,omitempty"`
 	Answer string `json:"answer,omitempty"` // "known" or "protected"
 
+	// What the person says: it was me, or it was not.
+	Told int64  `json:"told,omitempty"`
+	Mine string `json:"mine,omitempty"` // "yes" or "no"
+	Key  string `json:"key,omitempty"`  // Identity's number of the passkey that was added.
+
 	Event string `json:"event,omitempty"`
 }
 
@@ -80,6 +85,7 @@ type change struct {
 type line struct {
 	Add    *change `json:"add,omitempty"`
 	Seen   string  `json:"seen,omitempty"`
+	Told   string  `json:"told,omitempty"`
 	At     int64   `json:"at,omitempty"`
 	Answer string  `json:"answer,omitempty"`
 }
@@ -165,6 +171,11 @@ func (r *record) take(one line) {
 		r.byID[one.Add.ID] = one.Add
 	case one.Seen != "" && r.byID[one.Seen] != nil:
 		r.byID[one.Seen].Seen, r.byID[one.Seen].Answer = one.At, one.Answer
+	case one.Told != "" && r.byID[one.Told] != nil:
+		c := r.byID[one.Told]
+		if c.Told, c.Mine = one.At, one.Answer; c.Mine == "no" && c.Answer != "protected" {
+			c.Seen, c.Answer = 0, "" // The administrator has to look at it again.
+		}
 	}
 }
 
@@ -542,7 +553,7 @@ func (r *record) compare(h *human, k *known, now time.Time) []*change {
 	for id, c := range is {
 		if _, before := k.Held[id]; !before && c.Type == passkeyType {
 			one := r.entry(h, k, passkeyAdded, c.Created)
-			one.About = c.Label
+			one.About, one.Key = c.Label, id
 			found = append(found, one)
 		}
 	}

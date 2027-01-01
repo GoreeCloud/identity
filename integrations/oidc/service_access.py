@@ -23,6 +23,7 @@ MAX_ASSERTION_SECONDS = 60
 PACKAGE = re.compile(r"[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*){2,}\Z")
 CALLBACK = re.compile(r"/[a-z][a-z-]{1,31}\Z")
 ROLE = re.compile(r"[a-z][A-Za-z]{2,31}\Z")
+PROGRAM_NAME = re.compile(r"[A-Z][A-Za-z0-9]{1,30}(?: [A-Z][A-Za-z0-9]{0,30}){0,3}\Z")
 PERMISSION = re.compile(r"[a-z][a-z0-9]{1,31}\.[a-z][a-z0-9]{1,31}\Z")
 MAX_ASSISTANT_DAYS = 90
 COORDINATE = re.compile(r"[A-Za-z0-9_-]{43}\Z")
@@ -157,25 +158,35 @@ def _account_name():
                    "introspection.token.claim": "false", "userinfo.token.claim": "false"}}
 
 
-def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, account_name=False, public_keys=None):
+def _name_and_email():
+    # As with the account name: for the app itself, never for the service.
+    only_the_app = {"id.token.claim": "true", "access.token.claim": "false",
+                    "introspection.token.claim": "false", "userinfo.token.claim": "false"}
+    return [{"name": "email-address", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-attribute-mapper",
+             "config": {"user.attribute": "email", "claim.name": "email", "jsonType.label": "String", **only_the_app}},
+            {"name": "full-name", "protocol": "openid-connect", "protocolMapper": "oidc-full-name-mapper", "config": only_the_app}]
+
+
+def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, account_name=False, public_keys=None, name_and_email=False):
     """An app that calls a service for a signed-in person.
 
     With account_name, the app also learns the person's account name, so that it
     can show whose account is open. It learns nothing else from the profile.
+    With name_and_email, it learns these two as well. The service never does.
 
     With public_keys, an app that runs on its own server signs in with its key.
     An app on a person's device cannot keep one, so it stays a public client.
     """
     if public_keys is not None and kind != "web":
         raise ValueError("Only an app with its own server can sign in with a key")
-    if type(account_name) is not bool:
+    if type(account_name) is not bool or type(name_and_email) is not bool:
         raise ValueError("Invalid account name selection")
     if isinstance(client_id, str) and client_id.endswith("-api"):
         raise ValueError("The -api suffix is reserved for receiving services")
     client = _sign_in_with_key(build_client(client_id, kind, redirect_uri, logout_uri), public_keys)
     client["optionalClientScopes"] = _scopes(scopes)
     _token_policy(client)
-    client["protocolMappers"] = [_client_id_claim(client_id)] + ([_account_name()] if account_name else [])
+    client["protocolMappers"] = [_client_id_claim(client_id)] + ([_account_name()] if account_name else []) + (_name_and_email() if name_and_email else [])
     return client
 
 
@@ -259,16 +270,25 @@ def _on_phone(package, callback):
     return "https://phone.invalid" + callback, f"{package}:{callback}"
 
 
-def build_phone_app(client_id, package, callback, scopes, account_name=False):
+def build_phone_app(client_id, package, callback, scopes, account_name=False, name_and_email=False, stays=True):
     """An app that is installed on a phone. It has no key, and it stays signed in.
+
+    With name_and_email, the app can also show the person's own profile. An app
+    that needs Identity only once, such as to get a password from its own
+    server, leaves stays out and gets no long sign-in at all.
 
     Only the app with this package name receives the answer, if the phone keeps
     to that. PKCE protects the answer when another app claims the same name.
     """
+    if type(name_and_email) is not bool or type(stays) is not bool:
+        raise ValueError("Say yes or no")
     placeholder, address = _on_phone(package, callback)
     client = build_person_client(client_id, "native", placeholder, scopes, account_name=account_name)
     client["redirectUris"] = [address]
-    client["optionalClientScopes"].append("offline_access")
+    if stays:
+        client["optionalClientScopes"].append("offline_access")
+    if name_and_email:
+        client["protocolMappers"] += _name_and_email()
     return client
 
 
@@ -324,6 +344,20 @@ def build_account_page(client_id, host):
     """
     client = build_client(client_id, "native", f"https://{host}/account/", f"https://{host}/signed-out")
     client["webOrigins"] = [f"https://{host}"]
+    return _for_the_account(client)
+
+
+def build_account_phone(client_id, package, callback):
+    """My account as an app on a phone. It has no key either, but it stays signed in."""
+    client = build_client(client_id, "native", _on_phone(package, callback)[0])
+    client["redirectUris"] = [_on_phone(package, callback)[1]]
+    client["optionalClientScopes"].append("offline_access")
+    return _for_the_account(client)
+
+
+def _for_the_account(client):
+    """The token is for the engine's account interface."""
+    client_id = client["clientId"]
     _token_policy(client)
     client["protocolMappers"] = [
         _client_id_claim(client_id),
@@ -363,6 +397,33 @@ def build_service_client(client_id, scopes, public_keys=None):
     client["optionalClientScopes"] = _scopes(scopes)
     client["attributes"]["client_credentials.use_refresh_token"] = "false"
     _token_policy(client)
+    return client
+
+
+def build_program_part(client_id, app, name, public_keys):
+    """A program of the owner that uses an app of people, as an account of its own.
+
+    Its token names that app, like the token of the app's own page. Nobody can sign
+    in with it, and it cannot renew a token: it signs in again with its key. The app
+    asks Identity who it is and learns this name. As with a phone app, it also needs
+    the app's roles in its scope mappings, and its own account needs one of them.
+    """
+    if public_keys is None:
+        raise ValueError("A program signs in with a key")
+    if not isinstance(app, str) or not CLIENT_ID.fullmatch(app) or app == client_id:
+        raise ValueError("Name the app's own client")
+    if not isinstance(name, str) or not PROGRAM_NAME.fullmatch(name):
+        raise ValueError("Name the program in plain words")
+    client = _sign_in_with_key(_confidential(client_id), public_keys)
+    if client_id.endswith("-api"):
+        raise ValueError("The -api suffix is reserved for receiving services")
+    client.update({"serviceAccountsEnabled": True, "defaultClientScopes": ["basic"]})
+    client["attributes"]["client_credentials.use_refresh_token"] = "false"
+    kept = [m for m in _for_own_server(client, app)["protocolMappers"] if m["name"] in ("own-audience", "own-roles")]
+    client["protocolMappers"] = kept + [{
+        "name": "program-name", "protocol": "openid-connect", "protocolMapper": "oidc-hardcoded-claim-mapper",
+        "config": {"claim.name": "name", "claim.value": name, "jsonType.label": "String", "userinfo.token.claim": "true",
+                   "access.token.claim": "false", "id.token.claim": "false", "introspection.token.claim": "false"}}]
     return client
 
 

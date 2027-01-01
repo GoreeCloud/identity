@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import re
 import tempfile
 import time
 import unittest
@@ -28,6 +29,10 @@ class Live:
         self.answers = {"/clients": [{**copy.deepcopy(c), "id": n, "attributes": {**c["attributes"], "realm_client": "false", "client.secret.creation.time": "1"},
                                       "authenticationFlowBindingOverrides": {}} for n, c in clients.items()],
                         "/client-scopes": [{**copy.deepcopy(s), "id": n} for n, s in scopes.items()],
+                        # A program's own account, with the one role that the list gives it.
+                        **{path: answer for n, of in parts.items() if clients[n]["serviceAccountsEnabled"] for path, answer in (
+                            (f"/clients/{n}/service-account-user", {"id": "account-of-" + n}),
+                            (f"/users/account-of-{n}/role-mappings", {"realmMappings": [{"name": "default-roles"}], "clientMappings": {of: {"mappings": [{"name": roles["user"]}]}}}))},
                         **{f"/clients/{n}/roles": [{"name": role} for role in (roles or {}).values()] for n in clients},
                         **{f"/clients/{n}/scope-mappings": {"clientMappings": {of: {"mappings": [{"name": role} for role in roles.values()]}}} for n, of in parts.items() if n != of}}
 
@@ -132,22 +137,93 @@ class Apps(unittest.TestCase):
 
     def live(self, name):
         app = self.apps[name]
-        host = None if identity.on_phone(app) or identity.outside(app) else "app.example.org"
+        host = None if identity.only_programs(app) or identity.on_phone(app) or identity.outside(app) else "app.example.org"
         return Live(*identity.app_records(app, host, {c: {"keys": [key(chr(65 + n))]} for n, c in enumerate(identity.with_keys(app))}), app.get("roles"))
 
     def test_every_app_in_the_list_can_be_built(self):
         for name, app in self.apps.items():
             self.assertTrue(app["title"] and app["may"] and app["about"])
-            if not identity.outside(app):
+            if not identity.only_programs(app) and not identity.outside(app):
                 self.assertTrue((identity.SOURCE / f"entrance/page/icons/{name}.svg").is_file(), "My account shows this app's icon")
-            self.assertEqual(identity.app_state(self.live(name), name), (None if name in ("notify", "mesh") else "app.example.org", []))
+            self.assertEqual(identity.app_state(self.live(name), name), (None if identity.only_programs(app) or identity.on_phone(app) or identity.outside(app) else "app.example.org", []))
             for scope in app["scopes"]:
-                self.assertTrue(any(how.get("service") == scope.split(".")[0] for how in app["clients"].values()) or scope in app["permissions"], scope)
+                self.assertTrue(any(how.get("service") == scope.split(".")[0] for other in self.apps.values() for how in other["clients"].values()) or (identity.outside(app) and scope in app["permissions"]), scope)
+
+    def test_dav_gets_one_short_sign_in(self):
+        live = self.live("dav")
+        phone = next(c for c in live.answers["/clients"] if c["clientId"] == "dav-connect-android")
+        self.assertEqual((phone["redirectUris"], phone["optionalClientScopes"]), (["com.goreecloud.dav.connect:/signed-in"], ["dav.devices.manage"]))
+        self.assertTrue(phone["publicClient"])
+        phone["optionalClientScopes"].append("offline_access")
+        self.assertEqual(identity.app_state(live, "dav"), (None, ["dav-connect-android: optionalClientScopes"]))
+
+    def test_dav_admin_has_a_key_and_calls_only_dav(self):
+        app, keys = self.apps["dav-admin"], {"dav-admin": {"keys": [key("A")]}}
+        self.assertEqual({name: identity.other_services(other) for name, other in self.apps.items() if identity.other_services(other)}, {"dav-admin": ["dav-api"]})
+        scopes, clients = identity.app_records(app, "dav.example.org", keys)
+        page = clients["dav-admin"]
+        self.assertEqual((page["redirectUris"], page["optionalClientScopes"], page["publicClient"], page["clientAuthenticatorType"]),
+                         (["https://dav.example.org/.goreecloud/app/signed-in"], ["dav.server.manage"], False, "client-jwt"))
+        self.assertEqual(scopes["dav.server.manage"]["protocolMappers"][0]["config"]["included.client.audience"], "dav-api")
+        for mapper in page["protocolMappers"]:
+            if mapper["name"] in ("email-address", "full-name"):
+                self.assertEqual((mapper["config"]["id.token.claim"], mapper["config"]["access.token.claim"]), ("true", "false"), "DAV's server learns neither from the token")
+        self.assertEqual(len(page["protocolMappers"]), 4)
+        for change in ({"redirectUris": ["https://dav.example.org/.goreecloud/app/signed-in", "https://other.example/x"]}, {"optionalClientScopes": ["dav.server.manage", "dav.devices.manage"]}, {"publicClient": True}, {"clientAuthenticatorType": "client-secret"}):
+            live = Live(scopes, {"dav-admin": {**page, **change}})
+            with self.subTest(change):
+                self.assertTrue(identity.app_state(live, "dav-admin")[1])
+
+    def test_an_app_may_be_on_another_port(self):
+        app, keys = self.apps["dav-admin"], {"dav-admin": {"keys": [key("A")]}}
+        records = identity.app_records(app, "dav.example.org:8443", keys)
+        self.assertEqual(records[1]["dav-admin"]["redirectUris"], ["https://dav.example.org:8443/.goreecloud/app/signed-in"])
+        self.assertEqual(identity.app_state(Live(*records), "dav-admin"), ("dav.example.org:8443", []))
+        for host in ("dav.example.org:443", "dav.example.org:80", "dav.example.org:0443", "dav.example.org:65536", "dav.example.org:99999", "dav.example.org:", "dav.example.org:x", "dav.example.org:8443:8443", "dav.example.org:8443/", "127.0.0.1:8443", "dav:8443", ":8443"):
+            with self.subTest(host), self.assertRaises(ValueError):
+                identity.app_records(app, host, keys)
+
+    def test_the_assistant_gets_its_two_rights_and_one_phone_app(self):
+        live = self.live("ai")
+        phone = next(c for c in live.answers["/clients"] if c["clientId"] == "ai-android")
+        self.assertEqual((phone["redirectUris"], phone["optionalClientScopes"]),
+                         (["com.goreecloud.ai.preview.connected:/signed-in"], ["ai.data.read", "ai.data.write", "offline_access"]))
+        self.assertTrue(phone["publicClient"])
+        phone["optionalClientScopes"].append("notify.inbox.read")
+        self.assertEqual(identity.app_state(live, "ai"), (None, ["ai-android: optionalClientScopes"]))
 
     def test_apps_do_not_share_names(self):
         names = [n for app in self.apps.values() for n in (*app["clients"], *app["scopes"])]
         self.assertEqual(len(names), len(set(names)))
         self.assertFalse(set(names) & {identity.PAGE, identity.ACCOUNT, identity.OPERATOR, *identity.UNUSED_CLIENTS, "account", "broker", "realm-management"})
+
+    def test_the_sign_in_page_knows_every_app_that_can_open(self):
+        lines = [line for line in identity.theme_apps().splitlines() if line]
+        for name, app in identity.approved_apps().items():
+            for client, how in app["clients"].items():
+                opens = how["kind"] in ("web", "browser", "phone", "gate", "phone part")
+                self.assertEqual(f"app.{client}=/account/icons/{name}.svg {app['title'].removeprefix('GoreeCloud ')}" in lines, opens, client)
+                self.assertTrue(not opens or (identity.SOURCE / f"entrance/page/icons/{name}.svg").is_file(), name)
+        self.assertIn("app.identity-admin=admin.svg Identity Admin", lines)
+        # My account and the app on the phone greet people themselves, with their own picture.
+        self.assertFalse({f"app.{identity.ACCOUNT}", f"app.{identity.PHONE}", f"app.{identity.PAGE}"} & {line.split("=")[0] for line in lines})
+
+    def test_a_changed_sign_in_page_gets_a_new_address(self):
+        with tempfile.TemporaryDirectory() as folder:
+            style = Path(folder) / "style.css"
+            style.write_text("a")
+            before = identity.fresh(Path(folder))
+            self.assertEqual(before, identity.fresh(Path(folder)))
+            style.write_text("b")
+            self.assertNotEqual(before, identity.fresh(Path(folder)))
+
+    def test_the_admin_app_keeps_its_page_names(self):
+        """It also loads the styles of My account. Once, the round frame of a photo lay over all of its pages."""
+        folder = Path(identity.__file__).parent / "entrance"
+        names = set(re.findall(r'root[.]className = "(\w+)', (folder / "admin/admin.js").read_text()))
+        self.assertEqual({"frame", "sheet"}, names)
+        shared = (folder / "page/app.css").read_text()
+        self.assertEqual([], [name for name in names if re.search(rf"[.]{name}\b", shared)])
 
     def test_not_connected(self):
         self.assertIsNone(identity.app_state(Live({}, {}), "goreeshield"))
@@ -197,6 +273,45 @@ class Apps(unittest.TestCase):
                           "more in the token": {"protocolMappers": [{"name": "x", "protocolMapper": "y", "config": {"a": "b"}}]}}.items():
             with self.subTest(name):
                 self.assertFalse(identity.is_sender(app, live(**new)))
+
+    def test_an_app_that_only_programs_use(self):
+        app = self.apps["database"]
+        good = {client: {"keys": [key("A")]} for client in app["clients"]}
+        self.assertEqual(identity.with_keys(app), ["database-api", "database-check"])
+
+        def program(live):
+            return next(c for c in live.answers["/clients"] if c["clientId"] == "database-check")
+
+        def client(**new):
+            return lambda live: program(live).update(new)
+
+        # The engine adds a scope of its own for a program that signs in as itself.
+        live = self.live("database")
+        program(live)["defaultClientScopes"].append("service_account")
+        self.assertEqual(identity.app_state(live, "database"), (None, []))
+        self.assertEqual(identity.connected_apps(live), {}, "My account and the admin app do not offer it to people")
+
+        for name, change in {
+            "people sign in": client(standardFlowEnabled=True, redirectUris=["https://app.example.org/x"]), "a password in the app": client(directAccessGrantsEnabled=True),
+            "a public client": client(publicClient=True), "a shared secret": client(clientAuthenticatorType="client-secret"), "every right": client(fullScopeAllowed=True), "switched off": client(enabled=False),
+            "another permission": client(optionalClientScopes=[*app["scopes"], "databaseadmin.projects.write"]), "administration": client(defaultClientScopes=["basic", "service_account", "kc-admin-api"]),
+            "a longer token": lambda live: program(live)["attributes"].update({"access.token.lifespan": "86400"}), "more in the token": client(protocolMappers=[{"name": "x", "protocolMapper": "y", "config": {"a": "b"}}]),
+            "the API gets tokens of its own": lambda live: live.answers["/clients"][0].update(serviceAccountsEnabled=True),
+            "a scope for another service": lambda live: live.answers["/client-scopes"][0]["protocolMappers"][0]["config"].update({"included.client.audience": "other-api"}),
+            "a missing scope": lambda live: live.answers["/client-scopes"].pop(), "a missing program": lambda live: live.answers["/clients"].remove(program(live)),
+        }.items():
+            live = self.live("database")
+            change(live)
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "database")[1])
+
+        for host, keys in (("app.example.org", good), (None, {**good, "database-check": None}), (None, {**good, "database-api": {"keys": []}}), (None, {**good, "database-check": {"keys": [{**key("A"), "d": "x"}]}})):
+            with self.subTest(str(keys)[-60:]), self.assertRaises(ValueError):
+                identity.app_records(app, host, keys)
+        with self.assertRaises(ValueError):
+            identity.app_records({**app, "clients": {"another-name": app["clients"]["database-api"]}}, None, {"another-name": {"keys": [key("A")]}})
+        for name, other in self.apps.items():
+            self.assertEqual(identity.only_programs(other), name == "database", name)
 
     def test_an_app_behind_the_gate(self):
         def client(**new):
@@ -255,6 +370,20 @@ class Apps(unittest.TestCase):
         with self.assertRaises(ValueError):
             identity.app_records(app, "app.example.org", {})
 
+    def test_an_outside_assistant_has_only_its_named_permissions(self):
+        mesh = self.apps["mesh"]
+        self.assertEqual(identity.other_services(mesh), [])
+        self.assertEqual(identity.other_services(self.apps["dav-admin"]), ["dav-api"])
+        # Adding an unrelated API scope cannot be treated as a client-local permission.
+        with self.assertRaises(ValueError):
+            identity.app_records({**mesh, "scopes": [*mesh["scopes"], "dav.server.manage"]}, None, {})
+        with self.assertRaises(ValueError):
+            identity.app_records({**mesh, "permissions": {}}, None, {})
+        dav = self.apps["dav"]
+        with self.assertRaises(ValueError):
+            identity.app_records({**dav, "permissions": {"dav.devices.manage": ["Manage", "Devices"]}}, None,
+                                 {"dav-api": {"keys": [key("A")]}})
+
     def test_an_app_on_a_phone(self):
         for name, new in {"another app": {"redirectUris": ["com.goreecloud.notify:/signed-in", "com.example.other:/signed-in"]}, "a web address": {"redirectUris": ["https://app.example.org/signed-in"]},
                           "more permissions": {"optionalClientScopes": [*self.apps["notify"]["scopes"], "offline_access"]}, "a page may ask": {"webOrigins": ["https://app.example.org"]}}.items():
@@ -299,7 +428,7 @@ class Apps(unittest.TestCase):
 
         both = ["driveUser", "driveAdmin"]
         live = self.live("drive")
-        self.assertEqual([c["clientId"] for c in live.answers["/clients"]], ["goreecloud-drive", "drive-android"])
+        self.assertEqual([c["clientId"] for c in live.answers["/clients"]], ["goreecloud-drive", "drive-android", "drive-programs", "drive-home-server"])
         shown(goreecloud_drive=both)(live)
         self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
         changes = {
@@ -315,6 +444,54 @@ class Apps(unittest.TestCase):
             change(live)
             with self.subTest(name):
                 self.assertTrue(identity.app_state(live, "drive")[1])
+
+    def test_a_program_that_uses_an_app_of_people(self):
+        app, own = self.apps["drive"], "/users/account-of-drive-programs/role-mappings"
+        self.assertEqual((identity.phone_parts(app), identity.program_parts(app), identity.with_keys(app)), (["drive-android"], ["drive-programs", "drive-home-server"], ["drive-programs", "drive-home-server"]))
+
+        def client(**new):
+            return lambda live: live.answers["/clients"][2].update(new)
+
+        def mapper(name, **new):
+            return lambda live: next(m for m in live.answers["/clients"][2]["protocolMappers"] if m["name"] == name)["config"].update({n.replace("_", "."): v for n, v in new.items()})
+
+        def holds(**roles):
+            return lambda live: live.answers.update({own: {"clientMappings": {n.replace("_", "-"): {"mappings": [{"name": r} for r in names]} for n, names in roles.items()}}})
+
+        live = self.live("drive")
+        client(defaultClientScopes=["basic", "service_account"])(live)
+        self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
+        # Both are optional, each alone, and people are not offered them.
+        live.answers["/clients"].pop(2)
+        self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
+        live.answers["/clients"].pop(2)
+        self.assertEqual(identity.app_state(live, "drive"), ("app.example.org", []))
+        self.assertEqual(list(identity.without_programs(app)["clients"]), ["goreecloud-drive", "drive-android"])
+        for name, change in {
+            "people sign in": client(standardFlowEnabled=True, redirectUris=["https://app.example.org/x"]), "a public client": client(publicClient=True), "a shared secret": client(clientAuthenticatorType="client-secret"),
+            "every right": client(fullScopeAllowed=True), "administration": client(defaultClientScopes=["basic", "kc-admin-api"]), "sessions that never end": client(optionalClientScopes=["offline_access"]),
+            "a longer token": lambda live: live.answers["/clients"][2]["attributes"].update({"access.token.lifespan": "86400"}), "a token for another service": mapper("own-audience", included_client_audience="notify-api"),
+            "another name": mapper("program-name", claim_value="Alex"), "administers the app": holds(goreecloud_drive=["driveUser", "driveAdmin"]), "administers only": holds(goreecloud_drive=["driveAdmin"]),
+            "a role in another app": holds(goreecloud_drive=["driveUser"], realm_management=["realm-admin"]), "no role": holds(),
+            "shows roles of another client": lambda live: live.answers["/clients/drive-programs/scope-mappings"]["clientMappings"].update({"realm-management": {"mappings": [{"name": "realm-admin"}]}}),
+        }.items():
+            live = self.live("drive")
+            change(live)
+            with self.subTest(name):
+                self.assertTrue(identity.app_state(live, "drive")[1])
+        live = self.live("drive")
+        live.answers["/client-scopes"].append({"name": "service_account", "id": "s", "protocolMappers": [{"id": n, "config": {"claim.name": n}} for n in ("client_id", "clientAddress")]})
+        self.assertEqual(identity.app_state(live, "drive")[1], [f"{program}: its token tells the address of this machine" for program in ("drive-programs", "drive-home-server")])
+        # An account of a phone app or a page never signs in as a program does.
+        live = self.live("drive")
+        live.answers["/clients"][1]["defaultClientScopes"].append("service_account")
+        self.assertTrue(identity.app_state(live, "drive")[1])
+        for keys in ({"drive-programs": None}, {"drive-programs": {"keys": []}}, {"drive-programs": {"keys": [{**key("A"), "d": "x"}]}}):
+            with self.subTest(str(keys)[-40:]), self.assertRaises(ValueError):
+                identity.app_records(app, "app.example.org", {"drive-home-server": {"keys": [key("B")]}, **keys})
+        for new in ({"name": "alex"}, {"name": "Alex <b>"}, {"of": "drive-programs"}, {"of": "x y"}):
+            with self.subTest(new), self.assertRaises(ValueError):
+                identity.app_records({**app, "clients": {**app["clients"], "drive-programs": {**app["clients"]["drive-programs"], **new}}}, "app.example.org", {name: {"keys": [key("A")]} for name in ("drive-programs", "drive-home-server")})
 
     def test_only_public_keys_and_full_host_names(self):
         app = self.apps["goreeshield"]
@@ -370,6 +547,133 @@ class FirstPasswords(unittest.TestCase):
         self.assertEqual({p.name for p in files}, {name + ".service", name + ".timer"})
         self.assertIn(f'"{identity.HOME}/identity.py" expire\n', "".join(files.values()))
 
+
+class AdminPhone(unittest.TestCase):
+    def test_only_an_explicit_none_can_disable_the_app(self):
+        with unittest.mock.patch.object(identity, "settings") as settings:
+            for value in ("", "::", "00", "ab" * 31, "aa:" * 32, "a:" + "a" * 63, "gg" * 32):
+                with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "64 characters"):
+                    identity.admin_phone(identity.argparse.Namespace(fingerprint=value))
+            settings.assert_not_called()
+
+    def test_one_certificate_and_no_default_phone_origin(self):
+        with unittest.mock.patch.object(identity, "settings", return_value={}):
+            self.assertEqual(identity.phone_origins(), [])
+        finger = "5a" * 32
+        with unittest.mock.patch.object(identity, "settings", return_value={"admin_phone": finger}):
+            self.assertEqual(identity.phone_origins(), ["android:apk-key-hash:" + base64.urlsafe_b64encode(bytes.fromhex(finger)).decode().rstrip("=")])
+        link, = json.loads(identity.phone_links(finger))
+        self.assertEqual(link["target"]["package_name"], "com.goreecloud.identity.admin")
+        self.assertEqual(link["target"]["sha256_cert_fingerprints"], [":".join(["5A"] * 32)])
+
+
+class DeploymentFiles(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        home = Path(folder.name)
+        patch = unittest.mock.patch.multiple(identity, HOME=home, BACKUPS=home / "backups")
+        patch.start()
+        self.addCleanup(patch.stop)
+        identity.state().mkdir()
+
+    def test_lost_phone_removes_only_its_person_under_shared_lock(self):
+        identity.state("admin").mkdir()
+        target = identity.state("admin/watchers.json")
+        kept = {"key": "b" * 64, "person": "other", "used": 1760000000000}
+        removed = {"key": "a" * 64, "person": "fixture", "used": 1760000000000}
+        identity.private(target, json.dumps([kept, removed]))
+        identity.forget_phones({"id": "fixture"})
+        self.assertEqual(json.loads(target.read_text()), [kept])
+        self.assertEqual(identity.state("admin/watchers.lock").stat().st_mode & 0o777, 0o600)
+
+    def test_overlapping_writes_publish_whole_files(self):
+        target = identity.state("settings.json")
+        replace = Path.replace
+
+        def overlap(part, destination):
+            with unittest.mock.patch.object(Path, "replace", replace):
+                identity.private(target, "second")
+            self.assertEqual(target.read_text(), "second")
+            return replace(part, destination)
+
+        with unittest.mock.patch.object(Path, "replace", overlap):
+            identity.private(target, "first")
+        self.assertEqual(target.read_text(), "first")
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(list(identity.state().iterdir()), [target])
+
+    def test_failed_replace_leaves_only_the_original(self):
+        target = identity.state("settings.json")
+        target.write_text("original")
+        with unittest.mock.patch.object(Path, "replace", side_effect=OSError), self.assertRaises(OSError):
+            identity.private(target, "new")
+        self.assertEqual(target.read_text(), "original")
+        self.assertEqual(list(identity.state().iterdir()), [target])
+
+    def test_failed_backup_can_retry_in_the_same_second(self):
+        identity.state("ready").touch()
+        identity.state("operator.key").write_text("fixture")
+        identity.state("settings.json").write_text("{}")
+        previous = identity.BACKUPS / "20260101T000000Z"
+        previous.mkdir(parents=True)
+        name = "20260102T000000Z"
+        args = identity.argparse.Namespace(for_update=False)
+        self.addCleanup(identity.os.umask, identity.os.umask(0o077))
+        with unittest.mock.patch.object(identity.time, "strftime", return_value=name), \
+                unittest.mock.patch.object(identity, "database", return_value=b"-- Dump completed\n"), \
+                unittest.mock.patch("builtins.print"):
+            with unittest.mock.patch.object(identity, "save_photos", side_effect=OSError), self.assertRaises(OSError):
+                identity.backup(args)
+            self.assertEqual(list(identity.BACKUPS.iterdir()), [previous])
+            identity.backup(args)
+        current = identity.BACKUPS / name
+        self.assertEqual(identity.saved(), [previous, current])
+        manifest = json.loads((current / "manifest.json").read_text())
+        self.assertEqual(manifest["made"], name)
+        self.assertEqual(set(manifest["sha256"]), {"identity.sql.gz", "operator.key", "photos.tar"})
+
+
+    def restored_news(self, for_update):
+        identity.state("database").mkdir()
+        identity.state("admin").mkdir()
+        name = "20260102T000000Z"
+        folder = identity.BACKUPS / name
+        folder.mkdir(parents=True)
+        host = "identity.example.org"
+        saved = [{"key": "ab" * 32, "person": "fixture", "used": 1760000000000}]
+        files = {"identity.sql.gz": identity.gzip.compress(b"-- Dump completed\n"),
+                 "operator.key": b"fixture", "watchers.json": json.dumps(saved).encode()}
+        for filename, data in files.items():
+            (folder / filename).write_bytes(data)
+        (folder / "manifest.json").write_text(json.dumps({
+            "host": host, "space": identity.SPACE, "made": name,
+            "sha256": {filename: hashlib.sha256(data).hexdigest() for filename, data in files.items()},
+        }))
+        if for_update:
+            identity.untouched().write_text(name)
+        with unittest.mock.patch.multiple(identity, settings=unittest.mock.DEFAULT,
+                                         compose=unittest.mock.DEFAULT, database=unittest.mock.DEFAULT,
+                                         remember=unittest.mock.DEFAULT, start=unittest.mock.DEFAULT,
+                                         addresses=unittest.mock.DEFAULT, web_server_part=unittest.mock.DEFAULT,
+                                         operator=unittest.mock.DEFAULT) as mocks, unittest.mock.patch("builtins.print"):
+            mocks["settings"].return_value = {"host": host}
+            mocks["web_server_part"].return_value = "fixture"
+            identity.restore(identity.argparse.Namespace(folder=str(folder)))
+            if for_update:
+                mocks["operator"].assert_not_called()
+            else:
+                mocks["operator"].return_value.assert_called_once_with(
+                    f"/{identity.SPACE}/logout-all", method="POST", expected=(200, 204))
+        return json.loads(identity.state("admin/watchers.json").read_text()), saved
+
+    def test_old_restore_ends_phone_news_keys(self):
+        restored, _ = self.restored_news(False)
+        self.assertEqual(restored, [])
+
+    def test_untouched_update_preserves_phone_news_keys(self):
+        restored, saved = self.restored_news(True)
+        self.assertEqual(restored, saved)
 
 if __name__ == "__main__":
     unittest.main()
