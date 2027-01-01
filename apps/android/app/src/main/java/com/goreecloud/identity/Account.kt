@@ -3,11 +3,6 @@ package com.goreecloud.identity
 
 import java.io.IOException
 import java.net.URI
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import org.json.JSONObject
 
 // The account as My account's own interface describes it, and the words for it.
@@ -90,27 +85,11 @@ internal fun readSeen(o: JSONObject): Seen = Seen(o.whole("at") ?: 0, readMe(o.c
 
 // --- Words ------------------------------------------------------------------------------------------------------
 
-private fun day(at: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
-internal fun dayName(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-    val then = day(at, zone); val today = day(now, zone)
-    return when {
-        then == today -> "Today"
-        then == today.minusDays(1) -> "Yesterday"
-        else -> then.format(DateTimeFormatter.ofPattern(if (then.year == today.year) "MMMM d" else "MMMM d, yyyy", Locale.ENGLISH))
-    }
-}
-internal fun clock(at: Long, zone: ZoneId = ZoneId.systemDefault(), full: Boolean = false): String =
-    Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern(if (full) "HH:mm" else "h:mm a", Locale.ENGLISH))
-private fun String.small() = replaceFirstChar { it.lowercaseChar() }
-internal fun since(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()) = dayName(at, now, zone).let { if (it == "Today" || it == "Yesterday") it.small() else it }
 internal fun used(p: Place, now: Long): String {
     val minutes = (now / 1000 - p.used) / 60
     val ago = when { minutes < 2 -> "Used just now"; minutes < 60 -> "Used $minutes minutes ago"; minutes < 90 -> "Used an hour ago"; minutes < 24 * 60 -> "Used ${(minutes + 30) / 60} hours ago"; else -> "Used " + since(p.used * 1000, now) }
     return when { p.here -> listed(listOf("Identity") + p.apps.filter { it != "Identity" }); p.apps.isEmpty() -> ago; else -> listed(p.apps) + ". " + ago }
 }
-internal fun listed(names: List<String>) = if (names.size < 2) names.joinToString("") else names.dropLast(1).joinToString(", ") + " and " + names.last()
-internal fun counted(n: Int) = listOf("No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine").getOrElse(n) { n.toString() }
-
 /** Short enough for a widget. */
 internal fun short(c: Change): String = when (c.kind) {
     "passkey-added" -> "A passkey was added"
@@ -142,8 +121,4 @@ internal fun missing(me: Me): String = when {
     me.codes == 0 -> "Two lines are dark, because no recovery codes are left. They let you in if you lose your devices."
     me.codes <= 3 -> "One line is dark, because only ${me.codes} recovery ${if (me.codes == 1) "code is" else "codes are"} left. They let you in if you lose your devices."
     else -> "One line is dark, because you have no password."
-}
-internal fun initials(name: String): String {
-    val words = name.split(Regex("[\\s.@_-]+")).filter { w -> w.any { it.isLetterOrDigit() } }
-    return (if (words.size > 1) listOf(words.first(), words.last()) else words).joinToString("") { w -> w.first { it.isLetterOrDigit() }.toString() }.uppercase(Locale.ROOT).ifEmpty { "?" }
 }

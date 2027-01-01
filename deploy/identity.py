@@ -4,6 +4,7 @@ import argparse
 import base64
 import calendar
 from contextlib import contextmanager, redirect_stdout
+import fcntl
 import gzip
 import hashlib
 import http.client
@@ -18,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -41,6 +43,8 @@ WISHES = ("backup", "check", "contact")
 ACCOUNT, ACCOUNT_ROLES, REMOVING = "identity-account", ("manage-account", "view-profile"), "delete_credential"
 # My account as an app on a phone.
 PHONE, PHONE_PACKAGE = "identity-android", "com.goreecloud.identity"
+# The admin app as an app on a phone. It uses the passkeys of Identity itself, so the web site has to name it.
+ADMIN_PACKAGE = "com.goreecloud.identity.admin"
 # How the engine's sign-in pages look. The files are in theme/.
 THEME = "goreecloud"
 # Enough to look after people. Not enough to change the account rules or add an app.
@@ -115,10 +119,15 @@ def compose(*args, extra=None, **kwargs):
 def private(path, text):
     """Write a file that only this account can read."""
     path = Path(path)
-    part = path.with_name(path.name + ".part")
-    with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
-        file.write(text)
-    part.replace(path)
+    # A concurrent writer must never truncate or publish our unfinished file.
+    fd, name = tempfile.mkstemp(dir=path.parent, suffix=".part")
+    part = Path(name)
+    try:
+        with open(fd, "w", encoding="utf-8") as file:
+            file.write(text)
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def settings():
@@ -172,7 +181,22 @@ def rules():
     # The engine removes a passkey only while this step is on. The entrance refuses the step
     # itself, so My account is the only way, and that never removes the last way in.
     removing = {"alias": REMOVING, "name": "Remove a sign-in method", "providerId": REMOVING, "enabled": True, "defaultAction": False, "priority": 50, "config": {}}
-    return {**record, "loginTheme": THEME, "requiredActions": [*record["requiredActions"], removing]}
+    return {**record, "loginTheme": THEME, "requiredActions": [*record["requiredActions"], removing],
+            # A passkey counts only for Identity's own page, and for the admin app of the phone if it was switched on.
+            "webAuthnPolicyExtraOrigins": [], "webAuthnPolicyPasswordlessExtraOrigins": phone_origins()}
+
+
+def phone_origins():
+    """How Android names an app that answers for a passkey: by the key that signed it."""
+    finger = settings().get("admin_phone")
+    return ["android:apk-key-hash:" + base64.urlsafe_b64encode(bytes.fromhex(finger)).decode().rstrip("=")] if finger else []
+
+
+def phone_links(finger):
+    """The public file that lets this app, and no other, ask Android for Identity's passkeys."""
+    pairs = ":".join(re.findall("..", finger.upper()))
+    return json.dumps([{"relation": ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
+                        "target": {"namespace": "android_app", "package_name": ADMIN_PACKAGE, "sha256_cert_fingerprints": [pairs]}}])
 
 
 # --- Talking to Identity ------------------------------------------------------
@@ -290,9 +314,10 @@ def admin_server_part():
     return text
 
 
-def web_server_part(host, services):
+def web_server_part(host, services, finger=""):
     """Fill in the web server's part. Every value was checked first."""
-    text = (SOURCE / "identity.caddy").read_text(encoding="utf-8")
+    # Once installed, identity.caddy is the filled-in part. The empty form then lies in lib.
+    text = (HOME / "lib/identity.caddy" if SOURCE == HOME.resolve() else SOURCE / "identity.caddy").read_text(encoding="utf-8")
     values = {
         # The official icon, on one line.
         "ICON": " ".join((SOURCE / "icon.svg").read_text(encoding="utf-8").split()),
@@ -306,6 +331,16 @@ def web_server_part(host, services):
         "AUTH": f"/realms/{SPACE}/protocol/openid-connect/auth?client_id={PAGE}&response_type=code&scope=openid"
                 f"&redirect_uri=https%3A%2F%2F{host}%2Fready&code_challenge={'A' * 43}&code_challenge_method=S256",
         "STYLE_HASH": base64.b64encode(hashlib.sha256(STYLE.encode()).digest()).decode(),
+        "PHONE": "" if not finger else f"""
+		# The admin app of the phone may use Identity's passkeys.
+		header /.well-known/assetlinks.json {{
+			Content-Type application/json
+			X-Content-Type-Options nosniff
+			Cache-Control max-age=3600
+		}}
+		respond /.well-known/assetlinks.json <<JSON
+			{phone_links(finger)}
+			JSON 200""",
         "SPACE": SPACE, "PAGE": PAGE, "HOST": host, "SERVICES": " ".join(services)}
     for name, value in values.items():
         text = text.replace(f"@{name}@", value)
@@ -337,6 +372,7 @@ def install(args):
         folder.mkdir(parents=True, mode=0o700)
     for name in DOCUMENTS:
         shutil.copyfile(SOURCE / name, HOME / name)
+    shutil.copyfile(SOURCE / "identity.caddy", HOME / "lib/identity.caddy")
     for name in LIBRARY:
         shutil.copyfile(SOURCE.parent / "integrations" / name, HOME / "lib" / Path(name).name)
     shutil.copyfile(args.client_key, HOME / "bin/client-key")
@@ -564,6 +600,8 @@ def admin_app(args):
     if not state("ready").exists():
         fail("not started yet")
     if args.host == "none":
+        if now.get("admin_phone"):
+            fail("switch the app of the phone off first: admin-phone none")
         with full_access() as admin:
             for client in admin.get("/clients"):
                 if client["clientId"] in (ADMIN, KEEPER):
@@ -603,6 +641,47 @@ def admin_app(args):
     save_health()
     print(f"The admin app runs. The web server's part is in {HOME / 'identity-admin.caddy'}\nNobody can open it until you say who may: administrator NAME" +
           ("" if schedule() else "\nThis machine cannot run its wishes by itself: run wishes now and then."))
+
+
+def admin_phone(args):
+    """Let the admin app of the phone sign in with a passkey, or end that."""
+    value = args.fingerprint
+    if value != "none" and not re.fullmatch(r"(?:[0-9A-Fa-f]{64}|(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2})", value):
+        fail("name the SHA-256 fingerprint of the key that signed the app, 64 characters from 0 to f, or none")
+    finger = "" if value == "none" else value.replace(":", "").lower()
+    now = settings()
+    if finger and not now.get("admin"):
+        fail("switch the admin app on first")
+    if not state("ready").exists():
+        fail("not started yet")
+    remember(admin_phone=finger)
+    with full_access() as admin:
+        admin("/" + SPACE, method="PUT", payload={**admin.get(""), "webAuthnPolicyPasswordlessExtraOrigins": phone_origins()}, expected=(204,))
+        if wrong := differences(admin):
+            fail("PROBLEM: it is not as approved: " + ", ".join(wrong))
+    if not finger:
+        with watcher_lock():
+            private(state("admin/watchers.json"), "[]")
+    private(HOME / "identity.caddy", web_server_part(now["host"], addresses(SERVICES), finger))
+    print(f"{'The admin app of the phone may use passkeys' if finger else 'The admin app of the phone cannot sign in any more'}. "
+          f"Now replace Identity's part in the web server with {HOME / 'identity.caddy'}")
+
+
+@contextmanager
+def watcher_lock():
+    """Share the admin service's lock, whose inode is never replaced with the watcher data."""
+    path = state("admin/watchers.lock")
+    with open(path, "a", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW, 0o600)) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def forget_phones(person):
+    """A lost phone gets no more news."""
+    with watcher_lock():
+        path = state("admin/watchers.json")
+        if path.exists():
+            private(path, json.dumps([one for one in json.loads(path.read_text(encoding="utf-8")) if one["person"] != person["id"]]))
 
 
 def put_admin(admin):
@@ -689,10 +768,10 @@ def app_records(app, host, keys):
     if only_programs(app):
         return program_records(app, host, keys)
     library()
-    from service_access import build_api, build_browser_app, build_gate_client, build_person_client, build_phone_app, build_phone_part, build_program_part, build_scope
-    if on_phone(app):
+    from service_access import build_api, build_assistant_client, build_browser_app, build_gate_client, build_permission, build_person_client, build_phone_app, build_phone_part, build_program_part, build_scope
+    if on_phone(app) or outside(app):
         if host:
-            raise ValueError("this app runs on a phone. Leave --host out")
+            raise ValueError("this app runs on a phone. Leave --host out" if on_phone(app) else "this app runs somewhere else. Leave --host out")
     elif not host or not HOST_NAME.fullmatch(PORT.sub("", host)) or (port := PORT.search(host)) and not 1024 <= int(port[1]) <= 65535:
         raise ValueError("--host is a full host name in small letters, such as app.example.org or app.example.org:8443")
     if None in keys.values():  # Never fall back to a shared secret.
@@ -705,6 +784,8 @@ def app_records(app, host, keys):
             record = build_browser_app(client, f"https://{host}{how['callback']}", list(app["roles"].values()))
         elif how["kind"] == "gate":
             record = build_gate_client(client, f"https://{host}{how['callback']}", f"https://{host}{how['left']}", keys[client])
+        elif how["kind"] == "assistant":
+            record = build_assistant_client(client, how["callback"], app["scopes"], how["days"], app["title"].removeprefix("GoreeCloud "), how["stays"])
         elif how["kind"] == "phone part":
             record = build_phone_part(client, how["package"], how["callback"], how["of"])
         elif how["kind"] == "program part":
@@ -717,8 +798,14 @@ def app_records(app, host, keys):
                                          public_keys=keys[client], name_and_email=how.get("name_and_email", False))
         if record["clientId"] != client:
             raise ValueError(f"{client} has another name in the list")
-        clients[client] = {**record, "name": app["title"], "enabled": True}
-    return {scope: build_scope(scope) for scope in app["scopes"]}, clients
+        clients[client] = {**record, "name": how.get("name", app["title"]), "enabled": True}
+    named = app.get("permissions", {})
+    # An outside assistant takes only its own explicitly described permissions, never another app's API audience.
+    if outside(app) and (len(clients) != 1 or set(named) != set(app["scopes"])):
+        raise ValueError("An outside assistant needs one client and a description of each of its permissions")
+    if named and not outside(app):
+        raise ValueError("Only an outside assistant has named permissions")
+    return {scope: build_permission(scope, *named[scope], list(named).index(scope) + 1) if scope in named else build_scope(scope) for scope in app["scopes"]}, clients
 
 
 def only_programs(app):
@@ -746,18 +833,19 @@ def program_records(app, host, keys):
 
 
 def with_keys(app):
-    """Clients that run on a server and sign in with a key. A phone or a page in a browser cannot keep one."""
-    return [client for client, how in app["clients"].items() if how["kind"] not in ("browser", "phone", "phone part")]
+    """Clients that run on a server and sign in with a key. A phone or a page in a browser cannot keep one, and an outside assistant offers none."""
+    return [client for client, how in app["clients"].items() if how["kind"] not in ("browser", "phone", "phone part", "assistant")]
 
 
 def other_services(app):
     """Services of another app that this app may call. DAV Admin calls the server of DAV."""
-    return sorted({scope.split(".")[0] + "-api" for scope in app["scopes"]} - {how["service"] + "-api" for how in app["clients"].values() if how["kind"] == "api"})
+    local = set(app.get("permissions", {})) if outside(app) else set()
+    return sorted({scope.split(".")[0] + "-api" for scope in app["scopes"] if scope not in local} - {how["service"] + "-api" for how in app["clients"].values() if how["kind"] == "api"})
 
 
 def people_client(app):
     """The one client that people sign in to."""
-    client, = [client for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone", "gate")]
+    client, = [client for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone", "gate", "assistant")]
     return client
 
 
@@ -794,9 +882,19 @@ def on_phone(app):
     return app["clients"][people_client(app)].get("package")
 
 
+def outside(app):
+    """The address of an assistant that runs on somebody else's servers."""
+    if only_programs(app):
+        return None
+    how = app["clients"][people_client(app)]
+    return how["callback"] if how["kind"] == "assistant" else None
+
+
 def place(app, host):
     if only_programs(app):
         return "for programs"
+    if outside(app):
+        return f"in {app['clients'][people_client(app)]['name']}, at {outside(app)}"
     return f"on the phone, as {on_phone(app)}" if on_phone(app) else f"at https://{host}"
 
 
@@ -833,7 +931,7 @@ def app_state(admin, name):
     if only_programs(app):
         return None, program_differences(admin, app, live)
     web = people_client(app)
-    host = None if on_phone(app) else urllib.parse.urlsplit((live[web]["redirectUris"] or [""])[0]).netloc
+    host = None if on_phone(app) or outside(app) else urllib.parse.urlsplit((live[web]["redirectUris"] or [""])[0]).netloc
     try:
         scopes, clients = app_records(app, host, {client: json.loads(live[client]["attributes"].get("jwks.string", "null")) or {} for client in with_keys(app)})
     except ValueError as exc:
@@ -991,10 +1089,17 @@ def connect(args):
                 role = app["roles"][app["clients"][client]["role"]]
                 admin(f"{at}/users/{account}/role-mappings/clients/{main}", payload=[r for r in roles if r["name"] == role], expected=(204,))
             put_account(admin)
+        if outside(app):  # The key of this machine may not see it, so take it now.
+            mine, = admin.get("/clients?clientId=" + people_client(app))
+            secret = admin.get(f"/clients/{mine['id']}/client-secret")["value"]
     host, wrong = app_state(operator(), args.app)
     if wrong or host != args.host:
         fail("PROBLEM: it is not as approved: " + "; ".join(wrong))
     show_apps()
+    if outside(app):
+        kept = state("handover", people_client(app) + ".secret")
+        private(kept, secret)
+        print(f"Its secret is in {kept}. Give it to the app and to the service, then delete this file.")
     print("Connected." + (f" Nobody can use it until you allow it: allow NAME {args.app}" if "roles" in app else ""))
 
 
@@ -1307,6 +1412,7 @@ def remove_device(args):
     by_hand(person, "passkey-removed")
     admin(f"{at}/credentials/{urllib.parse.quote(found[0], safe='')}", method="DELETE", expected=(204,))
     admin(at + "/logout", method="POST", expected=(204,))
+    forget_phones(person)
     print("Removed. The person is signed out everywhere.")
 
 
@@ -1326,6 +1432,7 @@ def start_over(args):
     for item in methods(admin, at)[0]:
         admin(f"{at}/credentials/{urllib.parse.quote(item['id'], safe='')}", method="DELETE", expected=(204,))
     admin(at + "/logout", method="POST", expected=(204,))
+    forget_phones(person)
     admin(pause_of(person), method="DELETE", expected=(204,))
     hand_over(args.name, lambda credential: admin(at + "/reset-password", method="PUT", payload=credential, expected=(204,)))
     if set(find(admin, args.name)[0]["requiredActions"]) != set(steps):
@@ -1335,7 +1442,8 @@ def start_over(args):
 # --- Backup and restore -------------------------------------------------------
 
 # The admin app's key and its record of changes, by their names in a backup.
-ADMIN_FILES = {"admin.key": "admin-key/admin.key", "changes.jsonl": "admin/changes.jsonl", "known.json": "admin/known.json", "guides.json": "admin/guides.json"}
+ADMIN_FILES = {"admin.key": "admin-key/admin.key", "changes.jsonl": "admin/changes.jsonl", "known.json": "admin/known.json", "guides.json": "admin/guides.json",
+               "watchers.json": "admin/watchers.json"}
 PHOTO = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.jpg")
 
 
@@ -1368,20 +1476,22 @@ def backup(args):
     # Otherwise a backup is made while Identity runs, and sessions can end right after it.
     runs_again()
     name = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    part = BACKUPS / (name + ".part")
-    part.mkdir(parents=True)
-    dump = database("mariadb-dump --user=identity --single-transaction --quick --skip-lock-tables identity")
-    if not dump.rstrip().rpartition(b"\n")[2].startswith(b"-- Dump completed"):
-        fail("the database copy is incomplete")
-    (part / "identity.sql.gz").write_bytes(gzip.compress(dump))
-    shutil.copyfile(state("operator.key"), part / "operator.key")
-    for name_there, path in ADMIN_FILES.items():
-        if state(path).exists():
-            shutil.copyfile(state(path), part / name_there)
-    save_photos(part / "photos.tar")
-    sums = {n: hashlib.sha256((part / n).read_bytes()).hexdigest() for n in ("identity.sql.gz", "operator.key", "photos.tar", *ADMIN_FILES) if (part / n).exists()}
-    private(part / "manifest.json", json.dumps({**settings(), "space": SPACE, "made": name, "sha256": sums}, indent=2))
-    part.rename(BACKUPS / name)
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=BACKUPS, suffix=".part") as work:
+        part = Path(work) / name
+        part.mkdir()
+        dump = database("mariadb-dump --user=identity --single-transaction --quick --skip-lock-tables identity")
+        if not dump.rstrip().rpartition(b"\n")[2].startswith(b"-- Dump completed"):
+            fail("the database copy is incomplete")
+        (part / "identity.sql.gz").write_bytes(gzip.compress(dump))
+        shutil.copyfile(state("operator.key"), part / "operator.key")
+        for name_there, path in ADMIN_FILES.items():
+            if state(path).exists():
+                shutil.copyfile(state(path), part / name_there)
+        save_photos(part / "photos.tar")
+        sums = {n: hashlib.sha256((part / n).read_bytes()).hexdigest() for n in ("identity.sql.gz", "operator.key", "photos.tar", *ADMIN_FILES) if (part / n).exists()}
+        private(part / "manifest.json", json.dumps({**settings(), "space": SPACE, "made": name, "sha256": sums}, indent=2))
+        part.rename(BACKUPS / name)
     for old in saved()[:-KEEP_BACKUPS]:
         shutil.rmtree(old)
     print(f"Backup saved in {BACKUPS / name}")
@@ -1408,11 +1518,14 @@ def restore(args):
     private(state("operator.key"), (folder / "operator.key").read_text(encoding="utf-8"))
     for name, path in ADMIN_FILES.items():
         if name in manifest["sha256"]:
-            private(state(path), (folder / name).read_text(encoding="utf-8"))
+            # Like sessions, a revoked phone news key must not return from an older backup.
+            text = "[]" if name == "watchers.json" and not nothing_ended else (folder / name).read_text(encoding="utf-8")
+            private(state(path), text)
     if "photos.tar" in manifest["sha256"]:
         put_photos(folder / "photos.tar")
     private(state("ready"), "")
-    remember(**{name: manifest[name] for name in ("contact", "apps", "admin") if name in manifest})
+    remember(**{name: manifest[name] for name in ("contact", "apps", "admin", "admin_phone") if name in manifest})
+    private(HOME / "identity.caddy", web_server_part(here, addresses(SERVICES), settings().get("admin_phone", "")))
     if settings().get("admin"):
         private(HOME / "identity-admin.caddy", admin_server_part())
     start()
@@ -1454,6 +1567,38 @@ def differences(admin):
     return found + [a["alias"] for a in record["requiredActions"] if any(actions.get(a["alias"], {}).get(n) != a[n] for n in ("enabled", "defaultAction"))]
 
 
+def note_second_factor(admin, record):
+    """Give an installation from before it the step that notes a second factor. True when it was added.
+
+    It is off until it is complete, so a stop in the middle changes no sign-in.
+    """
+    from space_security import FORMS, PROOF, SIGN_IN
+    at, quote = f"/{SPACE}/authentication", urllib.parse.quote
+    wanted, new = list(flow_steps(record, SIGN_IN)), next(f for f in record["authenticationFlows"] if f["alias"] == PROOF)
+    later = next(i for i, step in enumerate(wanted) if step[1] == PROOF)
+
+    def steps():
+        return admin.get(f"/authentication/flows/{quote(SIGN_IN)}/executions")
+
+    def require(step, requirement):
+        admin(f"{at}/flows/{quote(SIGN_IN)}/executions", method="PUT", payload={**step, "requirement": requirement}, expected=(202, 204))
+
+    live = [(s["level"], s["displayName"] if s.get("authenticationFlow") else s["providerId"], s["requirement"]) for s in steps()]
+    if live != wanted[:later]:
+        return False  # Already there, or different in another way, which is for a person to look at.
+    admin(f"{at}/flows/{quote(FORMS)}/executions/flow", payload={"alias": PROOF, "description": new["description"], "type": "basic-flow", "provider": "basic-flow"}, expected=(201,))
+    added = next(s for s in steps() if s["displayName"] == PROOF)
+    require(added, "DISABLED")
+    settings_of = {c["alias"]: c for c in record["authenticatorConfig"]}
+    for step in new["authenticationExecutions"]:
+        admin(f"{at}/flows/{quote(PROOF)}/executions/execution", payload={"provider": step["authenticator"]}, expected=(201,))
+        mine = [s for s in steps() if s.get("providerId") == step["authenticator"]][-1]
+        require(mine, step["requirement"])
+        admin(f"{at}/executions/{mine['id']}/config", payload=settings_of[step["authenticatorConfig"]], expected=(201,))
+    require(next(s for s in steps() if s["displayName"] == PROOF), "CONDITIONAL")
+    return True
+
+
 def update_rules(_=None):
     """Bring the simple settings of a running installation up to the approved rules."""
     record = rules()
@@ -1465,12 +1610,16 @@ def update_rules(_=None):
                 admin(at + "/register-required-action", payload={"providerId": REMOVING, "name": step["name"]}, expected=(204,))
             admin(f"{at}/required-actions/{REMOVING}", method="PUT", payload=step, expected=(204,))
             wrong = differences(admin)
+        if added := note_second_factor(admin, record):
+            wrong = differences(admin)
         if odd := [name for name in wrong if name not in record or name in ("browserFlow", "directGrantFlow")]:
             fail("look into this by hand: " + ", ".join(odd))
         if wrong:
             admin("/" + SPACE, method="PUT", payload={**admin.get(""), **{name: record[name] for name in wrong}}, expected=(204,))
         if left := differences(admin):
             fail("still different: " + ", ".join(left))
+        if added:
+            wrong.append("the note about a second factor")
         if account_differences(admin):
             put_account(admin)
             wrong.append("My account")
@@ -1530,12 +1679,14 @@ def check(_=None):
     areas, apps = findings()
     problems = [problem for area in areas.values() for problem in area]
     if left := sorted(p.stem for p in state("handover").iterdir()):
-        print("Temporary passwords still to hand over and delete:", ", ".join(left))
+        print("Passwords and secrets still to hand over and delete:", ", ".join(left))
     print(f"Unused first passwords: end after {FIRST_PASSWORD_DAYS} days" + ("" if scheduled() else ", but only when somebody runs expire"))
     print("Apps:", ", ".join(apps) or "none")
     print("Last backup:", saved()[-1].name if saved() else "never")
     if own := settings().get("admin"):
         print(f"Admin app: https://{own['host']}, only from {', '.join(own['networks'])}")
+    if finger := settings().get("admin_phone"):
+        print(f"Admin app of the phone: signed by {finger[:16]}")
     if problems:
         fail("PROBLEM: " + "; ".join(problems))
     print("OK. The account rules and the apps are as approved.")
@@ -1766,6 +1917,7 @@ def main():
     trusting = commands.add_parser("administrator", help="say who may open the admin app")
     trusting.add_argument("name")
     trusting.add_argument("--remove", action="store_true", help="end that")
+    commands.add_parser("admin-phone", help="let the admin app of the phone use passkeys, or none to end that. Restarts Identity").add_argument("fingerprint", help="SHA-256 fingerprint of the key that signed the app")
     commands.add_parser("wishes", help="do what the admin app asked for. Runs by itself")
     commands.add_parser("people", help="list accounts and their sign-in methods").add_argument("--ids", action="store_true", help="also show the fixed ID that apps know an account by")
     device = commands.add_parser("remove-device", help="remove a lost device's passkey and end all sessions")
@@ -1782,7 +1934,7 @@ def main():
     commands.add_parser("remove", help="delete everything except backups").add_argument("--confirm", required=True, metavar="HOST")
     args = parser.parse_args()
     {"install": install, "setup": setup, "start": start, "check": check, "update-rules": update_rules, "stop": stop, "connect": connect, "disconnect": disconnect, "allow": allow, "disallow": disallow, "contact": contact, "add": add, "people": people, "remove-device": remove_device,
-     "unpause": unpause, "start-over": start_over, "backup": backup, "restore": restore, "expire": expire, "admin": admin_app, "administrator": administrator, "wishes": wishes, "new-key": new_key, "remove": remove}[args.command](args)
+     "unpause": unpause, "start-over": start_over, "backup": backup, "restore": restore, "expire": expire, "admin": admin_app, "admin-phone": admin_phone, "administrator": administrator, "wishes": wishes, "new-key": new_key, "remove": remove}[args.command](args)
 
 
 if __name__ == "__main__":

@@ -2,15 +2,6 @@
 package com.goreecloud.identity
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.AtomicFile
-import java.io.File
-import java.security.KeyStore
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
 /**
@@ -25,31 +16,9 @@ internal interface Vault {
     var photo: String?
 }
 internal class KeystoreVault(context: Context) : Vault {
-    private val folder = File(context.noBackupFilesDir, "account").apply { mkdirs() }
-    private fun key(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
-        }.generateKey()
-    }
-    @Synchronized private fun write(name: String, text: String?) {
-        val file = AtomicFile(File(folder, name))
-        if (text == null) { file.delete(); return }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()); updateAAD(name.toByteArray()) }
-        val sealed = cipher.iv + cipher.doFinal(text.toByteArray())
-        val out = file.startWrite()
-        try { out.write(sealed); file.finishWrite(out) } catch (e: Exception) { file.failWrite(out); throw e }
-    }
-    // What cannot be read any more, for example after the lock screen was reset, counts as signed out.
-    @Synchronized private fun read(name: String): String? = try {
-        val sealed = AtomicFile(File(folder, name)).readFully()
-        Cipher.getInstance("AES/GCM/NoPadding").run {
-            init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, IV)); updateAAD(name.toByteArray())
-            String(doFinal(sealed, IV, sealed.size - IV))
-        }
-    } catch (_: Exception) { null }
+    private val sealed = Sealed(context, "account", "identity-account")
+    private fun read(name: String) = sealed.read(name)
+    private fun write(name: String, text: String?) = sealed.write(name, text)
 
     override var session: Session?
         get() = read("session")?.let { text -> try { JSONObject(text).run { Session(getString("origin"), getString("subject"), "", getString("refresh"), 0, 0) } } catch (_: Exception) { null } }
@@ -63,7 +32,6 @@ internal class KeystoreVault(context: Context) : Vault {
     override var photo: String?
         get() = read("photo")
         set(value) = write("photo", value)
-    private companion object { const val ALIAS = "identity-account"; const val IV = 12 }
 }
 
 /** Choices of the person. Nothing here is secret. */
