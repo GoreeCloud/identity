@@ -1046,10 +1046,11 @@ def check_entrance(web):
     # Identity's own look, with nothing from another site and without the engine's style library.
     body = web.ask(web.ask("/")[1]["Location"])[2]
     linked = [html.unescape(at) for at in re.findall(r'<(?:link|script|img)[^>]+?(?:href|src)="([^"]+)"', body)]
-    style, = [at for at in linked if at.split("?")[0].endswith(".css")]
-    assert re.fullmatch(r"[0-9a-f]{12}", style.partition("?")[2]), "browsers would keep an old style for 30 days"
-    assert f"/login/{identity.THEME}/css/identity.css" in style and all(at.startswith("/resources/") or at in ICONS for at in linked) and ICONS <= {*linked}, linked
-    for at in (*linked, style.replace("css/identity.css", "img/print.svg")):
+    style, = [at for at in linked if urllib.parse.urlsplit(at).path.endswith(".css")]
+    parts = urllib.parse.urlsplit(style)
+    assert parts.path.endswith(f"/login/{identity.THEME}/css/identity.css") and parts.query == identity.fresh(identity.SOURCE / "theme") and not parts.fragment, style
+    assert all(at.startswith("/resources/") or at in ICONS for at in linked) and ICONS <= {*linked}, linked
+    for at in (*linked, parts.path.replace("css/identity.css", "img/print.svg")):
         assert web.ask(at, address=web.others)[0] == 200, at
     assert body.index('id="authenticateWebAuthnButton"') < body.index('id="kc-form-login"'), "the passkey must come first"
     passed("the sign-in page has Identity's own look and loads nothing from elsewhere")
@@ -1211,7 +1212,7 @@ class Shield:
 
     def connects(self, folder):
         connect = ["connect", "goreeshield", "--host", APP_HOST, "--keys", self.keys]
-        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: ai, database, dav, dav-admin, drive, goreeshield, notify, search")
+        tool("connect", "nobody-reviewed-this", "--host", APP_HOST, "--keys", self.keys, refused="not in the reviewed list. Approved apps: ai, database, dav, dav-admin, drive, goreeshield, mesh, notify, search")
         tool("connect", "goreeshield", "--host", "https://" + APP_HOST, "--keys", self.keys, refused="--host is a full host name")
         tool("connect", "goreeshield", "--host", APP_HOST, "--keys", folder, refused="public keys: shield-api.json, shield-web.json")
         wrong = folder / "wrong-keys"
@@ -1504,6 +1505,25 @@ def check_phone_part():
     passed("an app with a page and a phone part can be connected, a change to the phone part is reported, and connecting again repairs it")
 
 
+def check_assistant():
+    """An outside assistant has a shared secret, which only a private file shows."""
+    tool("connect", "mesh", "--host", APP_HOST, "--yes", refused="runs somewhere else")
+    said, kept = tool("connect", "mesh", "--yes"), identity.state("handover", "mesh-claude.secret")
+    secret = kept.read_text(encoding="utf-8")
+    assert len(secret) >= 32 and secret not in said and kept.stat().st_mode & 0o077 == 0, "the secret is not private"
+    assert "GoreeCloud Mesh in Claude" in tool("check")
+    tool("connect", "mesh", "--yes")
+    assert kept.read_text(encoding="utf-8") == secret, "connecting again changed the secret"
+    with identity.full_access() as admin:
+        live, = admin.get("/clients?clientId=mesh-claude")
+        admin(f"/{identity.SPACE}/clients/{live['id']}", method="PUT", payload={**live, "consentRequired": False}, expected=(204,))
+    tool("check", refused="mesh-claude: consentRequired")
+    tool("disconnect", "mesh", "--yes")
+    kept.unlink()
+    assert "Apps: none" in tool("check")
+    passed("an outside assistant gets a secret in a private file, and must ask for approval")
+
+
 def check_rights():
     """The key on this machine looks after people. It cannot loosen the rules or give itself more."""
     admin, space = identity.operator(), "/" + identity.SPACE
@@ -1532,7 +1552,8 @@ def check_rules():
             assert name in identity.differences(admin), name
             admin(space, method="PUT", payload=live, expected=(204,))
         flow = space + "/authentication/flows/identity%20sign-in/executions"
-        step, = [s for s in json.loads(admin(flow)) if s.get("providerId") == "conditional-credential"]
+        # The first of the two asks for a second step, the other notes that there was one.
+        step, _ = [s for s in json.loads(admin(flow)) if s.get("providerId") == "conditional-credential"]
         admin(flow, method="PUT", payload={**step, "requirement": "DISABLED"}, expected=(202, 204))
         assert "browserFlow steps" in identity.differences(admin)
         admin(flow, method="PUT", payload=step, expected=(202, 204))
@@ -1603,6 +1624,7 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
             check_phone_part()
             check_programs(web, folder)
             check_program_part(web, folder)
+            check_assistant()
     finally:
         WebServer.remove()
     shield.remove()

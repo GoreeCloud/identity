@@ -13,7 +13,12 @@ LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 RESERVED = frozenset({"master"})
 PASSKEY = "webauthn-passwordless"
 MIN_PASSWORD = 15
+RECOVERY_CODE = "recovery-authn-codes"
 SIGN_IN, FORMS, SECOND, NO_GRANT = "identity sign-in", "identity sign-in forms", "identity second step", "identity no password grant"
+PROOF, USED, PROVEN = "identity second factor used", "after a passkey or a recovery code", "second factor"
+# A service can ask for proof of a second factor. The proof lasts as long as the longest sign-in of any
+# app may last. The app's own limit ends its sign-in earlier, so the proof never runs out first.
+PROOF_SECONDS = 400 * 86400
 EVENT_DAYS = 30
 # For each set-up step. In the engine's 5 minutes, few people can write down 12 codes. Afterwards it shows
 # a new list, and the one on paper is worthless. This is as long as a whole sign-in may take.
@@ -43,7 +48,7 @@ def _flows():
               _step("auth-cookie", "ALTERNATIVE", 10), _inner(FORMS, "ALTERNATIVE", 20)),
         # The form also accepts a passkey, which needs no second step.
         _flow(FORMS, "A passkey, or a password and a second step", False,
-              _step("auth-username-password-form", "REQUIRED", 10), _inner(SECOND, "CONDITIONAL", 20)),
+              _step("auth-username-password-form", "REQUIRED", 10), _inner(SECOND, "CONDITIONAL", 20), _inner(PROOF, "CONDITIONAL", 30)),
         # The engine's own flow does not count a passkey here. A stolen password
         # would then open an account whose owner uses a passkey.
         _flow(SECOND, "After a password: a passkey or a recovery code, if the person has either", False,
@@ -51,6 +56,11 @@ def _flows():
               _step("conditional-credential", "REQUIRED", 20, "not after a passkey"),
               _step("webauthn-authenticator-passwordless", "ALTERNATIVE", 30),
               _step("auth-recovery-authn-code-form", "ALTERNATIVE", 40)),
+        # The engine files a passkey under the step of the password form. So neither that step nor the second
+        # one says whether there was a second factor. This step runs only if there was one, and notes it.
+        _flow(PROOF, "Notes that a passkey or a recovery code was used", False,
+              _step("conditional-credential", "REQUIRED", 10, USED),
+              _step("allow-access-authenticator", "REQUIRED", 20, PROVEN)),
         # Built-in clients such as admin-cli may ask for a password directly, which skips the second step.
         _flow(NO_GRANT, "Refuses every password grant", True, _step("deny-access-authenticator", "REQUIRED", 10)),
     ]
@@ -93,7 +103,10 @@ def build_space(space, host, title):
         "webAuthnPolicyPasswordlessAvoidSameAuthenticatorRegister": True,
         "webAuthnPolicyPasswordlessCreateTimeout": 300,
         "authenticationFlows": _flows(), "browserFlow": SIGN_IN, "directGrantFlow": NO_GRANT,
-        "authenticatorConfig": [{"alias": "not after a passkey", "config": {"credentials": PASSKEY, "included": "false"}}],
+        "authenticatorConfig": [
+            {"alias": "not after a passkey", "config": {"credentials": PASSKEY, "included": "false"}},
+            {"alias": USED, "config": {"credentials": f"{PASSKEY}##{RECOVERY_CODE}", "included": "true"}},
+            {"alias": PROVEN, "config": {"default.reference.value": "mfa", "default.reference.maxAge": str(PROOF_SECONDS)}}],
         # People cannot remove a sign-in method themselves. Without the last one, a password alone would work again.
         "requiredActions": [
             _action("UPDATE_PASSWORD", "Choose a password", 10),
