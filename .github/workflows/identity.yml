@@ -352,9 +352,9 @@ jobs:
       - name: Build imported server
         working-directory: engines/keycloak
         run: ./mvnw -B -pl quarkus/deployment,quarkus/dist -am clean install -DskipTests
-      - name: Access token lifetime regression
+      - name: Access token lifetime and access per person regressions
         working-directory: engines/keycloak
-        run: ./mvnw -B -pl services -Dtest=TokenLifetimeTest test
+        run: ./mvnw -B -pl services -Dtest=TokenLifetimeTest,PersonAccessTest test
       - name: Smoke test
         env:
           IDENTITY_CI_DYNAMIC_CHECKOUT: .dynamic-consumer-review

@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.sp
     Push(); Main("Go on", 20.dp) { model.goOn() }
 }
 /** Apps that ask Identity who somebody is, but decide themselves who may use them. */
-internal val OWN_LIST = setOf("search-web", "dav-admin")
+internal val OWN_LIST = setOf("search-web", "dav-admin", "dav-connect-android", "mesh-claude")
 @Composable internal fun AddApps(model: AdminModel, office: Office) = Sheet {
     val n = model.newcomer; val first = n.first.trim(); val chosen = office.apps.filter { it.chosen }
     CancelBar(model::cancelAdd, model::back); Centered(6.dp) { Doorway(170.dp, "A place is open in the doorway", it, middle = Middle.Open) }

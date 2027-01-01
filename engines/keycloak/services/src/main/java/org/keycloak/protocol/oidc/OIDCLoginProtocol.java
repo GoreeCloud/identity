@@ -227,6 +227,10 @@ public class OIDCLoginProtocol implements LoginProtocol {
 
     @Override
     public Response authenticated(AuthenticationSessionModel authSession, UserSessionModel userSession, ClientSessionContext clientSessionCtx) {
+        if (!PersonAccess.allowed(authSession.getClient(), userSession.getUser())) {
+            event.error(Errors.ACCESS_DENIED);
+            return sendError(authSession, Error.CONSENT_DENIED, "Access to this application has not been granted.");
+        }
         // Authorization servers that enforce one-time use of request_uri values do so at the point of authorization,
         // not at the point of visiting the authorization endpoint (RFC 9126 §4).
         // Stored as a client note so /login-actions/restart (which clears auth notes) cannot drop it.

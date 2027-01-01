@@ -188,7 +188,7 @@ async function person(id) {
         ?? (p.setup ? "" : `${first} can get in, but ${need[1]}. Ask ${first} to ${p.passkeys.length ? "make new ones" : "add one"} in My account.`) : p.setup ? `${first} has not finished setting up.${p.ends ? ` The first password ends on ${until(p.ends)}.` : ""}` : "Nothing is missing.";
     const places = make("ul", {}, make("li", {}, make("div", { class: "soft" }, "Looking")));
     sheet(p.name, ["", "People"], lines(p) ?? NONE, p.name, [say],
-        section(`Apps ${first} may use`, lined(all.apps.map(a => a.roles ? choice(p, a) : a.client === "search-web" ? row(a.title, "Keeps its own list of people") : row(a.title, "Everyone may", make("span", { class: "now" }, "Yes"))))),
+        section(`Apps ${first} may use`, lined(all.apps.map(a => a.roles ? choice(p, a) : separate(a) ? row(a.title, "Keeps its own list of people") : row(a.title, "Everyone may", make("span", { class: "now" }, "Yes"))))),
         section(`How ${first} signs in`, lined(p.passkeys.map(k => row(k.name || "Passkey", `Passkey, added ${date(k.added)}`, !p.you && pressable("Lost it", async () => { await ask("lost", { id, passkey: k.id }); notice = `${k.name || "The passkey"} no longer works. ${first} is signed out everywhere.`; await load(""); }))),
             row("Password", p.password ? `${p.setup ? "Made" : "Changed"} ${date(p.password)}` : "None"), row("Recovery codes", [`${p.codes} of ${all.allCodes} left`, draw("svg", { viewBox: `0 0 ${all.allCodes * 8 - 3} 10`, class: "codes", "aria-hidden": "true" },
                 ...Array.from({ length: all.allCodes }, (_, n) => draw("rect", { x: n * 8, width: 5, height: 10, rx: 2.5, class: n < p.codes ? "ink" : "dim" })))]), row("Username", p.username), row("Email address", p.email || "None"))),
@@ -205,9 +205,11 @@ async function person(id) {
     }
 }
 
+const separate = a => ["search-web", "dav-admin", "dav-connect-android", "mesh-claude"].includes(a.client);
+
 function choice(p, a, picked) {
-    const name = `${a.name}-${p?.id ?? "new"}`, now = p ? p.apps[a.name] : picked[a.name] ?? "";
-    const box = make("fieldset", { class: "choice" }, make("legend", { class: "said" }, a.title), [["", "No"], ["user", "Yes"], ["admin", "Admin"]].map(([as, text]) => {
+    const name = `${a.name}-${p?.id ?? "new"}`, now = (p ? p.apps : picked)[a.name] ?? "";
+    const box = make("fieldset", { class: "choice" }, make("legend", { class: "said" }, a.title), [["", "No"], ["user", "Yes"], ["admin", "Admin"]].filter(([as]) => !as || a.roles[as]).map(([as, text]) => {
         const input = make("input", { type: "radio", name, value: as });
         input.checked = as === now;
         input.addEventListener("change", async event => {
@@ -215,7 +217,7 @@ function choice(p, a, picked) {
             box.disabled = true;
             await attempt({ currentTarget: box }, async () => { await ask("app", { id: p.id, app: a.name, as }); p.apps[a.name] = as; announce(`${a.title}: ${text}`); });
             box.disabled = false;
-            if (p.apps[a.name] !== as) for (const other of box.querySelectorAll("input")) other.checked = other.value === p.apps[a.name];
+            if ((p.apps[a.name] ?? "") !== as) for (const other of box.querySelectorAll("input")) other.checked = other.value === (p.apps[a.name] ?? "");
             else event.target.focus();
         });
         return make("label", {}, input, text);
@@ -233,7 +235,7 @@ function personForm(press, after = "") {
         input.value = filled?.[name] ?? "";
         return make("label", { class: "field" }, label, input, hint && make("span", { class: "soft" }, hint));
     };
-    const open = all.apps.filter(a => !a.roles && a.client !== "search-web").map(a => a.title);
+    const open = all.apps.filter(a => !a.roles && !separate(a)).map(a => a.title);
     const form = make("form", {}, make("div", { class: "pair" }, field("First name", "first", { maxlength: 60 }), field("Last name", "last", { maxlength: 60 })),
         field("Username", "username", { pattern: "[a-z][a-z0-9\\-]{2,63}", autocapitalize: "none", spellcheck: "false", title: "3 or more lowercase letters, digits or hyphens. It begins with a letter" }, "Lowercase letters and digits. It can be changed later"),
         field("Email address", "email", { type: "email", spellcheck: "false" }),
@@ -282,7 +284,7 @@ function apps() {
         section("Apps", lined(all.apps.map(a => {
             const allowed = all.people.filter(p => p.apps[a.name]).map(p => p.first);
             return make("li", {}, make("img", { src: `/icons/${a.name}.svg`, alt: "", width: 52, height: 52 }), make("div", {}, make("strong", {}, a.title), make("span", { class: "soft" },
-                `${a.host ?? "On the phone"}. ${a.roles ? allowed.length ? `Only people you choose: ${list(allowed)}` : "Nobody yet" : ["search-web", "dav-admin"].includes(a.client) ? "Only people on its own list" : "Everyone with an account"}`)),
+                `${a.host ?? "On the phone"}. ${a.roles ? allowed.length ? `Only people you choose: ${list(allowed)}` : "Nobody yet" : separate(a) ? "Only people on its own list" : "Everyone with an account"}`)),
                 make("span", { class: wrong.length ? "odd" : "now" }, wrong.length ? "Look" : "In order"));
         })), wrong.map(text => make("p", { class: "warning" }, upper(text))), make("p", { class: "soft note" }, "A new app needs a review first. Then it appears here, and you decide who may use it.")),
         all.apps.length > 0 && section("What they may do", make("div", { class: "help" }, all.apps.map(a => make("details", {}, make("summary", {}, a.title), make("ul", { class: "may" }, a.may.map(what => make("li", {}, upper(what)))))))));

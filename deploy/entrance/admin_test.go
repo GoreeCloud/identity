@@ -92,6 +92,8 @@ func (o *office) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case path == "/clients":
 		answer([]any{map[string]string{"id": "id-of-" + r.URL.Query().Get("clientId")}})
+	case path == "/clients/id-of-news-app/roles":
+		answer([]any{map[string]string{"name": "identityUse"}})
 	case parts[0] == "clients":
 		answer([]any{map[string]string{"name": "filesUser"}, map[string]string{"name": "filesAdmin"}})
 	case path == "/events":
@@ -429,6 +431,23 @@ func TestHeavyStepsNeedAFreshPasskey(t *testing.T) {
 		d.want(403, "sign-in-again", d.ask("POST", "/api/"+one, `{}`, nil))
 	}
 	d.want(200, "true", d.ask("POST", "/api/sign-out", `{"id":"`+sam+`"}`, nil))
+}
+
+func TestPerPersonAppAccess(t *testing.T) {
+	d := newDesk(t)
+	d.admin.apps = append(d.admin.apps, offered{Name: "news", Title: "News", Client: "news-app", Roles: map[string]string{"user": "identityUse"}})
+	d.signIn(alex)
+	d.want(400, "request", d.ask("POST", "/api/add", `{"username":"robin","first":"Robin","last":"Morgan","email":"robin@example.org","apps":{"news":"admin"}}`, nil))
+	d.want(200, "robin", d.ask("POST", "/api/add", `{"username":"robin","first":"Robin","last":"Morgan","email":"robin@example.org","apps":{"news":"user"}}`, nil))
+	key := "new-robin-0000 id-of-news-app"
+	if !slices.Equal(d.office.roles[key], []string{"identityUse"}) || len(d.office.roles["new-robin-0000 id-of-files-app"]) != 0 {
+		t.Fatal("grants were not limited to the selected app")
+	}
+	d.want(400, "request", d.ask("POST", "/api/app", `{"id":"new-robin-0000","app":"news","as":"admin"}`, nil))
+	d.want(200, "true", d.ask("POST", "/api/app", `{"id":"new-robin-0000","app":"news","as":""}`, nil))
+	if len(d.office.roles[key]) != 0 {
+		t.Fatal("revocation failed")
+	}
 }
 
 func TestAddingAPerson(t *testing.T) {

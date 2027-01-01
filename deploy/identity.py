@@ -756,6 +756,9 @@ PORT = re.compile(r":([1-9][0-9]{3,4})\Z")  # An app on another port of its serv
 # What the engine notes about a client by itself. The second one only matters
 # together with a sign-out address, which would be noticed.
 NOTED = ("client.secret.creation.time", "backchannel.logout.session.required")
+# Identity itself turns away everyone without the role, for an app that cannot do it. See PersonAccess in the engine.
+MAY_USE = "identityUse"
+ONLY_CHOSEN = {"goreecloud.person-access": "explicit-v1"}
 
 
 def approved_apps():
@@ -798,6 +801,8 @@ def app_records(app, host, keys):
                                          public_keys=keys[client], name_and_email=how.get("name_and_email", False))
         if record["clientId"] != client:
             raise ValueError(f"{client} has another name in the list")
+        if by_choice(app) and client == people_client(app):
+            record["attributes"] = {**record["attributes"], **ONLY_CHOSEN}
         clients[client] = {**record, "name": how.get("name", app["title"]), "enabled": True}
     named = app.get("permissions", {})
     # An outside assistant takes only its own explicitly described permissions, never another app's API audience.
@@ -806,6 +811,34 @@ def app_records(app, host, keys):
     if named and not outside(app):
         raise ValueError("Only an outside assistant has named permissions")
     return {scope: build_permission(scope, *named[scope], list(named).index(scope) + 1) if scope in named else build_scope(scope) for scope in app["scopes"]}, clients
+
+
+def by_choice(app):
+    """Whether Identity itself turns away everybody whom the owner did not choose. Drive does that on its own."""
+    return app.get("roles") == {"user": MAY_USE}
+
+
+def is_closed(client):
+    """Whether this live client is only for chosen people already."""
+    return all((client.get("attributes") or {}).get(name) == value for name, value in ONLY_CHOSEN.items())
+
+
+def engine_turns_away():
+    """Whether the running engine knows this rule. An older one ignores it and lets everybody in."""
+    return run("docker", "exec", f"{PROJECT}-identity-1", "sh", "-c", "grep -qF org/keycloak/protocol/oidc/PersonAccess.class "
+               "/opt/identity/lib/lib/main/org.keycloak.keycloak-services-*.jar && echo yes", check=False).strip() == "yes"
+
+
+def keep_people(admin, client):
+    """Everybody who has an account now keeps an app that was open until now. Returns how many that are."""
+    at, mine = "/" + SPACE, f"/clients/{client}/roles"
+    if not any(r["name"] == MAY_USE for r in admin.get(mine)):
+        admin(at + mine, payload={"name": MAY_USE}, expected=(201,))
+    role, = [r for r in admin.get(mine) if r["name"] == MAY_USE]
+    here = list(everyone(admin))
+    for person in here:
+        admin(f"{at}/users/{person['id']}/role-mappings/clients/{client}", payload=[role], expected=(204,))
+    return len(here)
 
 
 def only_programs(app):
@@ -1051,7 +1084,11 @@ def connect(args):
     if not args.yes:
         print("Nothing has changed. Repeat this with --yes to connect it. Identity restarts then, and nobody can sign in for about a minute.")
         return
+    if by_choice(app) and not engine_turns_away():
+        fail("this Identity is too old: it would let everybody in. Install the current one first")
     with full_access() as admin:
+        # Before the record says so. Otherwise people would lose the app for a moment, and with it their sign-in.
+        was_open = by_choice(app) and any(not is_closed(c) and keep_people(admin, c["id"]) for c in admin.get("/clients?clientId=" + people_client(app)))
         for service in other_services(app):
             if not admin.get("/clients?clientId=" + service):
                 fail(f"{service} is not here yet. Connect the app that brings it first")
@@ -1088,6 +1125,8 @@ def connect(args):
                 account = admin.get(f"/clients/{part}/service-account-user")["id"]
                 role = app["roles"][app["clients"][client]["role"]]
                 admin(f"{at}/users/{account}/role-mappings/clients/{main}", payload=[r for r in roles if r["name"] == role], expected=(204,))
+            if was_open:  # Again, in case the record had to be made anew.
+                keep_people(admin, admin.get("/clients?clientId=" + people_client(app))[0]["id"])
             put_account(admin)
         if outside(app):  # The key of this machine may not see it, so take it now.
             mine, = admin.get("/clients?clientId=" + people_client(app))
@@ -1100,7 +1139,47 @@ def connect(args):
         kept = state("handover", people_client(app) + ".secret")
         private(kept, secret)
         print(f"Its secret is in {kept}. Give it to the app and to the service, then delete this file.")
-    print("Connected." + (f" Nobody can use it until you allow it: allow NAME {args.app}" if "roles" in app else ""))
+    print("Connected." + (" Everybody who has an account now can still use it. A new person needs: allow NAME " + args.app if was_open else
+                          f" Nobody can use it until you allow it: allow NAME {args.app}" if "roles" in app else ""))
+
+
+def restrict(args):
+    """From now on an app that was open to everybody is only for the people whom the owner chooses."""
+    app, admin = chosen_app(args.app), operator()
+    if not by_choice(app):
+        fail(f"{app['title']} decides itself who may use it")
+    web = people_client(app)
+    if not (found := admin.get("/clients?clientId=" + web)):
+        fail(f"{app['title']} is not connected")
+    if is_closed(found[0]) != args.undo:
+        print("Nothing to change.")
+        return
+    count = len(list(everyone(admin)))
+    if args.undo:
+        print(f"Everybody with an account could use {app['title']} again, also people who may not now. Who was chosen is forgotten.")
+    else:
+        if not engine_turns_away():
+            fail("this Identity is too old: it would let everybody in. Install the current one first")
+        print(f"{app['title']} would be only for people whom you choose. {count} {'person has' if count == 1 else 'people have'} an account now and would keep it. A new person would not have it.")
+    if not args.yes:
+        print("Nothing has changed. Repeat this with --yes. Identity restarts then, and nobody can sign in for about a minute.")
+        return
+    with full_access() as admin:
+        live, = admin.get("/clients?clientId=" + web)
+        at = f"/{SPACE}/clients/{live['id']}"
+        if not args.undo:
+            keep_people(admin, live["id"])
+        # The engine removes what is empty.
+        admin(at, method="PUT", payload={**live, "attributes": {**live["attributes"], **(dict.fromkeys(ONLY_CHOSEN, "") if args.undo else ONLY_CHOSEN)}}, expected=(204,))
+        if args.undo:
+            admin(f"{at}/roles/{MAY_USE}", method="DELETE", expected=(204,))
+        else:
+            put_account(admin)
+    live, = operator().get("/clients?clientId=" + web)
+    if is_closed(live) == args.undo:
+        fail("PROBLEM: the change was not kept")
+    print(f"{app['title']} is open to everybody with an account." if args.undo else
+          f"Done. {app['title']} is only for people whom you choose: allow NAME {args.app}, disallow NAME {args.app}, or in the admin app.")
 
 
 def roles_of(admin, app, at):
@@ -1116,11 +1195,15 @@ def allow(args, wanted=None):
     if only_programs(app):
         fail(f"nobody signs in to {app['title']}. Only programs use it")
     if "roles" not in app:
-        fail(f"everyone with an account can use {app['title']}")
+        fail(f"{app['title']} keeps its own list of people")
+    if getattr(args, "admin", False) and "admin" not in app["roles"]:
+        fail(f"{app['title']} has nothing to administer")
     _, at = find(admin, args.name)
     if not (found := roles_of(admin, app, at)):
         fail(f"{app['title']} is not connected")
     mine, roles = found
+    if by_choice(app) and not is_closed(admin.get("/clients?clientId=" + people_client(app))[0]):
+        fail(f"{app['title']} is still open to everybody with an account. Change that first: restrict {args.app}")
     wanted = {app["roles"]["admin" if args.admin else "user"]} if wanted is None else wanted
     held = {r["name"] for r in json.loads(admin(mine))}
     if held == wanted:
@@ -1665,7 +1748,11 @@ def findings():
             apps.append(f"{app['title']} {place(app, found[0])}" + (f" (senders: {', '.join(sorted((c.get('name') or c['clientId']) + ('' if c['enabled'] else ', off') for c in senders))})" if senders else ""))
             known |= {c["clientId"] for c in senders}
             problems += [f"{app['title']} is not as approved: {wrong}" for wrong in found[1]]
+            if by_choice(app) and any(c["clientId"] == people_client(app) and not is_closed(c) for c in records):
+                problems.append(f"{app['title']} is open to everybody with an account: restrict {name} changes that")
             known |= set(app["clients"])
+    if any(is_closed(c) for c in records) and not engine_turns_away():
+        problems.append("this Identity is too old and lets everybody into the apps that are only for chosen people")
     if others := sorted(set(clients) - known):
         problems.append("not in the reviewed list: " + ", ".join(others))
     # A few hours late is no problem yet: the machine may just have started.
@@ -1901,6 +1988,10 @@ def main():
     leaving.add_argument("--program", metavar="NAME", help="end only the access of this program")
     for item in (connecting, leaving):
         item.add_argument("--yes", action="store_true", help="really do it; without this, only show what would happen")
+    closing = commands.add_parser("restrict", help="make an app that was open to everybody one for the people you choose. Restarts Identity")
+    closing.add_argument("app")
+    closing.add_argument("--undo", action="store_true", help="open it to everybody with an account again")
+    closing.add_argument("--yes", action="store_true", help="really do it; without this, only show what would happen")
     allowing = commands.add_parser("allow", help="let a person use an app that is not for everyone")
     refusing = commands.add_parser("disallow", help="end that, and sign the person out")
     for item in (allowing, refusing):
@@ -1933,7 +2024,7 @@ def main():
     commands.add_parser("new-key", help="replace this machine's key")
     commands.add_parser("remove", help="delete everything except backups").add_argument("--confirm", required=True, metavar="HOST")
     args = parser.parse_args()
-    {"install": install, "setup": setup, "start": start, "check": check, "update-rules": update_rules, "stop": stop, "connect": connect, "disconnect": disconnect, "allow": allow, "disallow": disallow, "contact": contact, "add": add, "people": people, "remove-device": remove_device,
+    {"install": install, "setup": setup, "start": start, "check": check, "update-rules": update_rules, "stop": stop, "connect": connect, "disconnect": disconnect, "restrict": restrict, "allow": allow, "disallow": disallow, "contact": contact, "add": add, "people": people, "remove-device": remove_device,
      "unpause": unpause, "start-over": start_over, "backup": backup, "restore": restore, "expire": expire, "admin": admin_app, "admin-phone": admin_phone, "administrator": administrator, "wishes": wishes, "new-key": new_key, "remove": remove}[args.command](args)
 
 

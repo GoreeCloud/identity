@@ -1420,6 +1420,130 @@ def check_update(web, on, install, device, who, word, codes):
     passed("an update keeps a phone and a browser signed in; every other restore signs everybody out")
 
 
+def check_chosen_people(web, on, device):
+    """An app that was open to everybody becomes one for chosen people. The engine turns away everybody else."""
+    back, asset, space, who = "https://unused.invalid/phone", AT + "/protocol/openid-connect/", "/" + identity.SPACE, "notify phone"
+    api, app = "notify-api", "notify-android"
+    key = identity.state(api + ".key")
+    public = json.loads(identity.run(identity.HOME / "bin/client-key", "new", "--out", key))
+    scopes, clients = identity.app_records(identity.approved_apps()["notify"], None, {api: public})
+    # As it was before this rule. The test's browser catches web addresses only.
+    clients[app] = {**clients[app], "redirectUris": [back], "attributes": {n: v for n, v in clients[app]["attributes"].items() if n not in identity.ONLY_CHOSEN}}
+    with identity.full_access() as admin:
+        for record in scopes.values():
+            admin(space + "/client-scopes", payload=record, expected=(201,))
+        for record in clients.values():
+            admin(space + "/clients", payload=record, expected=(201,))
+    settle()
+    tool("check", refused="GoreeCloud Notify is open to everybody with an account: restrict notify")
+    tool("disallow", "casey", "notify", refused="still open to everybody")
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+
+    def token(**form):
+        status, _, body = web.ask(asset + "token", "POST", urllib.parse.urlencode({"client_id": app, **form}), {"Content-Type": "application/x-www-form-urlencoded"})
+        return status, json.loads(body)
+
+    def sign_in(**more):
+        on.visit(who, asset + "auth?" + urllib.parse.urlencode({"client_id": app, "response_type": "code", "scope": "openid offline_access notify.inbox.read", "redirect_uri": back,
+                                                                "state": "mine", "code_challenge": challenge, "code_challenge_method": "S256", **more}))
+        landed = urllib.parse.urlsplit(on.ask("wait", who)["landed"])
+        answer = {n: v[0] for n, v in urllib.parse.parse_qs(landed.query).items()}
+        assert f"{landed.scheme}://{landed.netloc}{landed.path}" == back and answer["state"] == "mine", (landed.path, sorted(answer))
+        return answer
+
+    def trade(answer):
+        return token(grant_type="authorization_code", redirect_uri=back, code_verifier=verifier, code=answer["code"])
+
+    def turned_away(**more):
+        answer = sign_in(**more)
+        assert answer.get("error") == "access_denied" and "code" not in answer, {n: answer[n] for n in answer if n.startswith("error")} or sorted(answer)
+
+    def renew():
+        nonlocal held
+        status, answer = token(grant_type="refresh_token", refresh_token=held["refresh_token"])
+        held = answer if status == 200 else held
+        return status if status == 200 else (status, answer["error"])
+
+    def active():
+        proof = identity.run(identity.HOME / "bin/client-key", "proof", "--key", key, "--client", api, "--issuer", f"https://{HOST}{AT}").strip()
+        status, _, body = web.ask(asset + "token/introspect", "POST", urllib.parse.urlencode({
+            "token": held["access_token"], "client_id": api, "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", "client_assertion": proof}),
+            {"Content-Type": "application/x-www-form-urlencoded"}, web.services)
+        assert status == 200, (status, body[:300])
+        return json.loads(body)["active"]
+
+    def says(name):
+        return re.search(rf"^{name}: .*; GoreeCloud Notify: (\w+)", tool("people"), re.M)[1]
+
+    on.ask("open", who, like=device)
+    status, held = trade(sign_in())
+    assert status == 200 and renew() == 200 and active(), (status, sorted(held))
+    began = docker("inspect", "-f", "{{.State.StartedAt}}", f"{identity.PROJECT}-identity-1")
+    said = tool("restrict", "notify")
+    count = len(list(identity.everyone(identity.operator())))
+    assert count > 1 and f"{count} people have an account now and would keep it" in said and "Nothing has changed" in said, said
+    assert says("alex") == "no" and docker("inspect", "-f", "{{.State.StartedAt}}", f"{identity.PROJECT}-identity-1") == began
+
+    # The phone notices nothing.
+    assert "Done." in tool("restrict", "notify", "--yes")
+    settle()
+    assert renew() == 200 and active() and (says("alex"), says("casey")) == ("user", "user")
+    tool("add", "jamie", "jamie@example.invalid", "Jamie", "Made-Up")
+    assert says("jamie") == "no" and "Nothing to change" in tool("restrict", "notify", "--yes") and says("jamie") == "no"
+    passed("an app that was open to everybody becomes one for chosen people: who had it keeps it and stays signed in, somebody new does not have it")
+
+    # Only the permission goes. The person, the session and the tokens stay, so that nothing but this rule can refuse.
+    admin = identity.operator()
+    _, alex = identity.find(admin, "alex")
+    mine, roles = identity.roles_of(admin, identity.approved_apps()["notify"], alex)
+    late = sign_in()
+    admin(mine, method="DELETE", payload=[roles[identity.MAY_USE]], expected=(204,))
+    assert not active() and renew() == (400, "invalid_grant"), "the phone still gets in"
+    status, answer = trade(late)
+    assert (status, answer.get("error")) == (400, "invalid_grant"), (status, sorted(answer))
+    turned_away()
+    turned_away(prompt="none")
+    on.visit(who)
+    on.on(who, SIGNED_IN)  # Everything else stays open to her.
+    admin(mine, payload=[roles[identity.MAY_USE]], expected=(204,))
+    assert active() and renew() == 200 and trade(sign_in())[0] == 200, "she does not get it back"
+    passed("without the permission, Identity refuses the sign-in, a code from before, the renewal and the check of a token, and nothing else")
+
+    assert "open to everybody" in tool("restrict", "notify", "--undo", "--yes")
+    settle()
+    assert renew() == 200 and active()
+    tool("check", refused="restrict notify")
+    tool("restrict", "notify", "--yes")
+    settle()
+    assert renew() == 200 and says("jamie") == "user"
+    tool("disallow", "jamie", "notify")
+    assert (says("jamie"), says("alex")) == ("no", "user") and active()
+    tool("disallow", "alex", "notify")
+    assert not active() and renew()[0] == 400
+    turned_away()
+    tool("allow", "alex", "notify")
+    assert trade(sign_in())[0] == 200
+    passed("the owner can undo it, take the app from one person without touching another, and give it back")
+
+    _, jamie = identity.find(admin, "jamie")
+    admin(jamie, method="DELETE", expected=(204,))
+    identity.state("handover", "jamie.txt").unlink()
+    key.unlink()
+    on.leave(who)
+    with identity.full_access() as admin:
+        live, = admin.get("/clients?clientId=" + app)
+        admin(f"{space}/clients/{live['id']}", method="PUT", payload={**live, "redirectUris": ["com.goreecloud.notify:/signed-in"]}, expected=(204,))
+        assert "GoreeCloud Notify on the phone" in tool("check")
+        for client in admin.get("/clients"):
+            if client["clientId"] in clients:
+                admin(f"{space}/clients/{client['id']}", method="DELETE", expected=(204,))
+        for scope in admin.get("/client-scopes"):
+            if scope["name"] in scopes:
+                admin(f"{space}/client-scopes/{scope['id']}", method="DELETE", expected=(204,))
+    tool("check")
+
+
 def check_program_part(web, folder):
     """A program of the owner that uses an app of people: a key, an account of its own, one role, and nothing else."""
     # As above: a restart of Docker can give the web server another address there.
@@ -1677,6 +1801,10 @@ def people(web, on, install, restart_docker, shield):
     tool("add", "casey", "casey@example.invalid", "Casey", "Made-Up")
     casey, casey_signed_in = on.enroll("casey phone", "casey"), time.monotonic()
 
+    # Having an account is not enough for an app.
+    assert all(re.search(rf"^{who}: .*; GoreeShield: no$", tool("people"), re.M) for who in ("alex", "casey")), tool("people")
+    tool("allow", "alex", "goreeshield", "--admin", refused="nothing to administer")
+    tool("allow", "alex", "goreeshield")
     use_app = check_app(on)
     shield.new_keys()
     settle()
@@ -1693,7 +1821,7 @@ def people(web, on, install, restart_docker, shield):
     on.press("tablet", NEW_PASSKEY)
     on.on("tablet", SIGNED_IN)
     on.passkey_works("tablet later", "tablet")
-    assert re.search(r"^alex: passkeys: (home, tablet|tablet, home); recovery codes left: 11$", tool("people"), re.M), tool("people")
+    assert re.search(r"^alex: passkeys: (home, tablet|tablet, home); recovery codes left: 11; GoreeShield: user$", tool("people"), re.M), tool("people")
     tool("remove-device", "alex", "phone", refused="these passkeys")
     tool("remove-device", "alex", "tablet")
     on.ask("open", "tablet lost", like="tablet")
@@ -1775,6 +1903,8 @@ def people(web, on, install, restart_docker, shield):
     passed("everything comes back by itself after a crash" + (" and after Docker restarts" if restart_docker else ""))
 
     check_update(web, on, install, "new phone", "alex", word, codes)
+    fresh_allowance()
+    check_chosen_people(web, on, "new phone")
     fresh_allowance()
     check_app_without_record(web, on, "new phone")
     check_admin(web, on, "new phone", "alex")
