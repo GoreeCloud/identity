@@ -90,6 +90,13 @@
         "of": "goreecloud-drive",
         "role": "user",
         "may": "let your computer at home show Drive as a folder, with a key and an account of its own that sees only what somebody opens for it there"
+      },
+      "drive-context": {
+        "kind": "program part",
+        "name": "Context",
+        "of": "goreecloud-drive",
+        "role": "user",
+        "may": "let GoreeCloud Context read from Drive, with a key and an account of its own that sees only what somebody opens for it there"
       }
     }
   },
