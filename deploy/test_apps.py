@@ -181,7 +181,7 @@ class Engine:
 
 class Chosen(unittest.TestCase):
     """An app that was open to everybody becomes one for the people whom the owner chooses."""
-    APPS = {"ai": "ai-android", "goreeshield": "shield-web", "notify": "notify-android"}
+    APPS = {"ai": "ai-android", "goreeshield": "shield-web", "notify": "notify-android", "work": "work-web"}
 
     def do(self, engine, command, knows=True, **args):
         said = []
@@ -385,6 +385,18 @@ class Apps(unittest.TestCase):
         for host in (None, "localhost:8787", "contacts.example.org:443", "https://contacts.example.org"):
             with self.subTest(host), self.assertRaises(ValueError):
                 identity.app_records(app, host, keys)
+
+    def test_work_has_a_key_and_learns_only_which_account_it_is(self):
+        keys = {"work-web": {"keys": [key("A")]}}
+        scopes, clients = identity.app_records(self.apps["work"], "work.example.org", keys)
+        page = clients["work-web"]
+        self.assertEqual((scopes, page["redirectUris"], page["attributes"]["post.logout.redirect.uris"], page["optionalClientScopes"]), ({}, ["https://work.example.org/session/callback/"], "https://work.example.org/sign-in/", []))
+        self.assertEqual((page["publicClient"], page["clientAuthenticatorType"], page["serviceAccountsEnabled"]), (False, "client-jwt", False))
+        self.assertEqual([mapper["name"] for mapper in page["protocolMappers"]], ["client-id"], "neither the account name nor the person's name or email address")
+        self.assertTrue(identity.is_closed(page), "Identity turns away everybody whom the owner did not choose")
+        for change in ({"redirectUris": ["https://work.example.org/*"]}, {"publicClient": True}, {"clientAuthenticatorType": "client-secret"}, {"attributes": {**page["attributes"], **dict.fromkeys(identity.ONLY_CHOSEN, "")}}):
+            with self.subTest(change):
+                self.assertTrue(identity.app_state(Live(scopes, {"work-web": {**page, **change}}, self.apps["work"]["roles"]), "work")[1])
 
     def test_a_borrowed_permission_stays_when_its_borrower_goes(self):
         self.assertEqual({name: found for name in self.apps if (found := identity.borrowed(name))}, {"contacts": {"dav.devices.manage"}})

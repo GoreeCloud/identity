@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.13 |
+| Internal document revision | rev.14 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2027-01-01T20:15:08+00:00 |
+| Last edited | 2027-01-02T12:50:20+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -241,6 +241,19 @@ python3 identity.py connect contacts --host contacts.example.org --keys FOLDER -
 - **DAV must allow it too.** Its settings name the apps that may bring such a token.
 - **`disconnect contacts` leaves the permission in place,** because DAV Connect brings it and still uses it.
 
+## GoreeCloud Work
+
+Projects, work items and the people who work on them, in a browser. Work signs people in by itself, with a key of its own.
+
+```sh
+python3 identity.py connect work --host work.example.org --keys FOLDER --yes     # FOLDER holds work-web.json, the public key of Work's server
+python3 identity.py allow casey work
+```
+
+- **Two doors.** Identity turns away everybody whom you did not allow. Work also lets in only people who have an account there, and its own guide says how to make one. `people --ids` shows the ID that it needs.
+- **Work learns** only which account signed in, as a number that stays the same. It gets no name and no email address, and no service accepts its token.
+- **Signing out of Identity does not end an open page in Work at once.** That session ends after 12 hours at the latest, or when Work stops letting the person in.
+
 ## GoreeCloud AI
 
 A person's chats, projects, files, agents and tasks, kept on your own GoreeCloud AI server and the same on every phone.
@@ -287,7 +300,7 @@ python3 identity.py people                    # shows who may use what
 
 ### When the app itself cannot tell
 
-Notify, GoreeCloud AI and GoreeShield do not know who may use them. For these, Identity itself turns people away. Their record carries a mark, and without the role `identityUse` of exactly that app, Identity refuses the sign-in, a code from before, the renewal on a phone and a service's check of a token. An unknown mark, or a missing role, lets nobody in.
+Notify, GoreeCloud AI, GoreeShield and Work leave it to Identity who may use them. For these, Identity itself turns people away. Their record carries a mark, and without the role `identityUse` of exactly that app, Identity refuses the sign-in, a code from before, the renewal on a phone and a service's check of a token. An unknown mark, or a missing role, lets nobody in.
 
 ```sh
 python3 identity.py restrict notify           # shows what would happen; --yes does it

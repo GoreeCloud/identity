@@ -320,5 +320,24 @@
         ]
       }
     }
+  },
+  "work": {
+    "title": "GoreeCloud Work",
+    "about": "Your projects and what comes next",
+    "may": [
+      "know which account signed in, and nothing else about the person",
+      "be used only by people whom the owner allows, and whom Work itself has let in"
+    ],
+    "scopes": [],
+    "roles": {
+      "user": "identityUse"
+    },
+    "clients": {
+      "work-web": {
+        "kind": "gate",
+        "callback": "/session/callback/",
+        "left": "/sign-in/"
+      }
+    }
   }
 }
