@@ -1585,6 +1585,12 @@ def check_program_part(web, folder):
     assert "let your own programs sign in" not in tool("connect", "drive", "--host", APP_HOST)
     tool("connect", "drive", "--host", APP_HOST, "--keys", keys, "--yes")
     assert "as approved" in tool("check") and "drive-programs" not in tool("people"), "a program is not a person"
+    # An older installation still has the name of the app there.
+    with identity.full_access() as admin:
+        old, = admin.get("/clients?clientId=drive-programs")
+        admin(f"/{identity.SPACE}/clients/{old['id']}", method="PUT", payload={**old, "name": "GoreeCloud Drive"}, expected=(204,))
+    tool("check", refused="drive-programs: name")
+    assert "the names of drive-programs" in tool("update-rules") and "as approved" in tool("check")
 
     def claims(token):
         return json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))

@@ -1697,6 +1697,22 @@ def note_second_factor(admin, record):
     return True
 
 
+def correct_names(admin):
+    """Give connected apps the names of the reviewed list, where nothing else of them differs. Returns whom it renamed.
+
+    A name is only for people to read. A later version can choose another one, and then it is no sign of trouble.
+    """
+    renamed = []
+    for name, app in approved_apps().items():
+        wrong = (app_state(admin, name) or (None, []))[1]
+        for client, how in app["clients"].items():
+            if client + ": name" in wrong:
+                live, = [c for c in admin.get("/clients") if c["clientId"] == client]
+                admin(f"/{SPACE}/clients/{live['id']}", method="PUT", payload={**live, "name": how.get("name", app["title"])}, expected=(204,))
+                renamed.append(client)
+    return renamed
+
+
 def update_rules(_=None):
     """Bring the simple settings of a running installation up to the approved rules."""
     record = rules()
@@ -1721,6 +1737,8 @@ def update_rules(_=None):
         if account_differences(admin):
             put_account(admin)
             wrong.append("My account")
+        if renamed := correct_names(admin):
+            wrong.append("the names of " + ", ".join(renamed))
         if settings().get("admin") and admin_differences(admin):
             library()
             put_admin(admin)
