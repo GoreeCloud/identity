@@ -181,7 +181,7 @@ class Engine:
 
 class Chosen(unittest.TestCase):
     """An app that was open to everybody becomes one for the people whom the owner chooses."""
-    APPS = {"ai": "ai-android", "goreeshield": "shield-web", "notify": "notify-android", "work": "work-web"}
+    APPS = {"ai": "ai-android", "goreeshield": "shield-web", "mail": "mail-web", "notify": "notify-android", "work": "work-web"}
 
     def do(self, engine, command, knows=True, **args):
         said = []
@@ -397,6 +397,24 @@ class Apps(unittest.TestCase):
         for change in ({"redirectUris": ["https://work.example.org/*"]}, {"publicClient": True}, {"clientAuthenticatorType": "client-secret"}, {"attributes": {**page["attributes"], **dict.fromkeys(identity.ONLY_CHOSEN, "")}}):
             with self.subTest(change):
                 self.assertTrue(identity.app_state(Live(scopes, {"work-web": {**page, **change}}, self.apps["work"]["roles"]), "work")[1])
+
+    def test_mail_has_a_key_and_learns_the_name_and_its_own_roles(self):
+        keys = {"mail-web": {"keys": [key("A")]}}
+        scopes, clients = identity.app_records(self.apps["mail"], "mail.example.org", keys)
+        page = clients["mail-web"]
+        self.assertEqual((scopes, page["redirectUris"], page["attributes"]["post.logout.redirect.uris"], page["optionalClientScopes"]), ({}, ["https://mail.example.org/signed-in"], "https://mail.example.org/signed-out", []))
+        self.assertEqual((page["publicClient"], page["clientAuthenticatorType"], page["serviceAccountsEnabled"], page["fullScopeAllowed"]), (False, "client-jwt", False, False))
+        mappers = {mapper["name"]: mapper["config"] for mapper in page["protocolMappers"]}
+        self.assertEqual(set(mappers), {"client-id", "full-name", "own-roles"}, "neither the account name nor the email address")
+        self.assertEqual((mappers["own-roles"]["usermodel.clientRoleMapping.clientId"], mappers["own-roles"]["claim.name"]), ("mail-web", "roles"), "the roles of no other app")
+        for name in ("full-name", "own-roles"):
+            self.assertEqual({where: on for where, on in mappers[name].items() if where.endswith(".claim") and "token" in where}, {"id.token.claim": "true", "access.token.claim": "false", "introspection.token.claim": "false", "userinfo.token.claim": "false"}, "only Mail itself learns it")
+        self.assertTrue(identity.is_closed(page), "Identity turns away everybody whom the owner did not choose")
+        less = [mapper for mapper in page["protocolMappers"] if mapper["name"] != "own-roles"]
+        other = less + [{**mapper, "config": {**mapper["config"], "usermodel.clientRoleMapping.clientId": "work-web"}} for mapper in page["protocolMappers"] if mapper["name"] == "own-roles"]
+        for change in ({"redirectUris": ["https://mail.example.org/*"]}, {"publicClient": True}, {"clientAuthenticatorType": "client-secret"}, {"protocolMappers": less}, {"protocolMappers": other}, {"fullScopeAllowed": True}, {"attributes": {**page["attributes"], **dict.fromkeys(identity.ONLY_CHOSEN, "")}}):
+            with self.subTest(change):
+                self.assertTrue(identity.app_state(Live(scopes, {"mail-web": {**page, **change}}, self.apps["mail"]["roles"]), "mail")[1])
 
     def test_a_borrowed_permission_stays_when_its_borrower_goes(self):
         self.assertEqual({name: found for name in self.apps if (found := identity.borrowed(name))}, {"contacts": {"dav.devices.manage"}})

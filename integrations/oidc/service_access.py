@@ -190,20 +190,31 @@ def build_person_client(client_id, kind, redirect_uri, scopes, logout_uri=None, 
     return client
 
 
-def build_gate_client(client_id, redirect_uri, logout_uri, public_keys):
-    """An app that does not sign people in itself. The gate in front of it does.
+def build_gate_client(client_id, redirect_uri, logout_uri, public_keys, full_name=False, own_roles=False):
+    """An app that signs people in on its own server, or with a gate in front of it.
 
-    The gate learns the fixed ID of the account and nothing else about the
-    person. No service accepts the token.
+    It learns the fixed ID of the account and nothing else about the person. No
+    service accepts the token. With full_name, it also learns the person's name.
+    With own_roles, its ID token says what the owner lets the person do in this
+    one app, so that the app can check that itself as well.
     """
+    if type(full_name) is not bool or type(own_roles) is not bool:
+        raise ValueError("Invalid selection of what the app learns")
     if public_keys is None:
         raise ValueError("The gate signs in with a key")
     if isinstance(client_id, str) and client_id.endswith("-api"):
         raise ValueError("The -api suffix is reserved for receiving services")
     client = _sign_in_with_key(build_client(client_id, "web", redirect_uri, logout_uri), public_keys)
     _token_policy(client)
-    client["protocolMappers"] = [_client_id_claim(client_id)]
+    client["protocolMappers"] = [_client_id_claim(client_id)] + (_name_and_email()[1:] if full_name else []) + ([_own_roles(client_id)] if own_roles else [])
     return client
+
+
+def _own_roles(client_id):
+    # Roles of this app only, in its own ID token only.
+    return {"name": "own-roles", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-client-role-mapper",
+            "config": {"usermodel.clientRoleMapping.clientId": client_id, "claim.name": "roles", "jsonType.label": "String", "multivalued": "true",
+                       "id.token.claim": "true", "access.token.claim": "false", "introspection.token.claim": "false", "userinfo.token.claim": "false"}}
 
 
 def _words(text, longest):
