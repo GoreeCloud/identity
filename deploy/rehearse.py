@@ -1580,9 +1580,8 @@ def check_chosen_people(web, on, device):
     on.on(who, "#kc-logout")
     on.press(who, "#kc-logout")
     assert "You are signed out" in on.on(who, "#kc-info-message")
-    begin()
-    on.on(who, FORM)  # Now somebody else can sign in to the same app.
-    on.leave(who)
+    # Nobody is signed in any more. The form itself would not stay: the simulated device offers its passkey at once.
+    assert sign_in(prompt="none")["error"] == "login_required"
     passed("from that page, somebody can look at the account, or sign out so that another person can sign in")
 
     _, jamie = identity.find(admin, "jamie")
