@@ -243,6 +243,9 @@ public class TokenManager {
 
         ClientModel client = session.getContext().getClient();
         AuthenticatedClientSessionModel clientSession = userSession.getAuthenticatedClientSessionByClient(client.getId());
+        if (!PersonAccess.allowed(client, user)) {
+            throw new OAuthErrorException(OAuthErrorException.INVALID_GRANT, "Application access denied");
+        }
 
         if (clientSession == null) {
             throw new OAuthErrorException(OAuthErrorException.INVALID_GRANT, "Session doesn't have required client", "Session doesn't have required client");

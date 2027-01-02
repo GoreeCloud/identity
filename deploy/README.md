@@ -85,6 +85,7 @@ Then, in this order:
 | `admin HOST --network NETWORK` | Switches the admin app on. `admin none` switches it off. Restarts Identity for about a minute |
 | `administrator NAME` | Lets a person open the admin app. `--remove` ends that |
 | `admin-phone FINGERPRINT` | Lets the admin app of the phone sign in with a passkey. `admin-phone none` ends that. Restarts Identity for about a minute |
+| `restrict APP` | Makes an app that was open to everybody one for the people you choose. `--undo` opens it again. Restarts Identity for about a minute |
 | `people` | Lists accounts, their passkeys and the number of unused recovery codes |
 | `remove-device NAME DEVICE` | Removes a lost device's passkey and signs the person out everywhere |
 | `unpause NAME` | Ends the pause after wrong passwords |
@@ -271,6 +272,22 @@ python3 identity.py people                    # shows who may use what
 - **The token** names only Drive, lasts 5 minutes and holds the role. It holds no name or email address. Drive asks Identity for those over the network for services, which also shows whether the person is still signed in.
 - **After `disallow`, an open page stops within 5 minutes.** The person's files stay in Drive.
 
+### When the app itself cannot tell
+
+Notify, GoreeCloud AI and GoreeShield do not know who may use them. For these, Identity itself turns people away. Their record carries a mark, and without the role `identityUse` of exactly that app, Identity refuses the sign-in, a code from before, the renewal on a phone and a service's check of a token. An unknown mark, or a missing role, lets nobody in.
+
+```sh
+python3 identity.py restrict notify           # shows what would happen; --yes does it
+python3 identity.py disallow casey notify
+```
+
+- **From an older installation:** these apps were open to everyone with an account, and `check` says so until you run `restrict` for each one. Until then Identity Admin shows "No" for them, although everyone still gets in. Who has an account at that moment keeps the app and stays signed in. A new person does not have it.
+- **The app hears only "access denied".** What it then shows is up to the app.
+- **The way back** is `restrict notify --undo --yes`. It opens the app to everyone again and forgets who was chosen. Do this before you go back to an older Identity: an older one ignores the mark and lets everybody in. `check` notices that too.
+- **Search, DAV Connect, DAV Admin and Mesh** keep lists of their own, and nothing changes for them.
+
+### Programs that use Drive
+
 **Your own programs**, such as a backup or an assistant, can use Drive too, with a key instead of a person:
 
 ```sh
@@ -336,7 +353,7 @@ After an upgrade from an earlier version, `update-rules` adds the step that note
 
 To restore, install again with the same host name, then run `restore FOLDER` instead of `start`. It refuses to touch an installation that already has accounts. Afterwards everyone signs in again. **Repeat every `remove-device` and `start-over` made since that backup**, because the old passkeys are back.
 
-To upgrade, run `backup --for-update`, `remove --confirm HOST`, `install` with the new ZIP, `restore`, and `update-rules`. To go back, do the same with the old ZIP and the same backup. Keep the old ZIP until you are sure. **`--for-update` stops Identity before it saves, so that nothing can change in between. Only a restore of exactly that backup, before Identity has run again, keeps phones and browsers signed in.** Every other restore signs everybody out, because sessions that ended after the backup must not come back. The web server can stay connected. People cannot sign in for a few minutes.
+To upgrade, run `backup --for-update`, `remove --confirm HOST`, `install` with the new ZIP, `restore`, and `update-rules`. Then see what `check` still asks for. To go back, do the same with the old ZIP and the same backup. Keep the old ZIP until you are sure. **`--for-update` stops Identity before it saves, so that nothing can change in between. Only a restore of exactly that backup, before Identity has run again, keeps phones and browsers signed in.** Every other restore signs everybody out, because sessions that ended after the backup must not come back. The web server can stay connected. People cannot sign in for a few minutes.
 
 ## Rehearse
 
