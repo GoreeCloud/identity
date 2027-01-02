@@ -205,6 +205,28 @@
       }
     }
   },
+  "contacts": {
+    "title": "GoreeCloud Contacts",
+    "about": "Your contacts",
+    "may": [
+      "know which account signed in, and nothing else about the person",
+      "see, make and end the passwords of that person's own devices in DAV, to make one for itself",
+      "be used only by people whom the owner added in DAV"
+    ],
+    "scopes": [
+      "dav.devices.manage"
+    ],
+    "clients": {
+      "contacts-web": {
+        "kind": "web",
+        "callback": "/sign-in/dav/callback",
+        "account_name": false,
+        "scopes": [
+          "dav.devices.manage"
+        ]
+      }
+    }
+  },
   "ai": {
     "title": "GoreeCloud AI",
     "about": "Your assistant",
