@@ -138,6 +138,11 @@ public class AuthorizationCodeGrantType extends OAuth2GrantTypeBase {
             throw new CorsErrorResponseException(cors, OAuthErrorException.INVALID_GRANT, "User disabled", Response.Status.BAD_REQUEST);
         }
 
+        if (!org.keycloak.protocol.oidc.PersonAccess.allowed(client, user)) {
+            event.error(Errors.ACCESS_DENIED);
+            throw new CorsErrorResponseException(cors, OAuthErrorException.INVALID_GRANT, "Application access denied", Response.Status.BAD_REQUEST);
+        }
+
         OAuth2Code codeData = parseResult.getCodeData();
         String redirectUri = codeData.getRedirectUriParam();
         String redirectUriParam = formParams.getFirst(OAuth2Constants.REDIRECT_URI);

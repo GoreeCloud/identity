@@ -46,7 +46,7 @@ internal class FixtureOffice(private val scene: String = "well", private val now
     }
     private val apps = JSONArray(listOf(
         obj("name" to "drive", "title" to "Drive", "about" to "Files", "client" to "drive-app", "host" to "drive.example.org", "may" to JSONArray(listOf("see your name and username")), "roles" to obj("user" to "u", "admin" to "a")),
-        obj("name" to "notify", "title" to "Notify", "about" to "Alerts on the phone", "client" to "notify-app", "phone" to true, "may" to JSONArray(listOf("see your username"))),
+        obj("name" to "notify", "title" to "Notify", "about" to "Alerts on the phone", "client" to "notify-app", "roles" to obj("user" to "identityUse"), "phone" to true, "may" to JSONArray(listOf("see your username"))),
         obj("name" to "search", "title" to "Search", "about" to "Private search", "client" to "search-web", "host" to "search.example.org", "may" to JSONArray(listOf("see your username")))))
     private val late = if (scene == "busy") listOf("the last backup is older than 36 hours") else emptyList()
     private fun health() = obj("checked" to now() - 20 * 60_000, "backup" to now() - 7 * hour, "since" to now() - 2 * day, "areas" to obj("rules" to JSONArray(), "apps" to JSONArray(), "backup" to JSONArray(late), "first" to JSONArray(), "closed" to JSONArray()))

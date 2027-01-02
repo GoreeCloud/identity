@@ -14,6 +14,13 @@ class OfficeTest {
     private val zone = ZoneId.of("America/Chicago")
     private fun office(scene: String, at: Long = now): Office { val f = FixtureOffice(scene) { at }; val e = Entry(f); val a = java.net.URI("https://identity-admin.example.org"); return readOffice(Desk(f, e.finish(a, e.begin(a), FixtureOffice.ANSWER)).everything()) }
 
+    @Test fun onlyAppsWithAnAdminRoleOfferAdministration() {
+        val apps = office("well").apps.associateBy { it.name }
+        assertTrue(apps.getValue("drive").canAdmin)
+        assertTrue(apps.getValue("notify").chosen)
+        assertFalse(apps.getValue("notify").canAdmin)
+    }
+
     @Test fun whatNeedsTheAdministrator() {
         assertEquals("All is well" to "Nothing needs you.", summary(office("well")))
         assertEquals("Two things to look at" to "Robin has 3 codes left. Sam’s account changed in an unusual way.", summary(office("busy")))

@@ -226,6 +226,10 @@ public class AccessTokenIntrospectionProvider<T extends AccessToken> implements 
             eventBuilder.error(user == null ? Errors.USER_NOT_FOUND : Errors.USER_DISABLED);
             return false;
         }
+        if (!PersonAccess.allowed(client, user)) {
+            eventBuilder.error(Errors.ACCESS_DENIED);
+            return false;
+        }
 
         if (userSession.isOffline() && !UserSessionUtil.isOfflineAccessGranted(
                 session, userSession.getAuthenticatedClientSessionByClient(client.getId()))) {
