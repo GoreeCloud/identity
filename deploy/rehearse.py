@@ -1827,13 +1827,48 @@ def rehearse(archive, client_key, entrance, restart_docker=False):
     assert {kind: sorted(set(before[kind]) ^ set(after[kind])) for kind in before} == {kind: [] for kind in before}, after
 
 
+def log_locations(text, markers):
+    """Report only fixed field/marker categories, never log text, URI or header values."""
+    locations = set()
+    # Only these literal keys from known Caddy log schemas can be reported.
+    fields = {"msg": ("msg",), "error": ("error",), "request URI": ("request", "uri"),
+              "request headers": ("request", "headers"), "response headers": ("resp_headers",),
+              "stack": ("stacktrace",)}
+    loggers = {"http.log.error", "http.log.access", "http.handlers.reverse_proxy", "admin.api", "tls"}
+    for line in text.splitlines():
+        kinds = [kind for kind, value in markers.items() if value in line]
+        if not kinds:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            record = None
+        if not isinstance(record, dict):
+            locations.update((kind, "unstructured", "unknown field") for kind in kinds)
+            continue
+        logger = record.get("logger")
+        logger = logger if isinstance(logger, str) and logger in loggers else "other logger"
+        for kind in kinds:
+            found = False
+            for field, path in fields.items():
+                value = record
+                for key in path:
+                    value = value.get(key) if isinstance(value, dict) else None
+                if markers[kind] in json.dumps(value, ensure_ascii=False):
+                    locations.add((kind, logger, field))
+                    found = True
+            if not found:
+                locations.add((kind, logger, "other structured field"))
+    return sorted(locations)
+
+
 def check_logs(word, codes):
     secret = {"a name": "alex", "another name": "casey", "an email address": "example.invalid", "a password": word, "the database password": identity.state("database-secrets/password").read_text(),
               "a token": "eyJ", "part of a sign-in": "session_code", "a code": "code=", **{f"recovery code {n}": code for n, code in enumerate(codes)}}
     for name in (WEB, "goreecloud-goreeshield-web-1", *(f"{identity.PROJECT}-{part}-1" for part in identity.parts())):
         done = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
         found = [kind for kind, value in secret.items() if value in done.stdout + done.stderr]
-        assert not found, f"the log of {name} holds {found}"
+        assert not found, f"the log of {name} holds {found}; field categories: {log_locations(done.stdout + done.stderr, secret)}"
 
 
 def check_first_password(web):
