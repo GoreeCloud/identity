@@ -335,9 +335,10 @@ class Apps(unittest.TestCase):
                 sent.append((method, path.split("/")[-1]))
                 live.answers["/clients"] = [payload if c["id"] == payload["id"] else c for c in live.answers["/clients"]]
         with unittest.mock.patch.object(identity, "approved_apps", lambda: {"drive": app}), unittest.mock.patch.object(identity, "tells_where", lambda _: []):
-            self.assertEqual(identity.app_state(live, "drive")[1], ["drive-programs: name", "drive-home-server: name"])
-            self.assertEqual(identity.correct_names(Admin()), ["drive-programs", "drive-home-server"])
-            self.assertEqual((sent, identity.app_state(live, "drive")[1]), ([("PUT", "drive-programs"), ("PUT", "drive-home-server")], []))
+            programs = ["drive-programs", "drive-home-server", "drive-context"]
+            self.assertEqual(identity.app_state(live, "drive")[1], [name + ": name" for name in programs])
+            self.assertEqual(identity.correct_names(Admin()), programs)
+            self.assertEqual((sent, identity.app_state(live, "drive")[1]), ([("PUT", name) for name in programs], []))
             self.assertEqual([{**c, "name": ""} for c in live.get("/clients")], [{**c, "name": ""} for c in before])
             self.assertEqual(identity.correct_names(Admin()), [])
             # Something else that is wrong is not touched: a person has to look.
