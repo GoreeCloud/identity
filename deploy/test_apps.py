@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The reviewed list of apps, without a running server."""
 import base64
+import contextlib
 import copy
 import hashlib
 import json
@@ -25,7 +26,7 @@ class Live:
 
     def __init__(self, scopes, clients, roles=None):
         parts = {n: next(m["config"]["usermodel.clientRoleMapping.clientId"] for m in c["protocolMappers"] if m["name"] == "own-roles")
-                 for n, c in clients.items() if roles and any(m["name"] == "own-roles" for m in c["protocolMappers"])}
+                 for n, c in clients.items() if roles and any(m["name"] == "own-roles" for m in c.get("protocolMappers", ()))}
         self.answers = {"/clients": [{**copy.deepcopy(c), "id": n, "attributes": {**c["attributes"], "realm_client": "false", "client.secret.creation.time": "1"},
                                       "authenticationFlowBindingOverrides": {}} for n, c in clients.items()],
                         "/client-scopes": [{**copy.deepcopy(s), "id": n} for n, s in scopes.items()],
@@ -129,6 +130,174 @@ class Guide(unittest.TestCase):
             with unittest.mock.patch("builtins.print", lambda *what, **_: said.append(what)), unittest.mock.patch.object(identity.sys, "stdout", unittest.mock.Mock(isatty=lambda: True)):
                 identity.tip("browser", "x")
             self.assertEqual(len(said), 1)
+
+
+class Engine:
+    """Keeps what it is told, for the few requests that say who may use an app."""
+
+    def __init__(self, *people, **clients):
+        self.people, self.roles, self.held, self.steps, self.out = list(people), {}, {}, [], []
+        self.clients = {name.replace("_", "-"): attributes for name, attributes in clients.items()}
+
+    def get(self, path):
+        if path.startswith("/clients?clientId="):
+            name = path.split("=")[1]
+            return [{"id": name, "clientId": name, "enabled": True, "attributes": dict(self.clients[name])}] if name in self.clients else []
+        if path.startswith("/users?first="):
+            return [{"id": name, "username": name, "requiredActions": []} for name in self.people] if "first=0&" in path else []
+        if path.startswith("/users?"):
+            name = identity.urllib.parse.parse_qs(path.split("?")[1])["username"][0]
+            return [{"id": name, "username": name}] if name in self.people else []
+        if path.endswith("/roles"):
+            return [{"name": role} for role in sorted(self.roles.get(path.split("/")[2], ()))]
+        raise AssertionError(path)
+
+    def __call__(self, path, payload=None, method=None, expected=(200,)):
+        parts = path.split("/")[2:]
+        if parts == ["paused"]:
+            return '{"disabled": false}'
+        if parts[0] == "users" and parts[2] == "logout":
+            self.out.append(parts[1])
+        elif parts[0] == "users":
+            held = self.held.setdefault((parts[1], parts[-1]), set())
+            if payload is None:
+                return json.dumps([{"name": role} for role in sorted(held)])
+            self.steps.append("take" if method == "DELETE" else "give")
+            (held.difference_update if method == "DELETE" else held.update)(role["name"] for role in payload)
+        elif len(parts) == 2 and method == "PUT":
+            self.steps.append("record")
+            self.clients[parts[1]] = {n: v for n, v in payload["attributes"].items() if v}
+        elif parts[2] == "roles" and method == "DELETE":
+            self.roles[parts[1]].discard(parts[3])
+            for (_, client), held in self.held.items():
+                if client == parts[1]:
+                    held.discard(parts[3])
+        elif parts[2] == "roles":
+            self.roles.setdefault(parts[1], set()).add(payload["name"])
+        else:
+            raise AssertionError((path, method))
+        return ""
+
+
+class Chosen(unittest.TestCase):
+    """An app that was open to everybody becomes one for the people whom the owner chooses."""
+    APPS = {"ai": "ai-android", "goreeshield": "shield-web", "notify": "notify-android"}
+
+    def do(self, engine, command, knows=True, **args):
+        said = []
+
+        @contextlib.contextmanager
+        def let_in():
+            engine.steps.append("restart")
+            yield engine
+        args = {"app": "notify", "yes": True, "undo": False, "admin": False, **args}
+        with unittest.mock.patch.multiple(identity, operator=lambda: engine, full_access=let_in, put_account=lambda _: engine.steps.append("my account"), engine_turns_away=lambda: knows), \
+                unittest.mock.patch("builtins.print", lambda *what, **_: said.append(" ".join(map(str, what)))):
+            try:
+                getattr(identity, command)(identity.argparse.Namespace(**args))
+            except SystemExit as error:
+                said.append(f"ended: {error.code}")
+        return "\n".join(said)
+
+    def test_no_app_is_open_to_everybody(self):
+        own_list = {"search", "dav", "dav-admin", "contacts", "mesh", "aimesh"}  # Contacts goes by the list of DAV.
+        for name, app in identity.approved_apps().items():
+            if identity.only_programs(app):
+                continue
+            with self.subTest(name):
+                self.assertEqual("roles" in app, name not in own_list)
+                self.assertTrue(any(what.startswith("be used only by ") for what in app["may"]), "the owner is told")
+                self.assertEqual(identity.by_choice(app), name in self.APPS)
+                if name in self.APPS:
+                    web = identity.people_client(app)
+                    self.assertEqual(web, self.APPS[name])
+                    host = None if identity.on_phone(app) else "app.example.org"
+                    _, clients = identity.app_records(app, host, {c: {"keys": [key(chr(65 + n))]} for n, c in enumerate(identity.with_keys(app))})
+                    self.assertEqual([c for c, record in clients.items() if identity.is_closed(record)], [web], "its server and its programs are no people")
+
+    def test_people_keep_it_and_somebody_new_does_not_have_it(self):
+        engine = Engine("alex", "casey", notify_android={"pkce.code.challenge.method": "S256"})
+        said = self.do(engine, "restrict", yes=False)
+        self.assertIn("2 people have an account now and would keep it", said)
+        self.assertIn("Nothing has changed", said)
+        self.assertEqual(engine.steps, [])
+        self.assertIn("still open to everybody", self.do(engine, "disallow", name="casey"), "no promise that nothing keeps")
+        self.assertIn("still open to everybody", self.do(engine, "allow", name="casey"))
+        with unittest.mock.patch.multiple(identity, methods=lambda *_: ([], {}, 0), pause_of=lambda _: "/x/paused", first_password=lambda *_: 1):
+            self.assertEqual(self.do(engine, "people", ids=False).count("GoreeCloud Notify: like everybody"), 2, "it says no, although they get in")
+
+        self.assertIn("Done.", self.do(engine, "restrict"))
+        self.assertEqual(engine.steps, ["restart", "give", "give", "record", "my account"], "nobody may lose it for a moment")
+        self.assertEqual(engine.clients["notify-android"], {"pkce.code.challenge.method": "S256", **identity.ONLY_CHOSEN})
+        engine.people.append("robin")
+        self.assertEqual({who: held for (who, _), held in engine.held.items()}, {"alex": {identity.MAY_USE}, "casey": {identity.MAY_USE}})
+        self.assertIn("Nothing to change", self.do(engine, "restrict"), "a second time would let robin in")
+        self.assertNotIn(("robin", "notify-android"), engine.held)
+
+        self.assertIn("nothing to administer", self.do(engine, "allow", name="robin", admin=True))
+        self.assertIn("robin may use", self.do(engine, "allow", name="robin"))
+        self.assertIn("may not use", self.do(engine, "disallow", name="casey"))
+        self.assertEqual((engine.held["casey", "notify-android"], engine.out), (set(), ["casey"]))
+
+    def test_the_way_back(self):
+        engine = Engine("alex", notify_android=dict(identity.ONLY_CHOSEN, other="stays"))
+        engine.roles["notify-android"], engine.held["alex", "notify-android"] = {identity.MAY_USE}, {identity.MAY_USE}
+        self.assertIn("Who was chosen is forgotten", self.do(engine, "restrict", undo=True, yes=False))
+        self.assertEqual(engine.steps, [])
+        self.assertIn("open to everybody", self.do(engine, "restrict", undo=True))
+        self.assertEqual((engine.clients["notify-android"], engine.roles["notify-android"], engine.held["alex", "notify-android"]), ({"other": "stays"}, set(), set()))
+        self.assertIn("Nothing to change", self.do(engine, "restrict", undo=True))
+
+    def test_a_half_finished_record_lets_nobody_in_and_can_be_finished(self):
+        engine = Engine("alex", notify_android=dict(identity.ONLY_CHOSEN))
+        self.assertIn("is not finished", self.do(engine, "allow", name="alex"))
+        self.assertIn("is not finished", self.do(engine, "disallow", name="alex"))
+        self.assertIn("Nobody gets into", self.do(engine, "restrict", yes=False))
+        self.assertEqual(engine.steps, [])
+        self.assertIn("Done.", self.do(engine, "restrict"))
+        self.assertEqual((engine.roles["notify-android"], engine.held), ({identity.MAY_USE}, {}), "nobody had it, so nobody gets it")
+        self.assertIn("alex may use", self.do(engine, "allow", name="alex"))
+        self.assertIn("Nothing to change", self.do(engine, "restrict"))
+
+    def test_an_upgrade_finds_several_apps_still_open(self):
+        """My account shows the roles of apps. An app that is still open has none yet, and a half-finished one neither."""
+        own, mark = identity.ACCOUNT, identity.ONLY_CHOSEN
+        there = {own: {}, "account": {}, "ai-android": {}, "notify-android": dict(mark), "shield-web": dict(mark)}
+        roles = {"account": identity.ACCOUNT_ROLES, "notify-android": [identity.MAY_USE]}
+        held, sent = {}, []
+
+        class Admin:
+            def get(self, path):
+                parts = path.strip("/").split("/")
+                if path == "/clients":
+                    return [{"id": name, "clientId": name, "attributes": attributes} for name, attributes in there.items()]
+                if parts[2] == "roles":
+                    return [{"name": role} for role in roles.get(parts[1], ())]
+                return [{"name": role} for role in held.get(parts[4], ())]
+
+            def __call__(self, path, payload=None, method=None, expected=None):
+                sent.append((path.split("/")[-1], [role["name"] for role in payload]))
+                held.setdefault(path.split("/")[-1], set()).update(role["name"] for role in payload)
+        admin = Admin()
+        with unittest.mock.patch.object(identity, "unlike", lambda *_: []):
+            identity.put_own(admin, own, {})
+        self.assertEqual(sorted(sent), [("account", sorted(identity.ACCOUNT_ROLES)), ("notify-android", [identity.MAY_USE])])
+        _, wanted, has = identity.account_roles(admin, own)
+        self.assertNotIn("ai-android", wanted, "check asks for restrict, not for this")
+        self.assertNotEqual(wanted, has, "the half-finished one is still reported")
+
+    def test_what_is_refused(self):
+        engine = Engine("alex", notify_android={})
+        self.assertIn("too old: it would let everybody in", self.do(engine, "restrict", knows=False))
+        self.assertIn("decides itself", self.do(engine, "restrict", app="drive"))
+        self.assertIn("decides itself", self.do(engine, "restrict", app="search"))
+        self.assertIn("is not connected", self.do(engine, "restrict", app="ai"))
+        self.assertIn("keeps its own list", self.do(engine, "allow", app="search", name="alex"))
+        self.assertEqual(engine.steps, [])
+
+    def test_a_changed_or_missing_mark_is_not_closed(self):
+        for attributes in (None, {}, {"goreecloud.person-access": ""}, {"goreecloud.person-access": "explicit-v2"}):
+            self.assertFalse(identity.is_closed({"attributes": attributes}), attributes)
 
 
 class Apps(unittest.TestCase):

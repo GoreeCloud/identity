@@ -30,12 +30,16 @@
     "about": "Your privacy choices",
     "may": [
       "show the person's account name",
-      "see and change that person's own privacy choices in GoreeShield, and nothing else"
+      "see and change that person's own privacy choices in GoreeShield, and nothing else",
+      "be used only by people whom the owner allows"
     ],
     "scopes": [
       "shield.choices.read",
       "shield.choices.write"
     ],
+    "roles": {
+      "user": "identityUse"
+    },
     "clients": {
       "shield-api": {
         "kind": "api",
@@ -99,7 +103,8 @@
     "may": [
       "show the person's account name",
       "read and delete that person's own notifications, and manage that person's own devices and choices",
-      "stay signed in on the phone"
+      "stay signed in on the phone",
+      "be used only by people whom the owner allows"
     ],
     "scopes": [
       "notify.inbox.read",
@@ -108,6 +113,9 @@
       "notify.consents.manage",
       "notify.events.publish"
     ],
+    "roles": {
+      "user": "identityUse"
+    },
     "clients": {
       "notify-api": {
         "kind": "api",
@@ -225,12 +233,16 @@
     "may": [
       "show the person's account name",
       "read and change that person's own chats, projects and other things in GoreeCloud AI, and nothing else",
-      "stay signed in on the phone, until 30 days without use"
+      "stay signed in on the phone, until 30 days without use",
+      "be used only by people whom the owner allows"
     ],
     "scopes": [
       "ai.data.read",
       "ai.data.write"
     ],
+    "roles": {
+      "user": "identityUse"
+    },
     "clients": {
       "ai-api": {
         "kind": "api",
