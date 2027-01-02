@@ -1,5 +1,6 @@
 <#-- Somebody has an account, but was not given this app. One line of the print is not lit yet, and the app waits at its
-     end. The engine has refused already, see PersonAccess; this page only says so. The first button takes that answer to the app. -->
+     end. The engine has refused already, see PersonAccess; this page only says so. The first button takes that answer to the app.
+     That attempt to sign in is over. Somebody else signs this person out first, on the page that asks. -->
 <#import "template.ftl" as layout>
 <#assign icon = ((properties["app." + client.clientId])!"")?keep_before(" ")>
 <@layout.registrationLayout bodyClass="waits" displayMessage=false; section>
@@ -7,7 +8,7 @@
         ${msg("noAppTitle", client.name?has_content?then(client.name, client.clientId))}
     <#elseif section = "form">
         <p class="lead">${msg("noAppLead")}</p>
-        <p class="who">${msg("signedInAs")} <strong>${person}</strong> <a id="reset-login" href="${url.loginRestartFlowUrl}">${msg("notYou")}</a></p>
+        <p class="who">${msg("signedInAs")} <strong>${person}</strong> <a id="notYou" href="/realms/${realm.name?url}/protocol/openid-connect/logout?client_id=${client.clientId?url}">${msg("notYou")}</a></p>
         <a id="backToApplication" class="main" href="${backToApp}">${msg("backToApplication")}</a>
         <a id="myAccount" class="quiet" href="/account/">${msg("lookAtAccount")}</a>
         <div class="waiting" aria-hidden="true">

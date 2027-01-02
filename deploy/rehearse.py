@@ -1576,11 +1576,14 @@ def check_chosen_people(web, on, device):
     on.press(who, "#myAccount")
     on.on(who, ".side > svg.print")
     told()
-    on.press(who, "#reset-login")
-    on.on(who, FORM)  # Somebody else can sign in to the same app, and nobody is signed in any more.
-    on.visit(who)
-    on.on(who, FORM)
-    passed("from that page, somebody can look at the account, or let another person sign in")
+    on.press(who, "#notYou")
+    on.on(who, "#kc-logout")
+    on.press(who, "#kc-logout")
+    assert "You are signed out" in on.on(who, "#kc-info-message")
+    begin()
+    on.on(who, FORM)  # Now somebody else can sign in to the same app.
+    on.leave(who)
+    passed("from that page, somebody can look at the account, or sign out so that another person can sign in")
 
     _, jamie = identity.find(admin, "jamie")
     admin(jamie, method="DELETE", expected=(204,))

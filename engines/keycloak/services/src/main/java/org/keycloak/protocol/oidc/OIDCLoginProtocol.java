@@ -440,8 +440,8 @@ public class OIDCLoginProtocol implements LoginProtocol {
             URI back = buildErrorRedirectUri(authSession.getRedirectUri(), authSession.getClientNote(OIDCLoginProtocol.STATE_PARAM), Error.CONSENT_DENIED, reason)
                     .build().getLocation();
             if (back != null) {
+                // The attempt to sign in is over, so the page belongs to none.
                 return session.getProvider(LoginFormsProvider.class)
-                        .setAuthenticationSession(authSession)
                         .setUser(userSession.getUser())
                         .setAttribute("backToApp", back.toString())
                         .setAttribute("person", userSession.getUser().getUsername())
