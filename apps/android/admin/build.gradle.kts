@@ -15,8 +15,8 @@ android {
         // From Android 14 on, Android itself asks for passkeys, and the app needs no part from Google.
         minSdk = 34
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-dev"
+        versionCode = 2
+        versionName = "0.2.0-dev"
         buildConfigField("String", "DEFAULT_SERVER", "\"$identityAdmin\"")
     }
     sourceSets {

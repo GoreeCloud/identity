@@ -308,7 +308,7 @@ python3 identity.py disallow casey notify
 ```
 
 - **From an older installation:** these apps were open to everyone with an account, and `check` says so until you run `restrict` for each one. Until then Identity Admin shows "No" for them, although everyone still gets in. Who has an account at that moment keeps the app and stays signed in. A new person does not have it.
-- **The app hears only "access denied".** What it then shows is up to the app.
+- **Somebody without the app** sees a page that says so, and whom to ask. Its button goes back to the app, which then hears only "access denied". What it shows is up to the app.
 - **The way back** is `restrict notify --undo --yes`. It opens the app to everyone again and forgets who was chosen. Do this before you go back to an older Identity: an older one ignores the mark and lets everybody in. `check` notices that too.
 - **Search, DAV Connect, DAV Admin and Mesh** keep lists of their own, and nothing changes for them. Contacts goes by the list of DAV.
 
