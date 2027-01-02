@@ -171,6 +171,29 @@ noscript { display: block; margin-top: 2rem; }
 .slow a { color: var(--ink); font-weight: 600; text-underline-offset: .25em; }
 @keyframes late { from { visibility: hidden; } to { visibility: visible; } }
 
+/* The account is on its way: outlines that are cut like the lines of the print. They come after a
+   moment, so that a fast answer does not make them flash. */
+.cut { --cut: color-mix(in srgb, var(--rest) 48%, transparent); --cut-lit: var(--rest); display: flex; gap: .375rem; padding-block: .3125rem; }
+.cut i { height: .75rem; border-radius: 1rem; background: var(--cut); }
+.w1 { width: 1.625rem; } .w2 { width: 2.375rem; } .w3 { width: 3.625rem; } .w4 { width: 4.625rem; } .w5 { width: 5.5rem; } .w6 { width: 7rem; } .w7 { width: 8rem; }
+.name { margin-top: 2.25rem; } .name .cut { padding: .375rem 0; } .name i { height: 1.875rem; }
+.opening .slow { position: absolute; inset: auto 0 1rem; margin: 0; }
+.reading, .halfway { position: relative; aspect-ratio: 96 / 100; }
+:is(.reading, .halfway) .print { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; margin: 0; }
+.up { position: absolute; inset: 0; opacity: 0; }
+.light { position: absolute; left: -6%; right: -6%; height: .3125rem; border-radius: 1rem; background: var(--beam); opacity: 0; }
+.halfway .arch { stroke: var(--rest); } .halfway .lit:nth-child(2) { fill: var(--rest); }
+.halfway .light { top: calc(57% - .15625rem); opacity: 1; border-radius: 0; background: repeating-linear-gradient(90deg, var(--beam) 0 .875rem, transparent .875rem 1.375rem); }
+@media (prefers-reduced-motion: no-preference) {
+    .opening .ghost, .opening .reading { animation: comes .25s .15s backwards; }
+    .up { animation: reads 3.2s infinite; } .reading .light { animation: climbs 3.2s infinite; } .halfway .light { animation: waits 3.6s ease-in-out infinite; }
+    .cut i { animation: lights 3.2s infinite; } .cut i + i { animation-delay: .12s; } li:nth-child(2) .cut i { animation-delay: .3s; } li:nth-child(3) .cut i { animation-delay: .6s; }
+}
+@keyframes reads { 0% { clip-path: inset(100% -10% -5%); opacity: 1; animation-timing-function: cubic-bezier(.4,.1,.4,.9); } 58% { clip-path: inset(0 -10% -5%); opacity: 1; } 86%, 100% { clip-path: inset(0 -10% -5%); opacity: 0; } }
+@keyframes climbs { 0% { top: 100%; opacity: 0; animation-timing-function: cubic-bezier(.4,.1,.4,.9); } 5% { opacity: 1; } 58% { top: 0; opacity: 1; } 64%, 100% { top: 0; opacity: 0; } }
+@keyframes waits { 50% { opacity: .3; } }
+@keyframes lights { 0%, 45%, 100% { background: var(--cut); } 20% { background: var(--cut-lit); } }
+
 /* Setup: one page after another, never boxes. */
 .guide { display: flex; flex-direction: column; }
 .guide .side, .guide .body { display: flex; flex-direction: column; }

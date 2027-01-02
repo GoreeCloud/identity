@@ -3,6 +3,7 @@
 import { root, make, draw, print, arrow, named, row, button, section, lead, date, ago, show, announce, guide, tip } from "./parts.js";
 import { portrait, placing } from "./photo.js";
 import { meeting, resting } from "./moves.js";
+import { outlines, unreached, away } from "./waiting.js";
 import * as labs from "./labs.js";
 
 const CLIENT = "identity-account", HOME = location.origin + "/account/", KEPT = "identity-account-pending", MET = "identity-account-met";
@@ -34,8 +35,10 @@ async function leave(more = {}, then = "") {
     location.assign(`${space}/protocol/openid-connect/auth?` + new URLSearchParams({ client_id: CLIENT, redirect_uri: HOME, response_type: "code", scope: "openid",
         state, code_challenge: challenge, code_challenge_method: "S256", ...more }));
 }
+// No answer at all, also after a while, is not a mistake of this page. Both would be a TypeError.
+const send = (address, how) => fetch(address, how).catch(() => { throw Error("unavailable"); });
 async function trade(form) {
-    const answer = await fetch(`${space}/protocol/openid-connect/token`, { method: "POST", credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000), body: new URLSearchParams({ client_id: CLIENT, ...form }) });
+    const answer = await send(`${space}/protocol/openid-connect/token`, { method: "POST", credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000), body: new URLSearchParams({ client_id: CLIENT, ...form }) });
     if (answer.status >= 500 || answer.status === 429) throw Error("unavailable");
     if (!answer.ok) throw Error("sign-in");
     const got = await answer.json();
@@ -46,7 +49,7 @@ async function ask(action, given) {
     if (Date.now() > tokens.until) await trade({ grant_type: "refresh_token", refresh_token: tokens.renew });
     const headers = { Authorization: "Bearer " + tokens.access }, picture = given instanceof Blob;
     if (given) headers["Content-Type"] = picture ? "image/jpeg" : "application/json";
-    const answer = await fetch(HOME + "api/" + action, { method: given ? "POST" : "GET", credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000), headers, body: picture ? given : given && JSON.stringify(given) });
+    const answer = await send(HOME + "api/" + action, { method: given ? "POST" : "GET", credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000), headers, body: picture ? given : given && JSON.stringify(given) });
     if (answer.status === 204) return null;
     if (answer.ok && answer.headers.get("Content-Type") === "image/jpeg") return answer.blob();
     const got = await answer.json().catch(() => ({}));
@@ -68,8 +71,22 @@ const signOut = () => {
 
 function failed(error) {
     if (error.message === "sign-in") return signedOut();
+    if (unreached(error)) return away(reach);
     short("Not available", [0, 0, 0, 0, 0], "Identity is not available", ["Nothing has changed. Check your connection, or try again in a few minutes."],
         button("Try again", () => location.reload(), "main"));
+}
+// Reads the account again. If the sign-in itself was cut off, the page starts anew, but only
+// once Identity answers: otherwise the browser would show its own error page.
+async function reach() {
+    try {
+        if (tokens) return await load();
+        const answer = await send("/manifest.webmanifest", { credentials: "omit", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000) });
+        if (!answer.ok) throw Error("unavailable");
+        location.reload();
+    } catch (error) {
+        if (unreached(error)) throw error;
+        failed(error);
+    }
 }
 function signedOut() {
     tokens = me = null;
@@ -303,6 +320,7 @@ async function begin() {
     const mine = kept && back.get("state") === kept.state && Date.now() - kept.at < 45 * 60000, then = mine ? kept.then : "";
     history.replaceState(null, "", HOME + (/^(settings|profile|labs|tips|remove=.*|(setup|ready)(=[a-z0-9-]+)?)$/.test(then) ? "#" + then : ""));
     if (!mine || back.has("error")) return signedOut();
+    outlines();
     await trade({ grant_type: "authorization_code", code: back.get("code"), redirect_uri: HOME, code_verifier: kept.verifier });
     if (back.get("kc_action_status") === "success") notice = { added: "Your new passkey works from now on.", codes: "Your new codes are ready. The old ones no longer work.", password: "Your password is changed." }[then] ?? "";
     // Once for each sign-in in this tab, not each time the page opens.

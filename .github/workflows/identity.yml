@@ -40,6 +40,8 @@ jobs:
         run: node --test tools/session-iframe.test.mjs tools/verify-id-token.test.mjs
       - name: Choices in GoreeCloud Labs
         run: node --test tools/labs.test.mjs
+      - name: My account while it waits and without a connection, in Chromium
+        run: node tools/waiting-smoke.mjs
   client-android:
     name: client-android
     runs-on: ubuntu-latest
