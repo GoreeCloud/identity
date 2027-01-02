@@ -236,6 +236,17 @@ class Apps(unittest.TestCase):
         phone["optionalClientScopes"].append("notify.inbox.read")
         self.assertEqual(identity.app_state(live, "ai"), (None, ["ai-android: optionalClientScopes"]))
 
+    def test_the_assistant_reaches_mesh_with_a_sign_in_of_its_own_that_only_reads(self):
+        live = self.live("aimesh")
+        phone = next(c for c in live.answers["/clients"] if c["clientId"] == "aimesh-android")
+        self.assertEqual((phone["redirectUris"], phone["optionalClientScopes"], phone["publicClient"]),
+                         (["com.goreecloud.ai.preview.connected:/signed-in"], ["aimesh.tools.read", "offline_access"], True))
+        # Neither of the two sign-ins of the assistant can ask for what the other one may do.
+        every = identity.approved_apps()
+        self.assertFalse(set(every["ai"]["scopes"]) & set(every["aimesh"]["scopes"]))
+        self.assertFalse(set(every["ai"]["clients"]) & set(every["aimesh"]["clients"]))
+        self.assertFalse([scope for scope in every["aimesh"]["scopes"] if not scope.endswith(".read")])
+
     def test_apps_do_not_share_names(self):
         # A borrowed permission is the one of the app that brings it, and counts there.
         names = [n for name, app in self.apps.items() for n in (*app["clients"], *(s for s in app["scopes"] if s not in identity.borrowed(name)))]
