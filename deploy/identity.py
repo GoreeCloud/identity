@@ -843,6 +843,14 @@ def other_services(app):
     return sorted({scope.split(".")[0] + "-api" for scope in app["scopes"] if scope not in local} - {how["service"] + "-api" for how in app["clients"].values() if how["kind"] == "api"})
 
 
+def borrowed(name):
+    """Permissions that this app uses and another app brings. They stay when this app goes. Contacts borrows one from DAV Connect."""
+    apps = approved_apps()
+    brought = {scope for other, app in apps.items() if other != name and not outside(app) for scope in app["scopes"]
+               if any(how["kind"] == "api" and how["service"] == scope.split(".")[0] for how in app["clients"].values())}
+    return brought & set(apps[name]["scopes"])
+
+
 def people_client(app):
     """The one client that people sign in to."""
     client, = [client for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone", "gate", "assistant")]
@@ -1152,6 +1160,7 @@ def disconnect(args):
             fail("this app has no such program" + "".join(f". Programs: {', '.join(names)}" for names in [program_parts(app)] if names))
         # Its account in Identity goes with it. The app itself, and everyone who uses it, stay.
         app = {**app, "title": f"{app['title']} for the program {args.program}", "scopes": [], "clients": {args.program: app["clients"][args.program]}}
+    app = {**app, "scopes": [scope for scope in app["scopes"] if scope not in borrowed(args.app)]}
     clients = operator().get("/clients")
     if not any(c["clientId"] in app["clients"] for c in clients):
         fail(f"{app['title']} is not connected")
