@@ -22,6 +22,8 @@ The console-free vendor build excludes React, React DOM, the associated Rollup r
 
 GoreeCloud Identity no longer emulates Web Crypto for nonsecure contexts in the OIDC session-status iframe. Session monitoring requires browser-native secure-context digest support and returns an error on unavailable storage/network/cryptography or mismatched client/origin. The upstream iframe compatibility shim and its bundler were removed; secure login/passkey assets remain. No changes to server token signing or encryption algorithms.
 
+Access per person is a local addition to the OpenID Connect code. `PersonAccess` reads one client attribute, `goreecloud.person-access`; a client without it behaves as upstream. With it, `OIDCLoginProtocol`, `AuthorizationCodeGrantType`, `TokenManager` and `AccessTokenIntrospectionProvider` each ask it once and refuse a person who does not directly hold the client's own role `identityUse`. No token format, signature or protocol message is changed. Check these four places again after every engine update.
+
 ## Security update to 26.8.4
 
 Upstream 26.8.3 (December 15, 2026) and 26.8.4 (December 21, 2026) fix a large set of published vulnerabilities in the 26.8.2 code this repository imported. See the [26.8.3](https://github.com/keycloak/keycloak/releases/tag/26.8.3) and [26.8.4](https://github.com/keycloak/keycloak/releases/tag/26.8.4) release notes.
@@ -34,3 +36,5 @@ The update copies every upstream change between the two exact commits, except in
 An automated scan of the 26.8.2 distribution reported no findings while these fixes were already public. Check upstream releases directly as well; a clean scan is not evidence that the engine is current.
 
 A daily workflow now runs `tools/check-upstream-release.py` and fails when upstream has published a newer release.
+
+Identity access-token lifetime correction: calculate a finite access-token expiry from the already recorded issuance timestamp (or an earlier current-clock value), retaining the existing session-expiration cap and session-bound lifetime mode. This prevents a second-boundary crossing during token construction from granting a longer-than-configured token. Upstream source attribution, protocols and cryptography are unchanged.

@@ -281,8 +281,12 @@ def qualify_assistant(request, base, challenge, fresh_admin, cert, service_check
         # The engine usually ends the browser's own session as soon as the assistant is connected.
         admin("/sessions/" + payload(by_passkey["access_token"])["sid"], method="DELETE", expected=(204, 404))
         renewed = token({"grant_type": "refresh_token", "refresh_token": by_passkey["refresh_token"]})
-        assert payload(renewed["access_token"])["amr"] == ["mfa"] and "mesh.act" in payload(renewed["access_token"])["scope"].split()
+        refreshed = payload(renewed["access_token"])
+        assert refreshed["amr"] == ["mfa"] and "mesh.act" in refreshed["scope"].split()
+        assert refreshed["aud"] == CLIENT and refreshed["client_id"] == CLIENT and refreshed["exp"] - refreshed["iat"] <= 300, refreshed
         renewed = token({"grant_type": "refresh_token", "refresh_token": renewed["refresh_token"]})
+        refreshed = payload(renewed["access_token"])
+        assert refreshed["aud"] == CLIENT and refreshed["client_id"] == CLIENT and refreshed["exp"] - refreshed["iat"] <= 300, refreshed
         assert ask_about(renewed["access_token"])["active"]
         # A key that is used twice may be stolen. That ends this sign-in, and no other.
         token({"grant_type": "refresh_token", "refresh_token": by_passkey["refresh_token"]}, expected=400)

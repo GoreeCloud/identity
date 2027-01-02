@@ -17,7 +17,7 @@ internal data class Person(val id: String, val username: String, val name: Strin
 }
 internal data class Moment(val id: String, val at: Long, val person: String, val name: String, val kind: String, val by: String, val admin: String, val before: String, val after: String, val about: String,
     val where: String, val device: String, val address: String, val how: String, val newDevice: Boolean, val newAddress: Boolean, val seen: Long, val answer: String, val told: Long, val mine: String)
-internal data class Offer(val name: String, val title: String, val about: String, val host: String, val client: String, val may: List<String>, val chosen: Boolean)
+internal data class Offer(val name: String, val title: String, val about: String, val host: String, val client: String, val may: List<String>, val chosen: Boolean, val canAdmin: Boolean)
 internal data class Health(val checked: Long, val backup: Long, val since: Long, val areas: Map<String, List<String>>)
 internal data class Office(val people: List<Person>, val changes: List<Moment>, val apps: List<Offer>, val health: Health?, val contact: String, val identity: String, val days: Int, val allCodes: Int) {
     val me: Person? get() = people.find { it.you }
@@ -48,7 +48,7 @@ private fun readMoment(c: JSONObject) = Moment(c.text("id").orEmpty(), c.whole("
     clean(c.text("before"), 254), clean(c.text("after"), 254), clean(c.text("about")), c.text("where").orEmpty(), clean(c.text("device")), clean(c.text("address")), c.text("how").orEmpty(), c.yes("newDevice"), c.yes("newAddress"),
     c.whole("seen") ?: 0, c.text("answer").orEmpty(), c.whole("told") ?: 0, c.text("mine").orEmpty())
 internal fun readOffice(o: JSONObject): Office = Office(o.each("people").map(::readPerson), o.each("changes").map(::readMoment),
-    o.each("apps").map { a -> Offer(clean(a.text("name")), clean(a.text("title")), clean(a.text("about")), clean(a.text("host"), 254), a.text("client").orEmpty(), a.words("may").map { clean(it, 300) }, a.child("roles") != null) },
+    o.each("apps").map { a -> Offer(clean(a.text("name")), clean(a.text("title")), clean(a.text("about")), clean(a.text("host"), 254), a.text("client").orEmpty(), a.words("may").map { clean(it, 300) }, a.child("roles")?.text("user")?.isNotEmpty() == true, a.child("roles")?.text("admin")?.isNotEmpty() == true) },
     o.child("health")?.let { h -> Health(h.whole("checked") ?: 0, h.whole("backup") ?: 0, h.whole("since") ?: 0, h.child("areas")?.let { a -> a.keys().asSequence().associateWith { n -> a.words(n).map { clean(it, 300) } } }.orEmpty()) },
     clean(o.text("contact"), 254), clean(o.text("identity"), 254).ifEmpty { fail("invalid", "Identity Admin did not answer as expected.") }, o.whole("days")?.toInt() ?: 3, (o.whole("allCodes") ?: 12).toInt().coerceIn(1, 100))
 

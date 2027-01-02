@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -27,16 +28,18 @@ import (
 
 // office answers the way Identity's administration interface does, for made-up people.
 type office struct {
-	mu       sync.Mutex
-	people   map[string]map[string]any
-	held     map[string][]map[string]any
-	roles    map[string][]string // By person and client.
-	sessions map[string][]string
-	events   []map[string]any
-	calls    []string
-	nonce    string
-	silent   bool
-	at       time.Time
+	without     map[string]bool // Apps that are not registered now.
+	mu          sync.Mutex
+	people      map[string]map[string]any
+	held        map[string][]map[string]any
+	roles       map[string][]string // By person and client.
+	sessions    map[string][]string
+	events      []map[string]any
+	calls       []string
+	nonce       string
+	silent      bool
+	at          time.Time
+	afterCreate func() // pause the synthetic engine after its write, before responding
 }
 
 const alex, sam = "alex-0000-0000", "sam-00000-00000"
@@ -88,8 +91,14 @@ func (o *office) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	switch {
+	case path == "/clients" && o.without[r.URL.Query().Get("clientId")]:
+		answer([]any{})
+	case len(parts) > 4 && parts[2] == "role-mappings" && o.without[strings.TrimPrefix(parts[4], "id-of-")]:
+		w.WriteHeader(http.StatusNotFound)
 	case path == "/clients":
 		answer([]any{map[string]string{"id": "id-of-" + r.URL.Query().Get("clientId")}})
+	case path == "/clients/id-of-news-app/roles":
+		answer([]any{map[string]string{"name": "identityUse"}})
 	case parts[0] == "clients":
 		answer([]any{map[string]string{"name": "filesUser"}, map[string]string{"name": "filesAdmin"}})
 	case path == "/events":
@@ -117,6 +126,12 @@ func (o *office) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		o.held[id] = []map[string]any{{"id": "first-word", "type": "password", "createdDate": o.at.UnixMilli()}}
 		one["id"], one["requiredActions"] = id, []string{"UPDATE_PASSWORD", "passkey-step", "codes-step"}
 		o.people[id] = one
+		if o.afterCreate != nil {
+			wait := o.afterCreate
+			o.mu.Unlock()
+			wait()
+			o.mu.Lock()
+		}
 		w.WriteHeader(http.StatusCreated)
 	case path == "/users":
 		list := []map[string]any{}
@@ -423,6 +438,44 @@ func TestHeavyStepsNeedAFreshPasskey(t *testing.T) {
 	d.want(200, "true", d.ask("POST", "/api/sign-out", `{"id":"`+sam+`"}`, nil))
 }
 
+func TestAnAppThatIsNotHere(t *testing.T) {
+	d := newDesk(t)
+	d.admin.apps = append(d.admin.apps, offered{Name: "news", Title: "News", Client: "news-app", Roles: map[string]string{"user": "identityUse"}})
+	d.office.without = map[string]bool{"news-app": true}
+	d.signIn(alex)
+	look := func(wanted bool) {
+		t.Helper()
+		w := d.ask("GET", "/api/everything", "", nil)
+		d.want(200, `"title":"Files"`, w)
+		if strings.Contains(w.Body.String(), `"title":"News"`) != wanted || strings.Contains(w.Body.String(), `"news":""`) != wanted {
+			t.Fatal("News: wanted ", wanted, w.Body.String())
+		}
+	}
+	look(false)
+	// It registers itself and goes again while this program runs.
+	delete(d.office.without, "news-app")
+	look(true)
+	d.office.without["news-app"] = true
+	look(false)
+}
+
+func TestPerPersonAppAccess(t *testing.T) {
+	d := newDesk(t)
+	d.admin.apps = append(d.admin.apps, offered{Name: "news", Title: "News", Client: "news-app", Roles: map[string]string{"user": "identityUse"}})
+	d.signIn(alex)
+	d.want(400, "request", d.ask("POST", "/api/add", `{"username":"robin","first":"Robin","last":"Morgan","email":"robin@example.org","apps":{"news":"admin"}}`, nil))
+	d.want(200, "robin", d.ask("POST", "/api/add", `{"username":"robin","first":"Robin","last":"Morgan","email":"robin@example.org","apps":{"news":"user"}}`, nil))
+	key := "new-robin-0000 id-of-news-app"
+	if !slices.Equal(d.office.roles[key], []string{"identityUse"}) || len(d.office.roles["new-robin-0000 id-of-files-app"]) != 0 {
+		t.Fatal("grants were not limited to the selected app")
+	}
+	d.want(400, "request", d.ask("POST", "/api/app", `{"id":"new-robin-0000","app":"news","as":"admin"}`, nil))
+	d.want(200, "true", d.ask("POST", "/api/app", `{"id":"new-robin-0000","app":"news","as":""}`, nil))
+	if len(d.office.roles[key]) != 0 {
+		t.Fatal("revocation failed")
+	}
+}
+
 func TestAddingAPerson(t *testing.T) {
 	d := newDesk(t)
 	d.signIn(alex)
@@ -451,6 +504,120 @@ func TestAddingAPerson(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestLookDoesNotRaceAdminCreation(t *testing.T) {
+	d := newDesk(t)
+	d.signIn(alex)
+	d.want(200, "sam", d.ask("GET", "/api/everything", "", nil))
+	created, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	defer unblock()
+	d.office.afterCreate = func() { close(created); <-release }
+	added := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		added <- d.ask("POST", "/api/add", `{"username":"robin","first":"Robin","last":"Morgan","email":"robin@example.org"}`, nil)
+	}()
+	select {
+	case <-created:
+	case <-time.After(5 * time.Second):
+		t.Fatal("creation did not reach the engine")
+	}
+	looked := make(chan error, 1)
+	started := make(chan struct{})
+	go func() {
+		close(started)
+		_, err := d.admin.look(t.Context())
+		looked <- err
+	}()
+	<-started
+	select {
+	case err := <-looked:
+		unblock()
+		<-added
+		t.Fatalf("a look completed while creation was unfinished: %v; %v", err, d.kinds())
+	case <-time.After(150 * time.Millisecond):
+	}
+	unblock()
+	d.want(200, "robin", <-added)
+	if err := <-looked; err != nil {
+		t.Fatal(err)
+	}
+	if kinds := d.kinds(); !slices.Equal(kinds, []string{"created admin"}) {
+		t.Fatal("the record says", kinds)
+	}
+	// A genuine creation outside the admin app must still be unexplained.
+	d.office.mu.Lock()
+	d.office.people["outside-0000"] = map[string]any{"id": "outside-0000", "username": "outside", "firstName": "Outside", "lastName": "Fixture", "email": "outside@example.invalid", "enabled": true}
+	d.office.mu.Unlock()
+	if _, err := d.admin.look(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if kinds := d.kinds(); !slices.Contains(kinds, "created unknown") || len(kinds) != 2 {
+		t.Fatal("an unexplained creation was not recorded", kinds)
+	}
+}
+
+// A browser can spend time sending a request, then wait for the shared audit
+// lock. It must not hold on to a session or role that no longer authorizes it.
+type pausedRequest struct {
+	io.Reader
+	read, release chan struct{}
+	once          sync.Once
+}
+
+func (p *pausedRequest) Read(out []byte) (int, error) {
+	p.once.Do(func() { close(p.read); <-p.release })
+	return p.Reader.Read(out)
+}
+
+func TestAuthorizationIsCheckedAfterAuditWait(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		change func(*office)
+		status int
+		reason string
+	}{
+		{"role removed", func(o *office) { o.roles[alex+" id-of-"+adminClient] = nil }, 403, "not-allowed"},
+		{"session ended", func(o *office) { o.sessions[alex] = nil }, 401, "sign-in"},
+		{"passkey no longer fresh", func(o *office) { o.at = o.at.Add(adminFresh + time.Second) }, 403, "sign-in-again"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newDesk(t)
+			d.signIn(alex)
+			body := &pausedRequest{Reader: strings.NewReader(`{"username":"robin","first":"Robin","last":"Morgan","email":"robin@example.org"}`),
+				read: make(chan struct{}), release: make(chan struct{})}
+			d.admin.working.Lock()
+			var once sync.Once
+			unblock := func() { once.Do(func() { close(body.release); d.admin.working.Unlock() }) }
+			defer unblock()
+			done := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				done <- d.ask("POST", "/api/add", "", func(r *http.Request) {
+					r.Body = io.NopCloser(body)
+				})
+			}()
+			select {
+			case <-body.read:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the browser could not send its request while an audit held the lock")
+			}
+			d.office.mu.Lock()
+			c.change(d.office)
+			d.office.mu.Unlock()
+			unblock()
+			select {
+			case response := <-done:
+				d.want(c.status, c.reason, response)
+			case <-time.After(5 * time.Second):
+				t.Fatal("the request did not finish")
+			}
+			if len(d.office.calls) != 0 || d.office.people["new-robin-0000"] != nil {
+				t.Fatal("a request changed Identity after its authorization ended", d.office.calls)
+			}
+		})
+	}
 }
 
 func TestLostDeviceAndOwnAccount(t *testing.T) {

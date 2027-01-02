@@ -105,7 +105,7 @@ internal val MAY = listOf("" to "No", "user" to "Yes", "admin" to "Admin")
     FlowRow(Modifier.fillMaxWidth().padding(vertical = 14.dp), Arrangement.spacedBy(16.dp), Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Image(painterResource(iconOf(app.name)), null, Modifier.size(44.dp)); Column { Words(app.title, weight = Half); Words(app.about, 15, 22, s.soft) } }
         Row(Modifier.border(1.5.dp, s.edge, RoundedCornerShape(15.dp)).padding(3.dp).selectableGroup().semantics { contentDescription = "May use ${app.title}" }) {
-            for ((value, text) in MAY) Box(Modifier.widthIn(min = 62.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(if (pick == value) s.main else Color.Transparent)
+            for ((value, text) in MAY.filter { it.first != "admin" || app.canAdmin }) Box(Modifier.widthIn(min = 62.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(if (pick == value) s.main else Color.Transparent)
                 .selectable(pick == value, enabled, Role.RadioButton) { if (pick != value) choose(value) }.padding(horizontal = 8.dp), Alignment.Center) { Words(text, 15, 21, if (pick == value) s.onMain else s.soft, Half, align = TextAlign.Center) }
         }
     }

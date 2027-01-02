@@ -94,7 +94,7 @@ type admin struct {
 	sessions map[[32]byte]*sittingHere
 	requests *allowance
 
-	working  sync.Mutex // One change at a time.
+	working  sync.Mutex // One change or audit observation at a time.
 	guides   guides
 	watchers watchers
 	clients  map[string]string
@@ -529,6 +529,26 @@ func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (a
 	if action == "news" || action == "unwatch" {
 		return a.withKey(r, action)
 	}
+	one, ok := acts[action]
+	changing := r.Method == http.MethodPost && ok
+	var wanted wish
+	badWish := false
+	if changing {
+		// Read the bounded request before taking the shared lock. Do not let
+		// a slow browser hold up an audit observation or another change.
+		decoder := json.NewDecoder(io.LimitReader(r.Body, mostRequest))
+		decoder.DisallowUnknownFields()
+		badWish = decoder.Decode(&wanted) != nil
+		if !badWish {
+			a.working.Lock()
+			defer a.working.Unlock()
+			if err := r.Context().Err(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	// An audit observation or another administrator's change may have held
+	// the lock. Check the live session, role and passkey only after that wait.
 	s, err := a.who(r)
 	if err != nil {
 		if !errors.Is(err, errIdentity) {
@@ -554,21 +574,15 @@ func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (a
 		return map[string]string{"to": a.engine.issuer() + "/protocol/openid-connect/logout?" + url.Values{"client_id": {adminClient},
 			"post_logout_redirect_uri": {"https://" + a.host + "/signed-out"}}.Encode()}, nil
 	}
-	one, ok := acts[action]
-	if r.Method != http.MethodPost || !ok {
+	if !changing {
 		return nil, errGone
 	}
-	var wanted wish
-	decoder := json.NewDecoder(io.LimitReader(r.Body, mostRequest))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&wanted) != nil {
+	if badWish {
 		return nil, errRequest
 	}
 	if one.fresh && a.now().Sub(s.proven) > adminFresh {
 		return nil, errAgain
 	}
-	a.working.Lock()
-	defer a.working.Unlock()
 	// A change that cannot be written down is not made.
 	if err := a.record.ready(); err != nil {
 		return nil, err
@@ -577,6 +591,19 @@ func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (a
 	ctx, stop := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
 	defer stop()
 	return one.do(a, ctx, s, wanted)
+}
+
+// look shares the administrator's mutation lock. Otherwise the background or
+// a second browser can see a newly created account between the engine change
+// and finish's durable audit entry and snapshot, and call it unexplained.
+// A failed mutation still releases the lock so the next look reports it.
+func (a *admin) look(ctx context.Context) ([]*human, error) {
+	a.working.Lock()
+	defer a.working.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return a.record.look(ctx, a.engine)
 }
 
 // --- Starting -----------------------------------------------------------------
@@ -622,7 +649,7 @@ func runAdmin() {
 	go func() {
 		for wrong := false; ; time.Sleep(lookEach) {
 			ctx, stop := context.WithTimeout(context.Background(), time.Minute)
-			_, err := a.record.look(ctx, a.engine)
+			_, err := a.look(ctx)
 			stop()
 			if err != nil && !wrong {
 				log.Print("cannot look for changes: ", err) // Never names anybody.

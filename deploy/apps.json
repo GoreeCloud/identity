@@ -30,12 +30,16 @@
     "about": "Your privacy choices",
     "may": [
       "show the person's account name",
-      "see and change that person's own privacy choices in GoreeShield, and nothing else"
+      "see and change that person's own privacy choices in GoreeShield, and nothing else",
+      "be used only by people whom the owner allows"
     ],
     "scopes": [
       "shield.choices.read",
       "shield.choices.write"
     ],
+    "roles": {
+      "user": "identityUse"
+    },
     "clients": {
       "shield-api": {
         "kind": "api",
@@ -99,7 +103,8 @@
     "may": [
       "show the person's account name",
       "read and delete that person's own notifications, and manage that person's own devices and choices",
-      "stay signed in on the phone"
+      "stay signed in on the phone",
+      "be used only by people whom the owner allows"
     ],
     "scopes": [
       "notify.inbox.read",
@@ -108,6 +113,9 @@
       "notify.consents.manage",
       "notify.events.publish"
     ],
+    "roles": {
+      "user": "identityUse"
+    },
     "clients": {
       "notify-api": {
         "kind": "api",
@@ -203,12 +211,16 @@
     "may": [
       "show the person's account name",
       "read and change that person's own chats, projects and other things in GoreeCloud AI, and nothing else",
-      "stay signed in on the phone, until 30 days without use"
+      "stay signed in on the phone, until 30 days without use",
+      "be used only by people whom the owner allows"
     ],
     "scopes": [
       "ai.data.read",
       "ai.data.write"
     ],
+    "roles": {
+      "user": "identityUse"
+    },
     "clients": {
       "ai-api": {
         "kind": "api",
@@ -257,6 +269,33 @@
         "callback": "https://claude.ai/api/mcp/auth_callback",
         "days": 13,
         "stays": "about two weeks"
+      }
+    }
+  },
+  "aimesh": {
+    "title": "Mesh in GoreeCloud AI",
+    "about": "Lets your assistant look things up",
+    "may": [
+      "look things up through GoreeCloud Mesh, and change nothing",
+      "be used only by the one person whom Mesh's own settings name",
+      "stay signed in on the phone, until 30 days without use"
+    ],
+    "scopes": [
+      "aimesh.tools.read"
+    ],
+    "clients": {
+      "aimesh-api": {
+        "kind": "api",
+        "service": "aimesh"
+      },
+      "aimesh-android": {
+        "kind": "phone",
+        "package": "com.goreecloud.ai.preview.connected",
+        "callback": "/signed-in",
+        "account_name": false,
+        "scopes": [
+          "aimesh.tools.read"
+        ]
       }
     }
   }
