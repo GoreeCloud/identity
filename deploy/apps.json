@@ -346,5 +346,26 @@
         "left": "/sign-in/"
       }
     }
+  },
+  "mail": {
+    "title": "GoreeCloud Mail",
+    "about": "Your mail",
+    "may": [
+      "show the person's name",
+      "be used only by people whom the owner allows"
+    ],
+    "scopes": [],
+    "roles": {
+      "user": "identityUse"
+    },
+    "clients": {
+      "mail-web": {
+        "kind": "gate",
+        "callback": "/signed-in",
+        "left": "/signed-out",
+        "full_name": true,
+        "own_roles": true
+      }
+    }
   }
 }
