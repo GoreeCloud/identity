@@ -25,6 +25,7 @@ type engine struct {
 	calls    []string
 	last     *http.Request
 	refuse   int
+	more     string // More about the person.
 }
 
 func (e *engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +47,11 @@ func (e *engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "DELETE":
 		w.WriteHeader(http.StatusNoContent)
 	case what == "/":
-		fmt.Fprint(w, `{"username":"alex","firstName":"Alex","lastName":"Made-Up","email":"alex@example.invalid","attributes":{"secret":["x"]}}`)
+		more := e.more
+		if more != "" {
+			more = "," + more
+		}
+		fmt.Fprint(w, `{"username":"alex","firstName":"Alex","lastName":"Made-Up","email":"alex@example.invalid","attributes":{"secret":["x"]`+more+`}}`)
 	case what == "/credentials":
 		held := []string{}
 		for i, id := range e.passkeys {

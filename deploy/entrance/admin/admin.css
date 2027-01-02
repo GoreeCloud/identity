@@ -124,7 +124,28 @@ dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .choice label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px; }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
 .choice:disabled { opacity: .5; }
-@media (max-width: 24rem) { li:has(.choice) { flex-wrap: wrap; } li:has(.choice) > div { flex-basis: 100%; } }
+@media (max-width: 24rem) { li:has(.choice:not(.two)) { flex-wrap: wrap; } li:has(.choice:not(.two)) > div:not(.ending) { flex-basis: calc(100% - 3rem); } }
+/* Until when somebody has an app. */
+li:has(> .ending:not(:empty)) { flex-wrap: wrap; padding-bottom: .25rem; }
+li:has(> .ending) { gap: .5rem .75rem; }
+.choice.two { width: 9.5rem; }
+.field[hidden] { display: none; }
+li > .ending { display: flex; flex: 0 0 100%; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.75rem; margin-top: -.5rem; font-size: .9375rem; }
+li > .ending:empty { display: none; }
+li > .ending > span { display: inline; }
+.ending a { flex: none; padding: .625rem 0; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: .25em; }
+.soon { align-items: flex-start; padding-bottom: .25rem; }
+.soon .both button { text-decoration: underline; text-underline-offset: .25em; }
+.ways { margin: 1.5rem 0 0; padding: 0; border: 0; border-top: 1px solid var(--line); }
+.ways label { display: flex; align-items: center; gap: 1rem; padding: .875rem 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.ways label > span, .ways strong, .ways .soft { display: block; }
+.ways .soft { font-size: .9375rem; }
+.ways input { appearance: none; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; flex-shrink: 0; margin: 0; border: 1.75px solid var(--edge); border-radius: 50%; cursor: pointer; }
+.ways input:checked { border: 3px solid var(--lit); }
+.ways input:checked::before { content: ""; width: .6875rem; height: .6875rem; border-radius: 50%; background: var(--lit); }
+.ways input:focus-visible { border-radius: 50%; }
+@media (forced-colors: active) { .ways input:checked::before { background: Highlight; } }
+.sheet .lens { width: 9.375rem; }
 .sure { display: flex; gap: .875rem; margin-top: 1.75rem; padding: 1rem 0; border-block: 1px solid var(--line); font-weight: 600; }
 .sure input { width: 1.375rem; height: 1.375rem; flex-shrink: 0; margin: .0625rem 0 0; accent-color: var(--good); }
 .face { display: flex; align-items: center; justify-content: center; width: 3.25rem; height: 3.25rem; flex-shrink: 0; border-radius: 50%; background: #0c1222; color: #5ef2c0; font-size: 1.125rem; font-weight: 650; }
@@ -165,7 +186,7 @@ dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
     .guide .pair { max-width: 28rem; }
     .sheet { display: block; max-width: 34rem; padding: 2.5rem 1.5rem 4rem; }
     .sheet .side { position: static; height: auto; min-height: 0; padding: 0; background: none; color: inherit; --lit: inherit; }
-    .sheet .side { --lit: #0c1222; --rest: #c3cad5; --soft: #4b5466; --focus: #0b7a5c; }
+    .sheet .side { --lit: #0c1222; --rest: #c3cad5; --soft: #4b5466; --focus: #0b7a5c; --rim: transparent; }
     .sheet .print:not(.doorway) { width: 12rem; }
     .sheet .print { margin: 2.5rem auto 0; }
     .sheet .body { max-width: none; padding: 0; }
@@ -173,7 +194,7 @@ dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
     .sheet .body > section { margin-top: 2.75rem; }
     .sheet .side .done { color: inherit; }
 }
-@media (min-width: 60rem) and (prefers-color-scheme: dark) { .sheet .side { --lit: #5ef2c0; --rest: #3b5964; --soft: #aeb8c8; --focus: #fff; } }
+@media (min-width: 60rem) and (prefers-color-scheme: dark) { .sheet .side { --lit: #5ef2c0; --rest: #3b5964; --soft: #aeb8c8; --focus: #fff; --rim: #3b5964; } }
 @media (min-width: 60rem) and (max-height: 50rem) { .frame .print:not(.small) { width: 8rem; margin-top: 1.5rem; } }
 @media print { .side, .said, .note { display: none; } .slip { font-size: 1.25rem; } a.quiet, a.main { display: none; } }
 /* The green tile needs no edge on a dark page. */

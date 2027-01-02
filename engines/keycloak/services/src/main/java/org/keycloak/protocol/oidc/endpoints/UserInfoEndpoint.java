@@ -65,6 +65,7 @@ import org.keycloak.models.UserSessionModel;
 import org.keycloak.protocol.LoginProtocol;
 import org.keycloak.protocol.oidc.OIDCAdvancedConfigWrapper;
 import org.keycloak.protocol.oidc.OIDCLoginProtocol;
+import org.keycloak.protocol.oidc.PersonAccess;
 import org.keycloak.protocol.oidc.OIDCProviderConfig;
 import org.keycloak.protocol.oidc.TokenManager;
 import org.keycloak.protocol.oidc.TokenManager.NotBeforeCheck;
@@ -277,6 +278,12 @@ public class UserInfoEndpoint {
         if (!TokenManager.validateUserNotBefore(session, realm, token, userModel)) {
             event.error(Errors.INVALID_USER);
             throw error.invalidToken("User not valid");
+        }
+
+        // GoreeCloud Identity extension: an app that asks who somebody is hears that the access is over.
+        if (!PersonAccess.allowed(clientModel, userModel)) {
+            event.error(Errors.ACCESS_DENIED);
+            throw error.invalidToken("Application access denied");
         }
 
         // KEYCLOAK-6771 Certificate Bound Token

@@ -148,10 +148,20 @@ def shown_apps():
     for name, app in approved_apps().items():
         # An app that registers itself can come and go without this program. Only people who use it see it.
         if name in hosts or "registers_itself" in app:
-            listed.append({"client": people_client(app), "title": app["title"].removeprefix("GoreeCloud "), "about": app["about"], "icon": name,
+            listed.append({"client": people_client(app), "title": app["title"].removeprefix("GoreeCloud "), "name": app["title"], "about": app["about"], "icon": name,
+                           "learns": learns(app), "can": app["can"], "after": app.get("after", ""),
+                           # The gate in front of such an app keeps its own sign-in for up to 8 hours. Identity cannot end it.
+                           **({"lasts": True} if app["clients"][people_client(app)]["kind"] == "gate" else {}),
                            **({"url": f"https://{hosts[name]}/"} if hosts.get(name) else {"phone": True}), **({"on_phone": phone_parts(app)} if phone_parts(app) else {}),
-                           **({"roles": list(app["roles"].values())} if "roles" in app else {})})
+                           **({"roles": list(app["roles"].values()), "user": app["roles"]["user"]} if "roles" in app else {})})
     return listed
+
+
+def learns(app):
+    """What Identity tells this app about a person, beside which account it is. test_apps.py compares it with the records."""
+    told = app["clients"].values()
+    everything = any(how["kind"] in ("browser", "phone part") or how.get("name_and_email") for how in told)
+    return ["name", "username", "email"] if everything else ["username"] if any(how.get("account_name") for how in told) else []
 
 
 def admin_settings():
@@ -159,7 +169,7 @@ def admin_settings():
     offered, hosts = [], settings().get("apps", {})
     for name, app in approved_apps().items():
         if name in hosts or "registers_itself" in app:
-            offered.append({"name": name, "title": app["title"].removeprefix("GoreeCloud "), "about": app["about"], "may": app["may"], "client": people_client(app),
+            offered.append({"name": name, "title": app["title"].removeprefix("GoreeCloud "), "about": app["about"], "may": app["may"], "learns": learns(app), "client": people_client(app),
                             "phones": phone_parts(app), **({"host": hosts[name]} if hosts.get(name) else {"phone": True}), **({"roles": app["roles"]} if "roles" in app else {})})
     return {"apps": offered, "steps": first_steps(), "days": FIRST_PASSWORD_DAYS}
 
@@ -470,6 +480,55 @@ def account_differences(admin):
     return problems
 
 
+def profile(admin):
+    """What an account holds beside the name and the address: until when somebody has an app. Returns the live profile and the right one."""
+    live = admin.get("/users/profile")
+    # The person may see it, for My account. Only an administrator may change it. See PersonAccess in the engine.
+    ends = {"name": ENDS, "displayName": "Until when this person has an app", "permissions": {"view": ["admin", "user"], "edit": ["admin"]}, "multivalued": True,
+            "validations": {"length": {"min": "0", "max": "200"}}, "annotations": {}}
+    return live, {**live, "attributes": [*(one for one in live["attributes"] if one["name"] != ENDS), ends]}
+
+
+def profile_differences(admin):
+    live, right = profile(admin)
+    def plain(one):
+        return {"permissions": {who: sorted(names) for who, names in one.get("permissions", {}).items()}, "multivalued": one.get("multivalued", False), "length": {n: str(v) for n, v in one.get("validations", {}).get("length", {}).items()}}
+    found = [one for one in live["attributes"] if one["name"] == ENDS]
+    return [] if len(found) == 1 and plain(found[0]) == plain(right["attributes"][-1]) else [ENDS]
+
+
+def put_profile(admin):
+    if profile_differences(admin):
+        admin(f"/{SPACE}/users/profile", method="PUT", payload=profile(admin)[1])
+        if profile_differences(admin):
+            fail("PROBLEM: the engine did not keep what an account may hold")
+
+
+def ends_of(person):
+    """Until when somebody has an app, by client, in seconds."""
+    found = {}
+    for entry in (person.get("attributes") or {}).get(ENDS, ()):
+        client, _, rest = entry.partition(" ")
+        end = rest.split(" ")[0]
+        found[client] = min(found.get(client, 1 << 62), int(end) if end.isdigit() else 0)
+    return found
+
+
+def set_end(admin, at, app, days):
+    """Write or take away the end of somebody's time with an app."""
+    clients, now = (people_client(app), *phone_parts(app)), int(time.time())
+    person = json.loads(admin(at))
+    attributes = person.get("attributes") or {}
+    old = attributes.get(ENDS, [])
+    new = [entry for entry in old if entry.partition(" ")[0] not in clients] + ([f"{client} {now + days * 86400} {now}" for client in clients] if days else [])
+    if new == old:
+        return False
+    admin(at, method="PUT", payload={**person, "attributes": {**attributes, ENDS: new}}, expected=(204,))
+    if ends_of(json.loads(admin(at))) != ends_of({"attributes": {ENDS: new}}):
+        fail("PROBLEM: the end was not kept. Run update-rules first")
+    return True
+
+
 def put_account(admin):
     """Create the records of My account, or bring them up to date."""
     for own, record in own_records().items():
@@ -507,6 +566,7 @@ def create_space(admin):
     admin(at + "/clients", expected=(201,), payload={
         **build_client(PAGE, "native", f"https://{host}/ready", f"https://{host}/signed-out"), "name": TITLE, "enabled": True})
     register_operator(admin)
+    put_profile(admin)
     put_account(admin)
     admin(at, method="PUT", payload={"enabled": True}, expected=(204,))
     private(state("ready"), "")
@@ -760,6 +820,8 @@ NOTED = ("client.secret.creation.time", "backchannel.logout.session.required")
 # Identity itself turns away everyone without the role, for an app that cannot do it. See PersonAccess in the engine.
 MAY_USE = "identityUse"
 ONLY_CHOSEN = {"goreecloud.person-access": "explicit-v1"}
+# The attribute of an account that says until when somebody has an app.
+ENDS = "access-ends"
 
 
 def approved_apps():
@@ -913,7 +975,9 @@ def fresh(theme):
 def theme_apps():
     """What the sign-in page may call an app that opens, and its icon. My account greets people itself."""
     return "\n" + "".join(f"app.{client}=/account/icons/{name}.svg {app['title'].removeprefix('GoreeCloud ')}\n" for name, app in approved_apps().items()
-                          for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone", "gate", "phone part")) + f"app.{ADMIN}=admin.svg Identity Admin\n"
+                          for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone", "gate", "phone part")) + f"app.{ADMIN}=admin.svg Identity Admin\n" + "".join(
+                              # What is left when somebody's time with an app is over.
+                              f"after.{client}={app['after']}\n" for app in approved_apps().values() if app.get("after") for client in (people_client(app), *phone_parts(app)))
 
 
 def program_parts(app):
@@ -1226,9 +1290,14 @@ def allow(args, wanted=None):
     if by_choice(app) and MAY_USE not in roles:
         fail(f"the record of {app['title']} is not finished, and nobody gets in. Finish it first: restrict {args.app}")
     wanted = {app["roles"]["admin" if args.admin else "user"]} if wanted is None else wanted
+    days = getattr(args, "days", None)
+    if days is not None and (args.admin or not 1 <= days <= 730):
+        fail("--days is a number from 1 to 730, and somebody who administers an app has it without an end")
+    # The end first, so that nobody has it longer than intended if this stops halfway.
+    moved = set_end(admin, at, app, days)
     held = {r["name"] for r in json.loads(admin(mine))}
     if held == wanted:
-        print("Nothing to change.")
+        print(f"{args.name} may use {app['title']} for {days} {'day' if days == 1 else 'days'} from now." if days else "The end is gone." if moved else "Nothing to change.")
         return
     # Take away first, so that nobody holds more than intended if this stops halfway.
     if old := held - wanted:
@@ -1238,7 +1307,7 @@ def allow(args, wanted=None):
         admin(mine, payload=[roles[name] for name in sorted(new)], expected=(204,))
     if {r["name"] for r in json.loads(admin(mine))} != wanted:
         fail("PROBLEM: the change was not kept")
-    print(f"{args.name} may use {app['title']}{' and administer it' if args.admin and wanted else ''}." if wanted else
+    print(f"{args.name} may use {app['title']}{' and administer it' if args.admin and wanted else ''}{f' for {days} days from now' if days and wanted else ''}." if wanted else
           f"{args.name} may not use {app['title']} any more. The person is signed out everywhere. An open page stops within 5 minutes.")
 
 
@@ -1501,6 +1570,8 @@ def people(args=None):
         for title, (app, client) in limited.items():
             held = {r["name"] for r in json.loads(admin(f"/{SPACE}/users/{person['id']}/role-mappings/clients/{client['id']}"))}
             as_what = [what for what, role in app["roles"].items() if role in held]
+            if as_what and (end := ends_of(person).get(people_client(app))) is not None:
+                as_what.append(f"{'until' if end > time.time() else 'ended'} {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(end))}")
             if by_choice(app) and not is_closed(client):
                 as_what = ["like everybody"]
             print(f"; {title}: {', '.join(as_what) or 'no'}", end="")
@@ -1743,6 +1814,9 @@ def update_rules(_=None):
             fail("still different: " + ", ".join(left))
         if added:
             wrong.append("the note about a second factor")
+        if profile_differences(admin):
+            put_profile(admin)
+            wrong.append("what an account may hold")
         if account_differences(admin):
             put_account(admin)
             wrong.append("My account")
@@ -1762,6 +1836,7 @@ def findings():
     areas = {name: [] for name in ("rules", "apps", "backup", "first", "closed")}
     problems = areas["rules"]
     problems += ["changed rule: " + name for name in differences(admin)] + ["My account is not as approved: " + what for what in account_differences(admin)]
+    problems += ["what an account may hold is not as approved: " + what for what in profile_differences(admin)]
     problems += ["the admin app is not as approved: " + what for what in admin_differences(admin)]
     if not admin.get("")["enabled"]:
         problems.append("the Space is closed")
@@ -2040,6 +2115,7 @@ def main():
         item.add_argument("name")
         item.add_argument("app")
     allowing.add_argument("--admin", action="store_true", help="also let the person administer the app")
+    allowing.add_argument("--days", type=int, help="only for so many days from now. Without it, until you change it")
     adding = commands.add_parser("add", help="create a person's account")
     for name in ("name", "email", "first", "last"):
         adding.add_argument(name)

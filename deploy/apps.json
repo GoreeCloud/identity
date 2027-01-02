@@ -33,6 +33,10 @@
       "see and change that person's own privacy choices in GoreeShield, and nothing else",
       "be used only by people whom the owner allows"
     ],
+    "can": [
+      ["Keep your own privacy choices", "And nobody else’s"]
+    ],
+    "after": "Your choices stay there.",
     "scopes": [
       "shield.choices.read",
       "shield.choices.write"
@@ -65,6 +69,11 @@
       "stay signed in on the phone, until 30 days without use",
       "be used only by people whom the owner allows"
     ],
+    "can": [
+      ["Open your own files", "And nobody else’s"],
+      ["Keep you signed in on your phone", "Until 30 days without use"]
+    ],
+    "after": "Your files stay there.",
     "scopes": [],
     "roles": {
       "user": "driveUser",
@@ -106,6 +115,12 @@
       "stay signed in on the phone",
       "be used only by people whom the owner allows"
     ],
+    "can": [
+      ["Show and delete your own alerts", "And nobody else’s"],
+      ["Manage your own devices and choices", "Which device gets an alert, and who may send one"],
+      ["Keep you signed in on your phone", ""]
+    ],
+    "after": "Your choices stay there.",
     "scopes": [
       "notify.inbox.read",
       "notify.inbox.delete",
@@ -144,6 +159,7 @@
       "know which account signed in, and nothing else about the person",
       "be used only by people on Search's own list"
     ],
+    "can": [],
     "scopes": [],
     "clients": {
       "search-web": {
@@ -160,6 +176,9 @@
       "show the person's name, account name and email address",
       "see, make and end the passwords of that person's own devices in DAV, and nothing else",
       "be used only by people whom the owner added in DAV"
+    ],
+    "can": [
+      ["See, make and end the passwords of your own devices", "For your calendars and contacts, and nothing else"]
     ],
     "scopes": [
       "dav.devices.manage"
@@ -190,6 +209,9 @@
       "manage the calendars, address books, people and devices of the DAV server, and nothing else",
       "be used only by people whom the server's own settings name as an administrator"
     ],
+    "can": [
+      ["Manage calendars, address books, people and devices", "On the DAV server, and nothing else"]
+    ],
     "scopes": [
       "dav.server.manage"
     ],
@@ -212,6 +234,9 @@
       "know which account signed in, and nothing else about the person",
       "see, make and end the passwords of that person's own devices in DAV, to make one for itself",
       "be used only by people whom the owner added in DAV"
+    ],
+    "can": [
+      ["See, make and end the passwords of your own devices", "To make one for itself, for your contacts"]
     ],
     "scopes": [
       "dav.devices.manage"
@@ -236,6 +261,11 @@
       "stay signed in on the phone, until 30 days without use",
       "be used only by people whom the owner allows"
     ],
+    "can": [
+      ["Keep your own chats and projects", "And nobody else’s"],
+      ["Keep you signed in on your phone", "Until 30 days without use"]
+    ],
+    "after": "Your chats stay there.",
     "scopes": [
       "ai.data.read",
       "ai.data.write"
@@ -270,6 +300,12 @@
       "stay signed in for 13 days, after which the person signs in again",
       "be used only by the one person whom Mesh's own settings name"
     ],
+    "can": [
+      ["Look up what Mesh can reach", "In your GoreeCloud"],
+      ["See how you signed in", "With a passkey, for example"],
+      ["Make some kinds of change", "Only those that are already allowed in Mesh"],
+      ["Keep you signed in for 13 days", "Then you sign in again"]
+    ],
     "scopes": [
       "mesh.read",
       "mesh.act"
@@ -302,6 +338,10 @@
       "be used only by the one person whom Mesh's own settings name",
       "stay signed in on the phone, until 30 days without use"
     ],
+    "can": [
+      ["Look things up through Mesh", "And change nothing"],
+      ["Keep you signed in on your phone", "Until 30 days without use"]
+    ],
     "scopes": [
       "aimesh.tools.read"
     ],
@@ -328,6 +368,10 @@
       "know which account signed in, and nothing else about the person",
       "be used only by people whom the owner allows, and whom Work itself has let in"
     ],
+    "can": [
+      ["Show your own projects", "Work itself decides which ones"]
+    ],
+    "after": "Your projects stay there.",
     "scopes": [],
     "roles": {
       "user": "identityUse"

@@ -155,7 +155,24 @@ li a { display: flex; align-items: center; gap: 1rem; flex: 1; padding: .875rem 
 .notice:not(:empty) { margin-top: 2rem; padding: .875rem 0; border-block: 1.5px solid var(--good); }
 .apps { display: flex; flex-wrap: wrap; gap: 1.25rem 2.5rem; padding-top: .375rem; }
 .apps > * { display: flex; align-items: center; gap: .875rem; color: inherit; text-decoration: none; }
+.knowing-link { margin-top: 1rem; }
+.knowing-link a { display: inline-block; padding: .625rem 0; color: inherit; font-weight: 600; text-underline-offset: .25em; }
 .help { border-top: 1px solid var(--line); }
+
+/* What an app knows, see lens.js. */
+.lens { width: 11rem; }
+.lens + h1 { margin-top: 1.75rem; }
+.past { stroke: var(--rest); }
+.ends { display: block; color: var(--good); font-size: .9375rem; font-weight: 600; }
+.may-do a.quiet { margin-top: .75rem; }
+.rim { fill: none; stroke: var(--rim, transparent); stroke-width: .8; }
+.bar { width: .5625rem; height: 2.375rem; flex-shrink: 0; }
+.knows { margin-top: 1.625rem; }
+.knows img { display: block; border-radius: 23.5%; }
+.may-do { margin-top: 2.75rem; }
+.give { display: block; width: fit-content; margin: .5rem auto 0; padding: .625rem 0; color: inherit; font-weight: 600; text-underline-offset: .25em; }
+.short a.quiet { margin-top: .75rem; }
+@media (prefers-color-scheme: dark) { :root { --rim: #3b5964; } .knows img { outline: 1px solid #3b5964; outline-offset: -1px; } }
 details { border-bottom: 1px solid var(--line); }
 summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .875rem 0; font-weight: 600; cursor: pointer; list-style: none; }
 summary::-webkit-details-marker { display: none; }
@@ -246,6 +263,18 @@ li:has(+ .tip) { border-color: transparent; }
     .short .body { max-width: 32rem; align-self: center; justify-self: center; }
     .short h1 { margin-top: 0; }
     .short .body > button { max-width: none; }
+    .short a.quiet { max-width: none; }
+    .side { --rim: #3b5964; }
+    .side .lens { width: auto; height: min(24rem, 48vh); max-height: none; margin-top: 2.5rem; }
+    .knows { margin-top: 0; }
+    .knowing h1 { font-size: 2.25rem; }
+    .knowing .body { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; align-content: start; }
+    .knowing .body > section { margin-top: 0; }
+    .knowing .notice, .may-do { grid-column: 1 / -1; }
+    .knowing .notice:empty { display: none; }
+    .may-do { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 0; }
+    .may-do .main, .may-do .quiet, .may-do a.quiet { width: auto; min-width: 13rem; margin: 0; }
+    .may-do .give { margin: 0 0 0 .5rem; }
     .fit { width: auto; }
     .wait { grid-column: 1 / -1; }
     .side { z-index: 1; } /* A tip ends where the side begins. */

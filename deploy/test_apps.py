@@ -136,7 +136,7 @@ class Engine:
     """Keeps what it is told, for the few requests that say who may use an app."""
 
     def __init__(self, *people, **clients):
-        self.people, self.roles, self.held, self.steps, self.out = list(people), {}, {}, [], []
+        self.people, self.roles, self.held, self.steps, self.out, self.more, self.forgets = list(people), {}, {}, [], [], {}, False
         self.clients = {name.replace("_", "-"): attributes for name, attributes in clients.items()}
 
     def get(self, path):
@@ -156,6 +156,12 @@ class Engine:
         parts = path.split("/")[2:]
         if parts == ["paused"]:
             return '{"disabled": false}'
+        if parts[0] == "users" and len(parts) == 2:
+            if method == "PUT":
+                self.steps.append("end")
+                self.more[parts[1]] = {} if self.forgets else payload["attributes"]
+                return ""
+            return json.dumps({"id": parts[1], "username": parts[1], "requiredActions": [], "attributes": self.more.get(parts[1], {})})
         if parts[0] == "users" and parts[2] == "logout":
             self.out.append(parts[1])
         elif parts[0] == "users":
@@ -239,6 +245,47 @@ class Chosen(unittest.TestCase):
         self.assertIn("may not use", self.do(engine, "disallow", name="casey"))
         self.assertEqual((engine.held["casey", "notify-android"], engine.out), (set(), ["casey"]))
 
+    def test_an_end_is_set_moved_and_taken_away(self):
+        engine, now = Engine("alex", goreecloud_drive={}), int(time.time())
+        engine.roles["goreecloud-drive"], engine.more["alex"] = {"driveUser", "driveAdmin"}, {"locale": ["en"], identity.ENDS: ["ai-android 99 1"]}
+        for days in (0, 731, -1):
+            self.assertIn("from 1 to 730", self.do(engine, "allow", app="drive", name="alex", days=days))
+        self.assertIn("without an end", self.do(engine, "allow", app="drive", name="alex", days=5, admin=True))
+        self.assertEqual(engine.steps, [])
+        self.assertIn("for 7 days from now", self.do(engine, "allow", app="drive", name="alex", days=7))
+        self.assertEqual(engine.steps, ["end", "give"], "the end comes first")
+        first, *both = engine.more["alex"][identity.ENDS]
+        self.assertEqual((first, [one.split()[0] for one in both], engine.more["alex"]["locale"]), ("ai-android 99 1", ["goreecloud-drive", "drive-android"], ["en"]))
+        self.assertTrue(all(0 <= int(one.split()[1]) - now - 7 * 86400 < 60 for one in both))
+        self.assertIn("for 1 day from now", self.do(engine, "allow", app="drive", name="alex", days=1))
+        self.assertIn("The end is gone", self.do(engine, "allow", app="drive", name="alex"))
+        self.assertEqual(engine.more["alex"][identity.ENDS], ["ai-android 99 1"])
+        self.assertIn("Nothing to change", self.do(engine, "allow", app="drive", name="alex"))
+        # An installation that drops it must not pretend that there is an end.
+        engine.forgets = True
+        self.assertIn("the end was not kept", self.do(engine, "allow", app="drive", name="alex", days=7))
+        self.assertEqual(identity.ends_of({"attributes": {identity.ENDS: ["a 5 1", "a 3 1", "b soon", "c", "d 9 1 let"]}}), {"a": 3, "b": 0, "c": 0, "d": 9})
+
+    def test_only_an_administrator_may_write_an_end(self):
+        class Engine(dict):
+            def get(self, path):
+                assert path == "/users/profile"
+                return copy.deepcopy(self["profile"])
+
+            def __call__(self, path, payload, method):
+                assert (path, method) == (f"/{identity.SPACE}/users/profile", "PUT")
+                self["profile"] = payload
+        names = [{"name": "username", "permissions": {"view": ["admin", "user"], "edit": ["admin", "user"]}}, {"name": "email"}]
+        engine = Engine(profile={"attributes": names, "groups": [{"name": "x"}]})
+        self.assertEqual(identity.profile_differences(engine), [identity.ENDS])
+        identity.put_profile(engine)
+        self.assertEqual((engine["profile"]["attributes"][:2], engine["profile"]["groups"], identity.profile_differences(engine)), (names, [{"name": "x"}], []))
+        self.assertEqual(engine["profile"]["attributes"][2]["permissions"], {"view": ["admin", "user"], "edit": ["admin"]})
+        engine["profile"]["attributes"][2]["permissions"]["edit"].append("user")
+        self.assertEqual(identity.profile_differences(engine), [identity.ENDS], "a person could give more time alone")
+        identity.put_profile(engine)
+        self.assertEqual((len(engine["profile"]["attributes"]), identity.profile_differences(engine)), (3, []))
+
     def test_the_way_back(self):
         engine = Engine("alex", notify_android=dict(identity.ONLY_CHOSEN, other="stays"))
         engine.roles["notify-android"], engine.held["alex", "notify-android"] = {identity.MAY_USE}, {identity.MAY_USE}
@@ -300,6 +347,10 @@ class Chosen(unittest.TestCase):
             self.assertFalse(identity.is_closed({"attributes": attributes}), attributes)
 
 
+# What else the records let a token say: whom it is for, the person's roles in the app itself, and which account it is.
+KNOWN_MAPPERS = {"oidc-audience-mapper", "oidc-usermodel-client-role-mapper", "oidc-hardcoded-claim-mapper", "oidc-usersessionmodel-note-mapper", "oidc-sub-mapper"}
+
+
 class Apps(unittest.TestCase):
     def setUp(self):
         self.apps = identity.approved_apps()
@@ -317,6 +368,36 @@ class Apps(unittest.TestCase):
             self.assertEqual(identity.app_state(self.live(name), name), (None if identity.only_programs(app) or identity.on_phone(app) or identity.outside(app) else "app.example.org", []))
             for scope in app["scopes"]:
                 self.assertTrue(any(how.get("service") == scope.split(".")[0] for other in self.apps.values() for how in other["clients"].values()) or (identity.outside(app) and scope in app["permissions"]), scope)
+
+    def test_people_are_told_exactly_what_an_app_learns(self):
+        """My account says it in the person's words. This compares it with the records that Identity gets."""
+        names = {"preferred_username": "username", "email": "email", "name": "name"}
+        for name, app in self.apps.items():
+            if identity.only_programs(app):
+                self.assertNotIn("can", app, "nobody signs in to it")
+                continue
+            told = set()
+            for client in self.live(name).answers["/clients"]:
+                if client["clientId"] in identity.program_parts(app):
+                    continue
+                scopes = {*client.get("defaultClientScopes", ()), *client.get("optionalClientScopes", ())}
+                self.assertFalse(scopes & {"profile", "email", "address", "phone"}, client["clientId"])
+                for mapper in client.get("protocolMappers", ()):
+                    if mapper["protocolMapper"] == "oidc-full-name-mapper":
+                        told.add("name")
+                    elif mapper["protocolMapper"] in ("oidc-usermodel-attribute-mapper", "oidc-usermodel-property-mapper"):
+                        told.add(names[mapper["config"]["claim.name"]])
+                    elif mapper["protocolMapper"] == "oidc-amr-mapper":
+                        self.assertIn("See how you signed in", [what for what, _ in app["can"]], name)
+                    else:
+                        self.assertIn(mapper["protocolMapper"], KNOWN_MAPPERS, name)
+            self.assertEqual(set(identity.learns(app)), told, name)
+            # The owner was told the same.
+            words = " ".join(app["may"])
+            for what, word in (("name", "the person's name"), ("username", "account name"), ("email", "email address")):
+                self.assertEqual(what in told, word in words, (name, what))
+            self.assertTrue(all(len(one) == 2 and one[0] and not one[0].endswith(".") for one in app["can"]), name)
+            self.assertEqual("roles" in app, bool(app.get("after")), "only an app that the owner gives can be given up")
 
     def test_an_upgrade_corrects_a_name_and_nothing_else(self):
         """Programs got names of their own after they had been connected on older installations."""

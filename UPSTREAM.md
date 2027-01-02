@@ -24,6 +24,10 @@ GoreeCloud Identity no longer emulates Web Crypto for nonsecure contexts in the 
 
 Access per person is a local addition to the OpenID Connect code. `PersonAccess` reads one client attribute, `goreecloud.person-access`; a client without it behaves as upstream. With it, `OIDCLoginProtocol`, `AuthorizationCodeGrantType`, `TokenManager` and `AccessTokenIntrospectionProvider` each ask it once and refuse a person who does not directly hold the client's own role `identityUse`. No token format, signature or protocol message is changed. Check these four places again after every engine update. At the sign-in, `OIDCLoginProtocol` shows the theme's `no-app.ftl`, whose button carries the usual `access_denied` answer to the app; without that page in the theme, with `prompt=none`, and for an answer that is not an address, the app gets the answer at once.
 
+`PersonAccess` also reads one attribute of an account, `access-ends`, with the moment after which somebody no longer has a client. It can only take access away, and it counts for every client, also one without the mark above. `UserInfoEndpoint` is the fifth place that asks `PersonAccess`.
+
+The account interface has one route of its own: `DELETE sessions/apps/{client}` in `SessionResource` ends one person's sessions, online and offline, of one client and leaves every other client signed in. It needs the same `manage-account` role as the routes beside it and uses the engine's own logout code. The administration interface has the same as `POST users/{id}/logout/{client}`, for an administrator who may manage that person.
+
 ## Security update to 26.8.4
 
 Upstream 26.8.3 (December 15, 2026) and 26.8.4 (December 21, 2026) fix a large set of published vulnerabilities in the 26.8.2 code this repository imported. See the [26.8.3](https://github.com/keycloak/keycloak/releases/tag/26.8.3) and [26.8.4](https://github.com/keycloak/keycloak/releases/tag/26.8.4) release notes.

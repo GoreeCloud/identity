@@ -27,6 +27,7 @@ import java.util.stream.Stream;
 
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
@@ -44,6 +45,7 @@ import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.UserSessionModel;
 import org.keycloak.models.utils.SessionExpirationUtils;
+import org.keycloak.protocol.oidc.PersonAccess;
 import org.keycloak.representations.account.ClientRepresentation;
 import org.keycloak.representations.account.DeviceRepresentation;
 import org.keycloak.representations.account.SessionRepresentation;
@@ -185,6 +187,23 @@ public class SessionResource {
                             .success();
                 });
 
+        return Response.noContent().build();
+    }
+
+    // GoreeCloud Identity extension.
+    /** Signs the person out of one client on every device. Every other client stays signed in. */
+    @Path("/apps/{client}")
+    @DELETE
+    @Produces(MediaType.APPLICATION_JSON)
+    @NoCache
+    public Response logoutFromClient(@PathParam("client") String clientId) {
+        auth.require(AccountRoles.MANAGE_ACCOUNT);
+        ClientModel client = realm.getClientByClientId(clientId);
+        if (client == null) {
+            throw new NotFoundException();
+        }
+        PersonAccess.signOut(session, realm, user, client);
+        event.event(EventType.LOGOUT).client(client).user(user).success();
         return Response.noContent().build();
     }
 

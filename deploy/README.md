@@ -114,6 +114,9 @@ Every person looks after their own account at `/account/`. **"One you. Every app
 | See passkeys, the number of recovery codes left, signed-in devices and own apps | Only with the person's own sign-in. The page keeps it in memory for 5 minutes at a time |
 | Change the password, add a passkey, make new recovery codes | On Identity's own pages, with a recent sign-in |
 | Sign out one other device, or all of them | Works for the person's own devices only |
+| See what each app learns and may do | The page says what the approved record says. A test compares the two |
+| Sign out of one app on every device | Nothing else is signed out |
+| Give up an app | Only the own access, with a sign-in of the last 5 minutes. **Only an administrator can give it back.** Somebody who administers the app cannot give it up |
 | Remove a passkey | Needs a sign-in of the last 5 minutes, signs out every other device, and **never removes the last way in** |
 
 - **Three tips** show at the things that they explain, once nothing is missing any more. "No more tips" ends them. Settings, Support shows them again, and also the steps of the first sign-in. The browser remembers which tip came last, under a name that says nothing about the person.
@@ -123,6 +126,8 @@ Every person looks after their own account at `/account/`. **"One you. Every app
 - **"It was me" and "Not me":** a person is asked about new changes for 7 days, but not about the first day of a new account unless a new device was used. "Not me" needs a sign-in of the last 5 minutes. It removes the passkey if one was added, signs out every other device and phone, and the administrator has to look at the change again. Nobody can take it back.
 - **A profile photo** (`/account/api/photo`) lies in `state/photos` under the person's permanent ID, readable only for the account that runs Identity. Only that person gets it, with a token that Identity accepts at that moment. The server takes one square JPEG of 512 by 512 pixels and at most 512 KB, and draws it anew. So the place where it was taken, other hidden details and files that only pretend to be a picture are gone. A backup holds the photos in `photos.tar`, and `restore` brings them back. A photo goes with its account, at the latest an hour later.
 - **The phone app** signs in as `identity-android`, a record of its own beside My account's. It has no key, stays signed in, and its token may do exactly what My account's may. `update-rules` adds it to an older installation; `check` reports a change to it.
+- **What an app knows:** the five lines of the print stand for photo, name, username, email address and password. Those that the app learns run on into its icon. An app behind the [sign-in gate](../gate/README.md) keeps its own sign-in for up to 8 hours, so the page offers no button for signing out of it and says so before somebody gives it up.
+- **Giving up an app** goes through the record of changes, which takes the person's own role away and writes down who did it. So it exists only while the admin app is switched on, and the administrator sees it as new. What the person made in the app stays there.
 - **The entrance refuses every other route to removing a sign-in method**, also for apps. An app may start only three extra steps at a sign-in: a new password, a new passkey or new codes.
 - **An app appears only for people who may use it, or who have used it.** `connect` and `disconnect` keep the list up to date.
 - `contact EMAIL` sets who gets a problem report. Only people with an account see that address. Without one, the page tells people to ask you. The report opens in the person's own mail app, and nothing is sent by itself.
@@ -289,6 +294,7 @@ Some apps, such as GoreeCloud Drive, are not for everyone with an account. Ident
 ```sh
 python3 identity.py connect drive --host drive.example.org --yes
 python3 identity.py allow alex drive          # --admin also lets the person administer it
+python3 identity.py allow alex drive --days 7 # only for a week from now
 python3 identity.py disallow alex drive       # also signs the person out everywhere
 python3 identity.py people                    # shows who may use what
 ```
@@ -311,6 +317,18 @@ python3 identity.py disallow casey notify
 - **Somebody without the app** sees a page that says so, and whom to ask. Its button goes back to the app, which then hears only "access denied". What it shows is up to the app.
 - **The way back** is `restrict notify --undo --yes`. It opens the app to everyone again and forgets who was chosen. Do this before you go back to an older Identity: an older one ignores the mark and lets everybody in. `check` notices that too.
 - **Search, DAV Connect, DAV Admin and Mesh** keep lists of their own, and nothing changes for them. Contacts goes by the list of DAV.
+
+### Until a certain moment
+
+Identity Admin can give somebody an app for today, a week, 30 days or until a day and time that you choose. On the server, `allow NAME APP --days N` does the same.
+
+- **The engine keeps the moment itself.** From that second on it refuses the sign-in, the renewal, each check of a token, and an app that asks who somebody is. Nothing else has to run for that. Within a minute or two the admin app also takes the role away, ends the app's sign-ins on every device and writes it into the record of changes. Every other app stays signed in.
+- **The person sees it** in My account: the line into the app is cut into days, and the passed ones are dark. Afterwards, the sign-in page says that the time is over and whom to ask. Nothing that somebody made in the app is deleted.
+- **In the last three days** Identity Admin asks whether you want to give one more week or let it end. It does not ask when the whole time was three days or less.
+- **It is kept with the account,** in `access-ends`, as client, end and beginning. The person may read it, and only an administrator may change it. `update-rules` prepares an older installation for it, and `check` notices a change. What cannot be read counts as over.
+- **Somebody who administers an app has it without an end,** so that it never has nobody.
+- **An app behind the [sign-in gate](../gate/README.md)** keeps an open page for up to 8 hours after the end.
+- **An older Identity ignores the end.** Before you go back to one, take the app from everybody whose time should not go on: `people` names them.
 
 ### Programs that use Drive
 

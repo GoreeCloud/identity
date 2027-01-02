@@ -60,6 +60,7 @@ type offered struct {
 	Host   string            `json:"host,omitempty"`
 	Phone  bool              `json:"phone,omitempty"`
 	May    []string          `json:"may"`
+	Learns []string          `json:"learns,omitempty"` // What Identity tells it about a person.
 	Client string            `json:"client"`
 	Phones []string          `json:"phones,omitempty"` // Clients of its phone app.
 	Roles  map[string]string `json:"roles,omitempty"`  // What the server calls "user" and "admin".
@@ -500,6 +501,7 @@ type wish struct {
 	Apps     map[string]string `json:"apps"`
 	App      string            `json:"app"`
 	As       string            `json:"as"`
+	Until    int64             `json:"until"` // Milliseconds. Nothing: without an end.
 	Passkey  string            `json:"passkey"`
 	Change   string            `json:"change"`
 	Sure     bool              `json:"sure"`
@@ -516,7 +518,7 @@ var acts = map[string]act{
 	"add": {(*admin).addPerson, true}, "app": {(*admin).setApp, true}, "lost": {(*admin).lostDevice, true}, "sign-out": {(*admin).signOut, false},
 	"unpause": {(*admin).unpause, false}, "start-over": {(*admin).startOver, true}, "protect": {(*admin).protect, true}, "known": {(*admin).knownChange, false},
 	"contact": {(*admin).setContact, true}, "backup": {(*admin).wantBackup, false}, "check": {(*admin).wantCheck, false}, "guide": {(*admin).seenGuide, false},
-	"watch": {(*admin).startWatching, true},
+	"watch": {(*admin).startWatching, true}, "until": {(*admin).setUntil, true}, "let-end": {(*admin).letEnd, false},
 }
 
 func (a *admin) answer(w http.ResponseWriter, r *http.Request, action string) (any, error) {
@@ -649,7 +651,10 @@ func runAdmin() {
 	go func() {
 		for wrong := false; ; time.Sleep(lookEach) {
 			ctx, stop := context.WithTimeout(context.Background(), time.Minute)
-			_, err := a.look(ctx)
+			people, err := a.look(ctx)
+			if err == nil {
+				err = a.sweep(ctx, people)
+			}
 			stop()
 			if err != nil && !wrong {
 				log.Print("cannot look for changes: ", err) // Never names anybody.

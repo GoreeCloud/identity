@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The admin app. This page holds no key and no token: the server behind it checks each
 // step again. The drawings are on the canvas "Identity: Admin".
-import { root, make, draw, print, arrow, named, row, button, section, lead, date, ago, show, announce, guide, tip } from "/parts.js";
+import { root, make, draw, print, arrow, named, row, button, section, lead, date, ago, show, announce, guide, tip, reaching, pieces, ahead, day, dayWord } from "/parts.js";
 import { coming, closing, room } from "/doorway.js";
 import * as labs from "/labs.js";
 
@@ -73,7 +73,8 @@ function title(c) {
         case "passkey-added": return `${name} has a new passkey`;
         case "passkey-removed": return `${name}'s passkey was removed`;
         case "codes": return `${name} has new recovery codes`;
-        case "app": return c.after ? `${name} may use ${c.about}` : `${name} may not use ${c.about} any more`;
+        case "until": return c.until ? `${name} may use ${c.about} until ${date(c.until)}` : `${name} may use ${c.about} without an end`;
+        case "app": return c.how === "time" ? `${name}'s time with ${c.about} is over` : c.by === "person" && !c.after ? `${name} gave up ${c.about}` : c.after ? `${name} may use ${c.about}` : `${name} may not use ${c.about} any more`;
         case "started-over": return `${name}'s account was started over`;
         case "protected": return `${name}'s account was protected`;
         case "signed-out": return `${name} was signed out everywhere`;
@@ -85,7 +86,7 @@ function title(c) {
 const strange = c => c.mine === "no" ? `${who(c)} says that this was somebody else` : c.by === "unknown" ? "Identity did not record who did this" : c.newDevice ? `From a device that is new for ${who(c)}` : c.newAddress ? `From a network address that is new for ${who(c)}` : "";
 const change = c => make("li", {}, make("a", { href: "#change=" + c.id }, !c.seen && make("span", { class: "new", role: "img", "aria-label": "New" }),
     make("div", {}, make("strong", {}, title(c)),
-        make("span", { class: "soft" }, when(c.at), c.about && c.kind.startsWith("passkey") ? `: ${c.about}` : "", { admin: ", in this app", server: ", with a command on the server" }[c.by] ?? "", c.before && c.after && c.kind !== "app" ? `. ${c.before} is now ${c.after}` : ""),
+        make("span", { class: "soft" }, when(c.at), c.about && c.kind.startsWith("passkey") ? `: ${c.about}` : "", c.how === "time" ? ", as you had set it" : { admin: ", in this app", server: ", with a command on the server" }[c.by] ?? "", c.before && c.after && c.kind !== "app" ? `. ${c.before} is now ${c.after}` : ""),
         !c.seen && strange(c) && make("span", { class: "odd" }, strange(c))), arrow()));
 
 // --- What needs the administrator ---------------------------------------------
@@ -136,7 +137,9 @@ function people() {
     const words = [...open.map(([p, n]) => `${p.first} ${n[1]}.`), odd.length === 1 ? `${who(odd[0])}'s account changed in an unusual way.` : odd.length ? `${some(odd.length, "unusual change")}.` : ""].filter(Boolean).slice(0, 3).join(" ");
     const lately = [...open.filter(([p]) => p.paused).map(([p]) => row(`${p.first}: ${some(p.tries, "wrong password")}`, when(p.triedAt), pressable("End the pause", async () => { await ask("unpause", { id: p.id }); notice = `${p.first} can try again now.`; await load(); }))), ...fresh().sort((x, y) => !!strange(y) - !!strange(x)).slice(0, 4).map(change)];
     const shown = all.people.find(p => p.setup) ?? all.people.at(-1);
+    const soon = endings();
     frame("", dim(count), count ? counted(count, "thing to look at", "things to look at") : "All is well", count ? words : "Nothing needs you.",
+        soon.length > 0 && section("Ends soon", lined(soon.map(endsSoon))),
         make("section", {}, make("div", { class: "head" }, make("h2", {}, "People"), make("a", { href: "#add", class: "main fit" }, "Add a person")),
             lined(all.people.map(p => make("li", {}, make("a", { href: "#person=" + p.id }, marked(p === shown && "people", small(p)), make("div", {}, make("strong", {}, p.name, p.you && make("span", { class: "you" }, " (you)")), make("span", { class: needs(p) ? "odd" : "soft" }, state(p))),
                 make("span", { class: "soft wide" }, list(uses(p))), arrow())))), make("a", { href: "#add", class: "main narrow" }, "Add a person")),
@@ -159,16 +162,17 @@ function oneChange(id) {
     const c = all.changes.find(one => one.id === id);
     if (!c) return missing();
     const odd = strange(c), name = who(c), fact = (what, value, about) => value && make("div", {}, make("dt", {}, what), make("dd", {}, value, about && make("span", { class: "odd" }, about)));
-    const did = c.by === "admin" ? `${all.people.find(p => p.id === c.admin)?.name ?? "An administrator"}, in this app` : c.by === "person" ? `${name}${WHERE[c.where] ? `, in ${WHERE[c.where]}` : ""}` : c.by === "server" ? "A command on the server" : "Not known";
+    const did = c.by === "admin" ? `${all.people.find(p => p.id === c.admin)?.name ?? "An administrator"}, in this app` : c.by === "person" ? `${name}${WHERE[c.where] ? `, in ${WHERE[c.where]}` : ""}` : c.how === "time" ? "Identity itself, at the time that was set" : c.by === "server" ? "A command on the server" : "Not known";
     const waits = !c.seen && c.by !== "admin", there = all.people.find(p => p.id === c.person);
-    sheet(title(c), ["changes", "Changes"], null, title(c), [odd ? `${odd}. If you did not expect this, ask ${name} in person, or on a call that you start.` : c.by === "admin" ? "You or another administrator did this." : c.by === "server" ? "Somebody with access to the server itself did this." : `If you did not expect this, ask ${name} in person, or on a call that you start.`],
-        make("dl", {}, fact(c.kind === "app" ? "Before" : "Before", c.kind === "app" ? AS[c.before] : c.before), fact("Now", c.kind === "app" ? AS[c.after] : c.after), fact("Passkey", c.kind.startsWith("passkey") && (c.about || "Without a name")), fact("When", `${when(c.at)}${midnight(c.at) >= midnight(Date.now()) - 86400000 ? ` (${date(c.at)})` : ""}`),
+    sheet(title(c), ["changes", "Changes"], null, title(c), [odd ? `${odd}. If you did not expect this, ask ${name} in person, or on a call that you start.` : c.by === "admin" ? "You or another administrator did this." : c.how === "time" ? "An administrator had set this end. Nothing that was made in the app is deleted." : c.by === "server" ? "Somebody with access to the server itself did this." : `If you did not expect this, ask ${name} in person, or on a call that you start.`],
+        make("dl", {}, fact(c.kind === "app" ? "Before" : "Before", c.kind === "app" ? AS[c.before ?? ""] : c.before), fact("Now", c.kind === "app" ? AS[c.after ?? ""] : c.after), c.kind === "until" && [fact("Before", endOf(c.untilBefore)), fact("Now", endOf(c.until))], fact("Passkey", c.kind.startsWith("passkey") && (c.about || "Without a name")), fact("When", `${when(c.at)}${midnight(c.at) >= midnight(Date.now()) - 86400000 ? ` (${date(c.at)})` : ""}`),
             fact("Who and where", did), c.by === "person" && fact("Device", c.device || "Not known", c.newDevice && `New for ${name}`), c.by === "person" && fact("Network address", c.address || "No longer kept", c.newAddress && `New for ${name}`),
             c.by === "person" && fact(`How ${name} proved it`, HOW[c.how] ?? "Not known"), c.told > 0 && fact(`What ${name} says`, `${c.mine === "no" ? "It was somebody else" : "It was me"}, ${lower(when(c.told))}`), c.seen > 0 && c.by !== "admin" && fact("You looked at it", when(c.seen))),
         waits && pressable("I know about this", async () => { await ask("known", { change: c.id }); all = null; await load("changes"); }, "main"),
-        c.by !== "admin" && c.answer !== "protected" && there && !there.you && make("a", { href: "#protect=" + c.id, class: "quiet" }, `This was not ${name}`),
+        c.by !== "admin" && c.how !== "time" && c.answer !== "protected" && there && !there.you && make("a", { href: "#protect=" + c.id, class: "quiet" }, `This was not ${name}`),
         there?.you && waits && make("p", { class: "soft note" }, "Was this not you? Then open My account, change your password and sign out everywhere else."));
 }
+const endOf = at => at ? `Until ${until(at)}` : "No end date";
 const AS = { "": "No", user: "Yes", admin: "Yes, and administers it" };
 
 function protect(id) {
@@ -209,21 +213,78 @@ const separate = a => ["search-web", "dav-admin", "dav-connect-android", "mesh-c
 
 function choice(p, a, picked) {
     const name = `${a.name}-${p?.id ?? "new"}`, now = (p ? p.apps : picked)[a.name] ?? "";
-    const box = make("fieldset", { class: "choice" }, make("legend", { class: "said" }, a.title), [["", "No"], ["user", "Yes"], ["admin", "Admin"]].filter(([as]) => !as || a.roles[as]).map(([as, text]) => {
+    const box = make("fieldset", { class: a.roles.admin ? "choice" : "choice two" }, make("legend", { class: "said" }, a.title), [["", "No"], ["user", "Yes"], ["admin", "Admin"]].filter(([as]) => !as || a.roles[as]).map(([as, text]) => {
         const input = make("input", { type: "radio", name, value: as });
         input.checked = as === now;
         input.addEventListener("change", async event => {
             if (!p) return void (picked[a.name] = as);
             box.disabled = true;
-            await attempt({ currentTarget: box }, async () => { await ask("app", { id: p.id, app: a.name, as }); p.apps[a.name] = as; announce(`${a.title}: ${text}`); });
+            await attempt({ currentTarget: box }, async () => { await ask("app", { id: p.id, app: a.name, as }); p.apps[a.name] = as; delete p.until?.[a.name]; announce(`${a.title}: ${text}`); ending(); });
             box.disabled = false;
             if ((p.apps[a.name] ?? "") !== as) for (const other of box.querySelectorAll("input")) other.checked = other.value === (p.apps[a.name] ?? "");
             else event.target.focus();
         });
         return make("label", {}, input, text);
     }));
-    return row(a.title, a.about, box);
+    const line = make("li", {}, make("img", { src: `/icons/${a.name}.svg`, alt: "", width: 36, height: 36 }), make("div", {}, make("strong", {}, a.title)), box), place = make("div", { class: "ending" });
+    line.append(place);
+    // Somebody who administers an app has it without an end.
+    function ending() {
+        const as = p?.apps[a.name], end = p?.until?.[a.name]?.end;
+        place.replaceChildren(...!as ? [] : [make("span", { class: end ? "ends" : "soft" }, end ? `Until ${until(end)}` : "No end date"), as === "user" ? make("a", { href: `#until=${p.id}_${a.name}`, "aria-label": `${end ? "Change" : "Set"} the end for ${a.title}` }, end ? "Change" : "Set an end") : ""]);
+    }
+    ending();
+    return line;
 }
+
+// --- Until when ---------------------------------------------------------------
+
+const WEEK = 7 * 86400000;
+// What the field for a day and a time shows, in this browser's own time.
+const typed = at => { const local = new Date(at - new Date(at).getTimezoneOffset() * 60000); return local.toISOString().slice(0, 16); };
+function howLong(where) {
+    const [id, name] = (where ?? "").split("_"), p = all.people.find(one => one.id === id), a = all.apps.find(one => one.name === name);
+    if (!p || !a || p.apps[name] !== "user") return missing();
+    const has = p.until?.[name], now = Date.now(), tonight = new Date(now).setHours(24, 0, 0, 0), month = new Date(now).setDate(new Date(now).getDate() + 30);
+    const ways = [["", "Until I change it", "", 0, `Let ${p.first} keep ${a.title}`], ["today", "Today only", "Until midnight", tonight, `Give ${p.first} today`], ["week", "One week", `Until ${until(now + WEEK)}`, now + WEEK, `Give ${p.first} one week`],
+        ["month", "30 days", `Until ${until(month)}`, month, `Give ${p.first} 30 days`], ["other", "Another day and time", "You choose it", has?.end ?? now + WEEK, "Save this end"]];
+    let picked = has ? "other" : "week";
+    const field = make("input", { type: "datetime-local", min: typed(now + 120000), max: typed(now + 730 * 86400000), required: "" }), other = make("label", { class: "field" }, "It ends on", field);
+    field.value = typed(ways[4][3]);
+    const art = make("div", {}), press = make("button", { type: "submit", class: "main" }), chosen = () => picked === "other" ? new Date(field.value).getTime() || 0 : ways.find(([way]) => way === picked)[3];
+    const shown = () => {
+        const end = chosen(), begin = has?.begin ?? now;
+        art.replaceChildren(reaching({ title: a.title, icon: a.name }, a.learns ?? [], end > now ? pieces(begin, end) : undefined));
+        press.textContent = ways.find(([way]) => way === picked)[4];
+        other.hidden = field.disabled = picked !== "other";
+    };
+    const form = make("form", {}, make("fieldset", { class: "ways" }, make("legend", { class: "said" }, "How long"), ways.map(([way, text, about]) => {
+        const input = make("input", { type: "radio", name: "way", value: way });
+        input.checked = way === picked;
+        input.addEventListener("change", () => { picked = way; shown(); });
+        return make("label", {}, input, make("span", {}, make("strong", {}, text), about && make("span", { class: "soft" }, about)));
+    })), other, make("p", { class: "lead" }, `Then Identity ends it by itself and signs ${p.first} out of ${a.title}. Nothing that ${p.first} made is deleted.`), press);
+    field.addEventListener("input", shown);
+    form.addEventListener("submit", event => {
+        event.preventDefault();
+        attempt({ currentTarget: press }, async () => {
+            const end = chosen();
+            if (!end && picked !== "") throw Error("request"); // Never by accident without an end.
+            await ask("until", { id, app: name, until: end });
+            await load("person=" + id);
+            announce(end ? `${a.title} ends on ${until(end)}` : `${a.title} has no end`);
+        });
+    });
+    shown();
+    sheet("How long", ["person=" + id, "Cancel"], art, `How long may ${p.first} use ${a.title}?`, [], form);
+}
+// Shown in the last three days, unless the time was that short from the beginning or an administrator said to let it end.
+const endings = () => all.people.flatMap(p => Object.entries(p.until ?? {}).map(([name, end]) => ({ p, a: all.apps.find(a => a.name === name), ...end })))
+    .filter(({ a, begin, end, let: let_ }) => a && !let_ && end - Date.now() < 3 * 86400000 && end - begin > 3 * 86400000).sort((x, y) => x.end - y.end);
+const endsSoon = ({ p, a, end }) => make("li", { class: "soon" }, make("img", { src: `/icons/${a.name}.svg`, alt: "", width: 44, height: 44 }), make("div", {}, make("strong", {}, `${p.first}, GoreeCloud ${a.title}`),
+    make("span", { class: "ends" }, `Ends ${ahead(end) < 2 ? dayWord(end) : `on ${day(end)}`} at ${clock.format(end)}`),
+    make("div", { class: "both" }, pressable("One more week", async () => { await ask("until", { id: p.id, app: a.name, until: end + WEEK }); notice = `${p.first} may use ${a.title} until ${until(end + WEEK)}.`; await load(); }),
+        pressable("Let it end", async () => { await ask("let-end", { id: p.id, app: a.name }); notice = `${a.title} ends for ${p.first} on ${until(end)}.`; await load(); }))));
 
 function add() {
     sheet("Add a person", ["", "Cancel"], null, "Add a person", ["Only you can do this. Nobody can sign up alone."], personForm("Create the account"));
@@ -483,7 +544,7 @@ function route() {
     if (!all) return;
     if (handed) return handOver(); // The password is shown only once, so nothing takes it away by accident.
     const [at, id] = location.hash.slice(1).split("=");
-    ({ "": people, changes, apps, health, settings, labs: lab, add, tips, setup: () => setup(id), change: () => oneChange(id), protect: () => protect(id), person: () => person(id), over: () => over(id) }[at] ?? missing)();
+    ({ "": people, changes, apps, health, settings, labs: lab, add, tips, setup: () => setup(id), change: () => oneChange(id), protect: () => protect(id), person: () => person(id), until: () => howLong(id), over: () => over(id) }[at] ?? missing)();
 }
 async function load(to) {
     const first = !all && !handed;

@@ -43,6 +43,7 @@ const (
 	newPassword, passkeyAdded, passkeyRemoved = "password", "passkey-added", "passkey-removed"
 	newCodes, appChanged, startedOver         = "codes", "app", "started-over"
 	protected, signedOut, unpaused, deleted   = "protected", "signed-out", "unpaused", "deleted"
+	endChanged                                = "until"
 )
 
 // Who made it.
@@ -62,6 +63,9 @@ type change struct {
 	After  string   `json:"after,omitempty"`
 	About  string   `json:"about,omitempty"` // The passkey or the app.
 	Was    []string `json:"was,omitempty"`   // First and last name before.
+	// When somebody's time with an app ends, in milliseconds. Nothing: it has no end.
+	Until       int64 `json:"until,omitempty"`
+	UntilBefore int64 `json:"untilBefore,omitempty"`
 
 	Where      string `json:"where,omitempty"`
 	Device     string `json:"device,omitempty"`
