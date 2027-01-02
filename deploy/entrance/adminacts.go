@@ -90,6 +90,10 @@ func (a *admin) show(ctx context.Context, h *human, you string) (*shown, error) 
 		if len(app.Roles) == 0 {
 			continue
 		}
+		// An app that registers itself may not be here.
+		if _, err := a.client(ctx, app.Client); errors.Is(err, errGone) {
+			continue
+		}
 		_, held, err := a.rolesOf(ctx, h.ID, app)
 		if err != nil {
 			return nil, err
@@ -137,6 +141,10 @@ func byName(roles []map[string]any) map[string]map[string]any {
 }
 
 func (a *admin) everything(ctx context.Context, s *sittingHere) (any, error) {
+	// An app can have come or gone since the last look.
+	a.mu.Lock()
+	clear(a.clients)
+	a.mu.Unlock()
 	people, err := a.look(ctx)
 	if err != nil {
 		return nil, err
