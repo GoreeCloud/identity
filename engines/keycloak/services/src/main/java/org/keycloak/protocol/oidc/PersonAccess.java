@@ -8,6 +8,9 @@ import org.keycloak.models.UserModel;
 
 /** A grant is local to exactly one client. Group and composite roles do not opt a person in. */
 public final class PersonAccess {
+    /** What a person without the app sees, if the theme has this page. */
+    static final String PAGE = "no-app.ftl";
+
     private PersonAccess() {}
 
     public static boolean allowed(ClientModel client, UserModel user) {
