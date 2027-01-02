@@ -4,6 +4,7 @@ import { root, make, draw, print, arrow, named, row, button, section, lead, date
 import { portrait, placing } from "./photo.js";
 import { meeting, resting } from "./moves.js";
 import * as labs from "./labs.js";
+import * as lens from "./lens.js";
 
 const CLIENT = "identity-account", HOME = location.origin + "/account/", KEPT = "identity-account-pending", MET = "identity-account-met";
 // What somebody can try in this version, see labs.js.
@@ -111,7 +112,7 @@ function home() {
             s.here ? "This browser" + (s.apps.length ? `. ${s.apps.join(" and ")} ${s.apps.length > 1 ? "are" : "is"} open.` : "") : (s.apps.length ? s.apps.join(", ") + ". " : "") + ago(s.used),
             s.here ? marked(me.sessions.length === 1 && "session", make("span", { class: "now" }, "Now")) : marked(s === me.sessions.findLast(one => !one.here) && "session", button("Sign out", event => attempt(event, async () => { await ask("sign-out", { id: s.id }); notice = `Signed out: ${s.title}.`; await load(); }), "text", `Sign out ${s.title}`))))),
             me.sessions.some(s => !s.here) && button("Sign out everywhere else", event => attempt(event, async () => { await ask("sign-out-others", {}); notice = "Every other device is signed out."; await load(); }), "link")),
-        me.apps.length > 0 && section("Your apps", appList()));
+        me.apps.length > 0 && section("Your apps", appList(), make("p", { class: "knowing-link" }, make("a", { href: "#apps" }, "What they know about you"))));
     greeted();
     if (notice) announce(notice);
     notice = "";
@@ -246,6 +247,46 @@ function place() {
     root.className = "place";
 }
 
+// --- What an app knows ---------------------------------------------------------
+
+const told = () => { const words = notice; notice = ""; return words; };
+const myApps = () => lens.apps({ me, brand, notice: told() });
+// What has just changed shows up only in a new token.
+async function anew(words) {
+    tokens.until = 0;
+    notice = words;
+    await load();
+}
+async function knows(client) {
+    const app = me.apps.find(one => one.client === client);
+    if (!app) return void history.replaceState(null, "", HOME + "#apps"), myApps();
+    // The newest entry says since when. Without the record, the page says only that it was given.
+    const given = !app.chosen ? null : await ask("changes").then(({ changes }) => changes.find(c => c.kind === "app" && c.about === app.title), () => null);
+    if (location.hash !== "#app=" + client) return;
+    lens.knows({ me, app, given: given?.after ? given : null, brand, notice: told(), signOut: event => attempt(event, async () => {
+        await ask("sign-out-app", { id: client });
+        await anew(`You are signed out of ${app.title} everywhere. A browser that is still signed in to Identity can open it again.`);
+    }) });
+}
+function giveUp(client) {
+    const app = me.apps.find(one => one.client === client);
+    if (!app?.yours) return void history.replaceState(null, "", HOME + "#apps"), myApps();
+    lens.giving({ app, brand, giveUp: event => attempt(event, async () => {
+        let everywhere = false;
+        try { ({ everywhere } = await ask("give-up", { id: client })); } catch (error) {
+            // Identity first wants to see that it is still the same person.
+            if (error.message === "sign-in-again") return leave({ prompt: "login", max_age: "0" }, "give-up=" + client);
+            if (error.message === "sign-in") throw error;
+            // Whether it is gone is only certain after looking again.
+            tokens.until = 0;
+            me = await ask("me");
+            if (me.apps.some(one => one.client === client)) { notice = `${app.title} could not be given up. Nothing has changed.`; return void (location.hash = "app=" + client); }
+        }
+        history.replaceState(null, "", HOME + "#apps");
+        await anew(`You gave up ${app.title}.` + (everywhere || app.lasts ? "" : " On some devices it can take a few minutes until it closes."));
+    }) });
+}
+
 const mail = (subject, body) => `mailto:${me.contact}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 function settings() {
     const line = (title, about, href, outside, news) => make("li", {}, make("a", { href, target: outside ? "_blank" : undefined, rel: outside ? "noopener noreferrer" : undefined },
@@ -280,6 +321,9 @@ function route() {
     else if (at === "profile") profile();
     else if (at === "labs") lab();
     else if (at === "photo") place();
+    else if (at === "apps") myApps();
+    else if (at.startsWith("app=")) knows(at.slice(4)).catch(failed);
+    else if (at.startsWith("give-up=")) giveUp(at.slice(8));
     else if (at === "tips") tips();
     else if (at === "setup" || at.startsWith("setup=")) setup(at.slice(6));
     else if (at === "ready" || at.startsWith("ready=")) ready(at.slice(6));
@@ -301,7 +345,7 @@ async function begin() {
     sessionStorage.removeItem(KEPT);
     if (!back.has("code") && !back.has("error")) return leave({}, location.hash.slice(1));
     const mine = kept && back.get("state") === kept.state && Date.now() - kept.at < 45 * 60000, then = mine ? kept.then : "";
-    history.replaceState(null, "", HOME + (/^(settings|profile|labs|tips|remove=.*|(setup|ready)(=[a-z0-9-]+)?)$/.test(then) ? "#" + then : ""));
+    history.replaceState(null, "", HOME + (/^(settings|profile|labs|tips|apps|remove=.*|(app|give-up)=[a-z0-9-]+|(setup|ready)(=[a-z0-9-]+)?)$/.test(then) ? "#" + then : ""));
     if (!mine || back.has("error")) return signedOut();
     await trade({ grant_type: "authorization_code", code: back.get("code"), redirect_uri: HOME, code_verifier: kept.verifier });
     if (back.get("kc_action_status") === "success") notice = { added: "Your new passkey works from now on.", codes: "Your new codes are ready. The old ones no longer work.", password: "Your password is changed." }[then] ?? "";

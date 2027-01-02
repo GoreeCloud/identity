@@ -73,7 +73,7 @@ function title(c) {
         case "passkey-added": return `${name} has a new passkey`;
         case "passkey-removed": return `${name}'s passkey was removed`;
         case "codes": return `${name} has new recovery codes`;
-        case "app": return c.after ? `${name} may use ${c.about}` : `${name} may not use ${c.about} any more`;
+        case "app": return c.by === "person" && !c.after ? `${name} gave up ${c.about}` : c.after ? `${name} may use ${c.about}` : `${name} may not use ${c.about} any more`;
         case "started-over": return `${name}'s account was started over`;
         case "protected": return `${name}'s account was protected`;
         case "signed-out": return `${name} was signed out everywhere`;

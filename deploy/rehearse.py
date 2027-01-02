@@ -971,6 +971,101 @@ def check_own_changes(web, on, owner, word, codes):
     passed("the phone app shows a person's own changes; Not me removes the passkey, signs out every other device and tells the administrator")
 
 
+class AppSignIn:
+    """What an app does: it signs in through the browser, renews, and asks Identity who somebody is."""
+
+    def __init__(self, web, on, client, back, like, scope="openid"):
+        self.web, self.on, self.client, self.back, self.like, self.scope, self.held = web, on, client, back, like, scope, {}
+
+    def trade(self, **form):
+        status, _, body = self.web.ask(AT + "/protocol/openid-connect/token", "POST", urllib.parse.urlencode({"client_id": self.client, **form}), {"Content-Type": "application/x-www-form-urlencoded"})
+        self.held = json.loads(body) if status == 200 else self.held
+        return status
+
+    def sign_in(self):
+        verifier, name = secrets.token_urlsafe(48), "signs in to " + self.client
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        self.on.ask("open", name, like=self.like, catches=self.back)
+        self.on.visit(name, AT + "/protocol/openid-connect/auth?" + urllib.parse.urlencode({"client_id": self.client, "response_type": "code", "scope": self.scope, "redirect_uri": self.back,
+                                                                                           "code_challenge": challenge, "code_challenge_method": "S256", "nonce": "made-up"}))
+        landed = self.on.ask("wait", name).get("landed", "")
+        self.on.leave(name)
+        code = urllib.parse.parse_qs(urllib.parse.urlsplit(landed).query).get("code")
+        assert code, (self.client, "got no code", landed.split("?")[0])
+        assert self.trade(grant_type="authorization_code", redirect_uri=self.back, code_verifier=verifier, code=code[0]) == 200
+        return self
+
+    def renew(self):
+        return self.trade(grant_type="refresh_token", refresh_token=self.held["refresh_token"])
+
+    def known(self):
+        return self.web.ask(AT + "/protocol/openid-connect/userinfo", headers={"Authorization": "Bearer " + self.held["access_token"]})[0]
+
+
+def check_lens(web, on, who):
+    """A person sees what an app knows, signs out of that app alone, and gives it up."""
+    mine, drive, search = MyAccount(web, on), identity.approved_apps()["drive"], identity.approved_apps()["search"]
+    client, phone = identity.people_client(drive), identity.phone_parts(drive)[0]
+    tool("connect", "drive", "--host", DRIVE, "--yes")
+    tool("allow", "alex", "drive")
+    settle()
+    page = AppSignIn(web, on, client, f"https://{DRIVE}{drive['clients'][client]['callback']}", who).sign_in()
+    app = AppSignIn(web, on, phone, f"{drive['clients'][phone]['package']}:{drive['clients'][phone]['callback']}", who, "openid offline_access").sign_in()
+    assert (page.known(), app.known(), app.renew()) == (200, 200, 200)
+
+    assert "Learns your name, username and email address" in mine.open(who, "Each one learns only what it needs", "apps", "/account/#apps")
+    text = mine.open(who, "What Drive knows about you", "knows", "/account/#app=" + client)
+    assert all(part in text for part in ("Drive learns", "alex@example.invalid", "Drive never learns", "No app ever gets these", "Keep you signed in on your phone", "Open Drive", "Give up Drive", "Given ")), text
+    # What the page says is what the app gets.
+    told = json.loads(web.ask(AT + "/protocol/openid-connect/userinfo", headers={"Authorization": "Bearer " + page.held["access_token"]})[2])
+    assert {*told} - {"sub", "roles"} == {"name", "preferred_username", "email"}, sorted(told)
+    passed("a person sees what an app knows, and the app gets exactly that")
+
+    mine.press(who, "Sign out of Drive everywhere")
+    mine.shows(who, "You are signed out of Drive everywhere.", "signed out of one")
+    assert page.known() == 401 and page.renew() == 400 and app.known() == 401 and app.renew() == 400, "Drive is still signed in"
+    mine.open(who, "Where you are signed in")
+    on.visit(who)
+    on.on(who, SIGNED_IN)
+    page.sign_in()
+    app.sign_in()
+    assert (page.known(), app.renew()) == (200, 200), "Drive does not get back in"
+    passed("signing out of one app ends it on every device, and nothing else")
+
+    # This sign-in is old. First somebody has to show that it is the same person.
+    token = mine.token(who)
+    assert mine.call("give-up", token, {"id": client}) == (403, {"error": "sign-in-again"})
+    for other in (identity.ACCOUNT, identity.PHONE, phone, identity.people_client(search)):
+        assert mine.call("give-up", token, {"id": other})[0] == 404, other
+    assert mine.call("sign-out-app", token, {"id": identity.ACCOUNT})[0] == 404
+    assert "Your files stay there" in mine.open(who, "Give up GoreeCloud Drive?", "give up", "/account/#give-up=" + client)
+    mine.press(who, "Give it up")
+    on.on(who, PASSKEY_BUTTON)
+    on.press(who, PASSKEY_BUTTON)
+    mine.shows(who, "Give up GoreeCloud Drive?")
+    assert app.renew() == 200, "it was given up too early"
+    mine.press(who, "Give it up")
+    assert "GoreeCloud Drive" not in mine.shows(who, "You gave up Drive.", "given up")
+    assert page.known() == 401 and app.known() == 401 and app.renew() == 400, "Drive is still signed in"
+    says = re.search(r"^alex: .*; GoreeCloud Drive: ([\w ]+)", tool("people"), re.M)
+    assert says and says[1] == "no", tool("people")
+    status, answer = mine.call("changes", mine.token(who))
+    newest = answer["changes"][0]
+    assert status == 200 and (newest["kind"], newest["by"], newest["about"], newest.get("asks")) == ("app", "person", "Drive", None), newest
+    assert mine.call("give-up", mine.token(who), {"id": client})[0] == 404, "it was given up twice"
+    passed("a person gives an app up alone, after a fresh sign-in; it closes at once and the record says who did it")
+
+    # Somebody who looks after Drive keeps it, so that it never has nobody.
+    tool("allow", "alex", "drive", "--admin")
+    token = mine.token(who)
+    shown, = [a for a in mine.call("me", token)[1]["apps"] if a["client"] == client]
+    assert not shown["yours"] and mine.call("give-up", token, {"id": client})[0] == 404, shown
+    assert "Give up Drive" not in mine.open(who, "What Drive knows about you", None, "/account/#app=" + client)
+    passed("somebody who looks after an app cannot give it up by accident")
+    tool("disconnect", "drive", "--yes")
+    settle()
+
+
 def drawn_picture(path):
     """A made-up picture with a note about where it was taken, as a phone would leave one."""
     def part(kind, data):
@@ -1977,6 +2072,8 @@ def people(web, on, install, restart_docker, shield):
     tool("remove-device", "alex", "borrowed phone")
     fresh_allowance()
     check_own_changes(web, on, "new phone", word, codes)
+    fresh_allowance()
+    check_lens(web, on, "new phone")
     fresh_allowance()
     check_photo(web, on, "new phone", web.folder)
     placed = int(next(identity.state("photos").glob("*.jpg")).stat().st_mtime * 1000)

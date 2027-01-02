@@ -114,6 +114,9 @@ Every person looks after their own account at `/account/`. **"One you. Every app
 | See passkeys, the number of recovery codes left, signed-in devices and own apps | Only with the person's own sign-in. The page keeps it in memory for 5 minutes at a time |
 | Change the password, add a passkey, make new recovery codes | On Identity's own pages, with a recent sign-in |
 | Sign out one other device, or all of them | Works for the person's own devices only |
+| See what each app learns and may do | The page says what the approved record says. A test compares the two |
+| Sign out of one app on every device | Nothing else is signed out |
+| Give up an app | Only the own access, with a sign-in of the last 5 minutes. **Only an administrator can give it back.** Somebody who administers the app cannot give it up |
 | Remove a passkey | Needs a sign-in of the last 5 minutes, signs out every other device, and **never removes the last way in** |
 
 - **Three tips** show at the things that they explain, once nothing is missing any more. "No more tips" ends them. Settings, Support shows them again, and also the steps of the first sign-in. The browser remembers which tip came last, under a name that says nothing about the person.
@@ -123,6 +126,8 @@ Every person looks after their own account at `/account/`. **"One you. Every app
 - **"It was me" and "Not me":** a person is asked about new changes for 7 days, but not about the first day of a new account unless a new device was used. "Not me" needs a sign-in of the last 5 minutes. It removes the passkey if one was added, signs out every other device and phone, and the administrator has to look at the change again. Nobody can take it back.
 - **A profile photo** (`/account/api/photo`) lies in `state/photos` under the person's permanent ID, readable only for the account that runs Identity. Only that person gets it, with a token that Identity accepts at that moment. The server takes one square JPEG of 512 by 512 pixels and at most 512 KB, and draws it anew. So the place where it was taken, other hidden details and files that only pretend to be a picture are gone. A backup holds the photos in `photos.tar`, and `restore` brings them back. A photo goes with its account, at the latest an hour later.
 - **The phone app** signs in as `identity-android`, a record of its own beside My account's. It has no key, stays signed in, and its token may do exactly what My account's may. `update-rules` adds it to an older installation; `check` reports a change to it.
+- **What an app knows:** the five lines of the print stand for photo, name, username, email address and password. Those that the app learns run on into its icon. An app behind the [sign-in gate](../gate/README.md) keeps its own sign-in for up to 8 hours, so the page offers no button for signing out of it and says so before somebody gives it up.
+- **Giving up an app** goes through the record of changes, which takes the person's own role away and writes down who did it. So it exists only while the admin app is switched on, and the administrator sees it as new. What the person made in the app stays there.
 - **The entrance refuses every other route to removing a sign-in method**, also for apps. An app may start only three extra steps at a sign-in: a new password, a new passkey or new codes.
 - **An app appears only for people who may use it, or who have used it.** `connect` and `disconnect` keep the list up to date.
 - `contact EMAIL` sets who gets a problem report. Only people with an account see that address. Without one, the page tells people to ask you. The report opens in the person's own mail app, and nothing is sent by itself.

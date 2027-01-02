@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -81,25 +82,28 @@ func (r *record) tell(person, id, mine string) error {
 	return r.write(line{Told: id, At: r.now().UnixMilli(), Answer: mine})
 }
 
-// clientOf reads which client a token was made for. Only Identity's answer makes that true.
-func clientOf(token string) string {
+// ticket is what a token says about itself. Only Identity's answer makes that true.
+type ticket struct {
+	Client   string `json:"azp"`
+	Sitting  string `json:"sid"`
+	SignedIn int64  `json:"auth_time"`
+}
+
+func inside(token string) (claims ticket, ok bool) {
 	parts := strings.Split(token, ".")
 	if len(token) > 8192 || len(parts) != 3 {
-		return ""
-	}
-	var claims struct {
-		Client string `json:"azp"`
+		return claims, false
 	}
 	body, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil || json.Unmarshal(body, &claims) != nil {
-		return ""
+		return claims, false
 	}
-	return claims.Client
+	return claims, true
 }
 
 // owner asks Identity whose token this is. Another app's token is not enough.
 func (a *admin) owner(ctx context.Context, token string) (string, error) {
-	if !slices.Contains(ownClients, clientOf(token)) {
+	if claims, ok := inside(token); !ok || !slices.Contains(ownClients, claims.Client) {
 		return "", errSignIn
 	}
 	var who struct {
@@ -128,26 +132,95 @@ func (a *admin) ownDoor(inside []netip.Prefix) http.Handler {
 		var wanted struct {
 			ID   string `json:"id"`
 			Mine string `json:"mine"`
+			Give string `json:"give"` // The app that the person gives up.
 		}
 		decoder := json.NewDecoder(io.LimitReader(r.Body, 1024))
 		decoder.DisallowUnknownFields()
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if r.Method != http.MethodPost || !ok || decoder.Decode(&wanted) != nil || (wanted.ID == "") != (wanted.Mine == "") ||
-			wanted.ID != "" && (!plainID.MatchString(wanted.ID) || wanted.Mine != "yes" && wanted.Mine != "no") {
+			wanted.ID != "" && (!plainID.MatchString(wanted.ID) || wanted.Mine != "yes" && wanted.Mine != "no") ||
+			wanted.Give != "" && (wanted.ID != "" || !plainID.MatchString(wanted.Give)) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		answer, err := a.ownAnswer(r.Context(), token, wanted.ID, wanted.Mine)
+		var answer any
+		var err error
+		if wanted.Give != "" {
+			err = a.givenUp(r.Context(), token, wanted.Give)
+		} else {
+			answer, err = a.ownAnswer(r.Context(), token, wanted.ID, wanted.Mine)
+		}
 		if err != nil {
 			var no refusal
 			if !errors.As(err, &no) {
 				no = errIdentity
+			}
+			if no == errAgain {
+				// "Forbidden" already says that somebody asks from elsewhere.
+				no.status = http.StatusPreconditionRequired
 			}
 			w.WriteHeader(no.status)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(answer)
+	})
+}
+
+// givenUp takes one app away from the person whose token this is, and from nobody else.
+func (a *admin) givenUp(ctx context.Context, token, client string) error {
+	person, err := a.owner(ctx, token)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(a.apps, func(one offered) bool { return one.Client == client && len(one.Roles) > 0 })
+	if i < 0 {
+		return errGone
+	}
+	// Whoever holds this phone for a moment must not be able to do that.
+	claims, _ := inside(token)
+	if a.now().Sub(time.Unix(claims.SignedIn, 0)) > freshFor {
+		return errAgain
+	}
+	// What is older gets into the record first.
+	if _, err := a.look(ctx); err != nil {
+		return errIdentity
+	}
+	if a.record.ready() != nil {
+		return errNoRecord
+	}
+	app := a.apps[i]
+	at, holds, err := a.rolesOf(ctx, person, app)
+	if err != nil {
+		return err
+	}
+	role := holds[app.Roles["user"]]
+	// Somebody who looks after an app keeps it. Otherwise nobody might be left to do that.
+	if role == nil || slices.ContainsFunc(slices.Collect(maps.Keys(holds)), func(name string) bool { return name != app.Roles["user"] }) {
+		return errGone
+	}
+	if err := a.engine.ask(ctx, http.MethodDelete, at, []any{role}, nil); err != nil {
+		return err
+	}
+	h, err := a.engine.human(ctx, person)
+	if err != nil {
+		return errHalf
+	}
+	device := a.record.devices(ctx, []string{claims.Sitting})[claims.Sitting]
+	logins, _ := a.engine.events(ctx, 0, person, "LOGIN")
+	return a.record.add(h, appChanged, "", func(c *change) {
+		c.By, c.About, c.Before, c.Where, c.Device = byPerson, app.Title, "user", claims.Client, device
+		c.How, _ = proven(logins, person, claims.Sitting, c.At)
+		for _, one := range logins {
+			if one.sitting() == claims.Sitting {
+				c.Address = one.Address
+			}
+		}
+		if k := a.record.memory.People[person]; k != nil {
+			c.NewDevice, c.NewAddress = fresh(k.Devices, c.Device, c.At), fresh(k.Addresses, network(c.Address), c.At)
+		}
+		// The administrator has not seen it yet. The person needs no question about it: it took a fresh sign-in.
+		c.Seen, c.Told, c.Mine = 0, c.At, "yes"
 	})
 }
 
@@ -191,10 +264,22 @@ func (a *admin) ownAnswer(ctx context.Context, token, id, mine string) (any, err
 
 // changes asks the record, with the person's own token. Without the admin app nobody writes one.
 func (p *person) changes(id, mine string) ([]ownChange, error) {
+	found := []ownChange{}
+	text, err := p.askRecord(map[string]string{"id": id, "mine": mine})
+	if err == nil && json.Unmarshal(text, &found) != nil {
+		err = errIdentity
+	}
+	if err != nil {
+		return nil, err
+	}
+	return found, nil
+}
+
+func (p *person) askRecord(what map[string]string) ([]byte, error) {
 	if p.record == "" {
 		return nil, errGone
 	}
-	body, err := json.Marshal(map[string]string{"id": id, "mine": mine})
+	body, err := json.Marshal(what)
 	if err != nil {
 		return nil, errRequest
 	}
@@ -212,16 +297,18 @@ func (p *person) changes(id, mine string) ([]ownChange, error) {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
 		return nil, errSignIn
+	case http.StatusPreconditionRequired:
+		return nil, errAgain
 	case http.StatusNotFound:
 		return nil, errGone
 	default:
 		return nil, errIdentity
 	}
-	found := []ownChange{}
-	if json.NewDecoder(io.LimitReader(response.Body, maxAnswer)).Decode(&found) != nil {
+	text, err := io.ReadAll(io.LimitReader(response.Body, maxAnswer))
+	if err != nil {
 		return nil, errIdentity
 	}
-	return found, nil
+	return text, nil
 }
 
 // keyOf finds the passkey that a change is about. A change that the record knows only from

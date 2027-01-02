@@ -300,6 +300,10 @@ class Chosen(unittest.TestCase):
             self.assertFalse(identity.is_closed({"attributes": attributes}), attributes)
 
 
+# What else the records let a token say: whom it is for, the person's roles in the app itself, and which account it is.
+KNOWN_MAPPERS = {"oidc-audience-mapper", "oidc-usermodel-client-role-mapper", "oidc-hardcoded-claim-mapper", "oidc-usersessionmodel-note-mapper", "oidc-sub-mapper"}
+
+
 class Apps(unittest.TestCase):
     def setUp(self):
         self.apps = identity.approved_apps()
@@ -317,6 +321,36 @@ class Apps(unittest.TestCase):
             self.assertEqual(identity.app_state(self.live(name), name), (None if identity.only_programs(app) or identity.on_phone(app) or identity.outside(app) else "app.example.org", []))
             for scope in app["scopes"]:
                 self.assertTrue(any(how.get("service") == scope.split(".")[0] for other in self.apps.values() for how in other["clients"].values()) or (identity.outside(app) and scope in app["permissions"]), scope)
+
+    def test_people_are_told_exactly_what_an_app_learns(self):
+        """My account says it in the person's words. This compares it with the records that Identity gets."""
+        names = {"preferred_username": "username", "email": "email", "name": "name"}
+        for name, app in self.apps.items():
+            if identity.only_programs(app):
+                self.assertNotIn("can", app, "nobody signs in to it")
+                continue
+            told = set()
+            for client in self.live(name).answers["/clients"]:
+                if client["clientId"] in identity.program_parts(app):
+                    continue
+                scopes = {*client.get("defaultClientScopes", ()), *client.get("optionalClientScopes", ())}
+                self.assertFalse(scopes & {"profile", "email", "address", "phone"}, client["clientId"])
+                for mapper in client.get("protocolMappers", ()):
+                    if mapper["protocolMapper"] == "oidc-full-name-mapper":
+                        told.add("name")
+                    elif mapper["protocolMapper"] in ("oidc-usermodel-attribute-mapper", "oidc-usermodel-property-mapper"):
+                        told.add(names[mapper["config"]["claim.name"]])
+                    elif mapper["protocolMapper"] == "oidc-amr-mapper":
+                        self.assertIn("See how you signed in", [what for what, _ in app["can"]], name)
+                    else:
+                        self.assertIn(mapper["protocolMapper"], KNOWN_MAPPERS, name)
+            self.assertEqual(set(identity.learns(app)), told, name)
+            # The owner was told the same.
+            words = " ".join(app["may"])
+            for what, word in (("name", "the person's name"), ("username", "account name"), ("email", "email address")):
+                self.assertEqual(what in told, word in words, (name, what))
+            self.assertTrue(all(len(one) == 2 and one[0] and not one[0].endswith(".") for one in app["can"]), name)
+            self.assertEqual("roles" in app, bool(app.get("after")), "only an app that the owner gives can be given up")
 
     def test_an_upgrade_corrects_a_name_and_nothing_else(self):
         """Programs got names of their own after they had been connected on older installations."""

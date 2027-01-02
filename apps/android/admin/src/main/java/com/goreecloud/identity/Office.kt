@@ -99,7 +99,7 @@ internal fun title(kind: String, first: String, about: String = "", after: Strin
     "deleted" -> "$full’s account was deleted"
     else -> "$first’s account changed"
 }
-internal fun title(c: Moment) = title(c.kind, c.name.substringBefore(' '), c.about, c.after, c.name)
+internal fun title(c: Moment) = if (c.kind == "app" && c.by == "person" && c.after.isEmpty()) "${c.name.substringBefore(' ')} gave up ${c.about}" else title(c.kind, c.name.substringBefore(' '), c.about, c.after, c.name)
 internal fun strange(first: String, by: String, newDevice: Boolean, newAddress: Boolean, mine: String): String = when {
     mine == "no" -> "$first says that this was somebody else"
     by == "unknown" -> "Identity did not record who did this"

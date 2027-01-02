@@ -27,7 +27,7 @@ class WordsTest {
     }
     @Test fun changes() {
         assertEquals("A passkey was added: Pixel", title(change("passkey-added", about = "Pixel"))); assertEquals("Drive was opened for you", title(change("app", "admin", "Drive", after = "user")))
-        assertEquals("Drive was closed for you", title(change("app", "admin", "Drive", before = "user"))); assertEquals("by Alex", from(change("app", "admin")))
+        assertEquals("Drive was closed for you", title(change("app", "admin", "Drive", before = "user"))); assertEquals("by Alex", from(change("app", "admin"))); assertEquals("You gave up Drive", title(change("app", "person", "Drive", before = "user")))
         assertEquals("from a device that is new for you", from(change("password", new = true))); assertEquals("nobody knows from where", from(change("email", "unknown"))); assertEquals("Your account changed", title(change("something-later")))
     }
     @Test fun widgetsKeepPrivateThingsToThemselves() {

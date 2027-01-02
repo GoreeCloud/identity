@@ -58,10 +58,17 @@ var kinds = map[string]string{".html": "text/html; charset=utf-8", ".js": "text/
 type app struct {
 	Client string   `json:"client"`
 	Title  string   `json:"title"`
+	Name   string   `json:"name"` // The whole name.
 	About  string   `json:"about"`
 	Icon   string   `json:"icon"`
 	URL    string   `json:"url,omitempty"`
 	Roles  []string `json:"roles,omitempty"`
+	User   string   `json:"user,omitempty"` // The role of somebody who only uses it.
+	// What Identity tells it about a person, what it may do, and what is left when somebody gives it up.
+	Learns []string    `json:"learns"`
+	Can    [][2]string `json:"can"`
+	After  string      `json:"after"`
+	Lasts  bool        `json:"lasts"` // What is open stays open for hours, whatever Identity says.
 	// Phone: the app runs only on phones. OnPhone: clients of its phone app beside its page.
 	Phone   bool     `json:"phone,omitempty"`
 	OnPhone []string `json:"on_phone,omitempty"`
@@ -250,6 +257,10 @@ func (a *account) do(r *http.Request, action, visitor string) (any, error) {
 		return nil, who.ask(http.MethodDelete, "sessions/"+wanted.ID, nil)
 	case "sign-out-others":
 		return nil, who.ask(http.MethodDelete, "sessions", nil)
+	case "sign-out-app":
+		return nil, who.signOutOf(wanted.ID)
+	case "give-up":
+		return who.giveUp(wanted.ID)
 	case "remove-passkey":
 		return nil, who.removePasskey(wanted.ID)
 	case "remove-photo":
@@ -503,6 +514,55 @@ type myApp struct {
 	About string `json:"about"`
 	Icon  string `json:"icon"`
 	URL   string `json:"url,omitempty"`
+
+	Client string      `json:"client"`
+	Name   string      `json:"name"`
+	Learns []string    `json:"learns"`
+	Can    [][2]string `json:"can"`
+	After  string      `json:"after,omitempty"`
+	Open   bool        `json:"open"`   // Signed in somewhere.
+	Lasts  bool        `json:"lasts"`  // See app.
+	Chosen bool        `json:"chosen"` // The person who runs this GoreeCloud gave it.
+	Yours  bool        `json:"yours"`  // The person may give it up alone.
+}
+
+// holds says whether the person uses this app, and whether as somebody who looks after it.
+func (p *person) holds(one *app) (any, more bool) {
+	for _, role := range p.claims.Access[one.Client].Roles {
+		if slices.Contains(one.Roles, role) {
+			any, more = true, more || role != one.User
+		}
+	}
+	return any, more
+}
+
+// signOutOf ends one app's sign-ins on every device. Other apps and this page stay signed in.
+func (p *person) signOutOf(client string) error {
+	one, _ := p.find(client)
+	if one == nil || one.Client != client || client == phoneClient {
+		return errGone
+	}
+	for _, each := range append([]string{client}, one.OnPhone...) {
+		if err := p.ask(http.MethodDelete, "sessions/apps/"+each, nil); err != nil && !errors.Is(err, errGone) {
+			return err
+		}
+	}
+	return nil
+}
+
+// giveUp takes the person's own access to an app away. Only the person who runs this
+// GoreeCloud can give it back, so it needs a fresh sign-in. Somebody who looks after
+// the app keeps it: nobody may be left to do that.
+func (p *person) giveUp(client string) (any, error) {
+	one, _ := p.find(client)
+	if one == nil || one.Client != client || len(one.Roles) == 0 {
+		return nil, errGone
+	}
+	if _, err := p.askRecord(map[string]string{"give": client}); err != nil {
+		return nil, err
+	}
+	// The access is gone. Identity lets nobody in any more, and an app that is still open stops within minutes.
+	return map[string]bool{"everywhere": p.signOutOf(client) == nil}, nil
 }
 
 func (p *person) me() (any, error) {
@@ -525,12 +585,13 @@ func (p *person) me() (any, error) {
 	}
 	apps := []myApp{}
 	for _, one := range p.apps {
-		allowed := used[one.Client]
-		if len(one.Roles) > 0 {
-			allowed = slices.ContainsFunc(p.claims.Access[one.Client].Roles, func(role string) bool { return slices.Contains(one.Roles, role) })
+		allowed, chosen, more := used[one.Client], len(one.Roles) > 0, false
+		if chosen {
+			allowed, more = p.holds(&one)
 		}
 		if allowed {
-			apps = append(apps, myApp{one.Title, one.About, one.Icon, one.URL})
+			apps = append(apps, myApp{Title: one.Title, About: one.About, Icon: one.Icon, URL: one.URL, Client: one.Client, Name: one.Name, Learns: append([]string{}, one.Learns...), Can: append([][2]string{}, one.Can...),
+				After: one.After, Open: used[one.Client], Lasts: one.Lasts, Chosen: chosen, Yours: chosen && !more && p.record != ""})
 		}
 	}
 	return map[string]any{"username": profile.Username, "first": profile.First, "name": strings.TrimSpace(profile.First + " " + profile.Last), "email": profile.Email,

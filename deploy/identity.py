@@ -148,10 +148,20 @@ def shown_apps():
     for name, app in approved_apps().items():
         # An app that registers itself can come and go without this program. Only people who use it see it.
         if name in hosts or "registers_itself" in app:
-            listed.append({"client": people_client(app), "title": app["title"].removeprefix("GoreeCloud "), "about": app["about"], "icon": name,
+            listed.append({"client": people_client(app), "title": app["title"].removeprefix("GoreeCloud "), "name": app["title"], "about": app["about"], "icon": name,
+                           "learns": learns(app), "can": app["can"], "after": app.get("after", ""),
+                           # The gate in front of such an app keeps its own sign-in for up to 8 hours. Identity cannot end it.
+                           **({"lasts": True} if app["clients"][people_client(app)]["kind"] == "gate" else {}),
                            **({"url": f"https://{hosts[name]}/"} if hosts.get(name) else {"phone": True}), **({"on_phone": phone_parts(app)} if phone_parts(app) else {}),
-                           **({"roles": list(app["roles"].values())} if "roles" in app else {})})
+                           **({"roles": list(app["roles"].values()), "user": app["roles"]["user"]} if "roles" in app else {})})
     return listed
+
+
+def learns(app):
+    """What Identity tells this app about a person, beside which account it is. test_apps.py compares it with the records."""
+    told = app["clients"].values()
+    everything = any(how["kind"] in ("browser", "phone part") or how.get("name_and_email") for how in told)
+    return ["name", "username", "email"] if everything else ["username"] if any(how.get("account_name") for how in told) else []
 
 
 def admin_settings():
