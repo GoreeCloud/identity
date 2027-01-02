@@ -883,6 +883,14 @@ def other_services(app):
     return sorted({scope.split(".")[0] + "-api" for scope in app["scopes"] if scope not in local} - {how["service"] + "-api" for how in app["clients"].values() if how["kind"] == "api"})
 
 
+def borrowed(name):
+    """Permissions that this app uses and another app brings. They stay when this app goes. Contacts borrows one from DAV Connect."""
+    apps = approved_apps()
+    brought = {scope for other, app in apps.items() if other != name and not outside(app) for scope in app["scopes"]
+               if any(how["kind"] == "api" and how["service"] == scope.split(".")[0] for how in app["clients"].values())}
+    return brought & set(apps[name]["scopes"])
+
+
 def people_client(app):
     """The one client that people sign in to."""
     client, = [client for client, how in app["clients"].items() if how["kind"] in ("web", "browser", "phone", "gate", "assistant")]
@@ -1248,6 +1256,7 @@ def disconnect(args):
             fail("this app has no such program" + "".join(f". Programs: {', '.join(names)}" for names in [program_parts(app)] if names))
         # Its account in Identity goes with it. The app itself, and everyone who uses it, stay.
         app = {**app, "title": f"{app['title']} for the program {args.program}", "scopes": [], "clients": {args.program: app["clients"][args.program]}}
+    app = {**app, "scopes": [scope for scope in app["scopes"] if scope not in borrowed(args.app)]}
     clients = operator().get("/clients")
     if not any(c["clientId"] in app["clients"] for c in clients):
         fail(f"{app['title']} is not connected")
@@ -1697,6 +1706,22 @@ def note_second_factor(admin, record):
     return True
 
 
+def correct_names(admin):
+    """Give connected apps the names of the reviewed list, where nothing else of them differs. Returns whom it renamed.
+
+    A name is only for people to read. A later version can choose another one, and then it is no sign of trouble.
+    """
+    renamed = []
+    for name, app in approved_apps().items():
+        wrong = (app_state(admin, name) or (None, []))[1]
+        for client, how in app["clients"].items():
+            if client + ": name" in wrong:
+                live, = [c for c in admin.get("/clients") if c["clientId"] == client]
+                admin(f"/{SPACE}/clients/{live['id']}", method="PUT", payload={**live, "name": how.get("name", app["title"])}, expected=(204,))
+                renamed.append(client)
+    return renamed
+
+
 def update_rules(_=None):
     """Bring the simple settings of a running installation up to the approved rules."""
     record = rules()
@@ -1721,6 +1746,8 @@ def update_rules(_=None):
         if account_differences(admin):
             put_account(admin)
             wrong.append("My account")
+        if renamed := correct_names(admin):
+            wrong.append("the names of " + ", ".join(renamed))
         if settings().get("admin") and admin_differences(admin):
             library()
             put_admin(admin)

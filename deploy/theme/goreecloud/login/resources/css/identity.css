@@ -130,6 +130,15 @@ form + form, .main + form, .main + .quiet, form + .quiet { margin-top: 1rem; }
 .row { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.25rem 0 .75rem; }
 .small { flex: 1; min-height: 3rem; padding: 0 .5rem; border: 1.5px solid var(--edge); border-radius: .75rem; background: none; color: inherit; font: 600 .9375rem/1.4 var(--sans); cursor: pointer; }
 
+/* Somebody without this app. It comes last for a screen reader, and first for the eye. */
+.waiting { position: relative; order: -1; width: min(15.75rem, 34vh); margin: auto; }
+.waiting svg { display: block; width: 100%; }
+.waiting img { position: absolute; left: 72.1%; top: 74.6%; width: 26%; }
+.waits .brand { order: -2; }
+.waits .lead { margin-bottom: 0; }
+.waits .who + .main { margin-top: .875rem; }
+@media (prefers-color-scheme: dark) { .waiting img { filter: drop-shadow(0 0 1px #5d7f8b); } }
+
 /* The engine's own messages */
 #kc-error-message, #kc-info-message, #kc-logout-confirm { margin-top: .65rem; color: var(--soft); }
 #kc-error-message p + p, #kc-info-message p + p, #kc-logout-confirm form { margin-top: 1.5rem; }
@@ -155,10 +164,13 @@ form + form, .main + form, .main + .quiet, form + .quiet { margin-top: 1rem; }
     #kc-recovery-codes-list { font-size: .9375rem; line-height: 1.625rem; }
     .setup h1 { margin-top: 0; }
     .help { margin-top: 0; }
+    .waits .art { background-image: none; }
+    .waiting { --size: min(32vw, 51vh); --lit: #5ef2c0; --rest: #2b4650; position: fixed; left: calc(23.5vw - var(--size) / 2); top: calc(50vh - var(--size) * .548); width: var(--size); margin: 0; }
+    .waiting img { filter: drop-shadow(0 0 1px #5d7f8b); }
 }
 @media (forced-colors: active) { .arch { stroke: CanvasText; } .on, .there { fill: CanvasText; } .off { fill: GrayText; } .main, .group { border-color: ButtonText; } .main svg { stroke: ButtonText; } }
 @media print {
     body { display: block; background: #fff; color: #000; }
-    .art, .mark, .big, .step, .row, .intro, form { display: none !important; }
+    .art, .mark, .big, .step, .row, .intro, .waiting, form { display: none !important; }
     main { min-height: 0; justify-content: flex-start; }
 }

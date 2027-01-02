@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.13 |
+| Internal document revision | rev.14 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2027-01-01T20:15:08+00:00 |
+| Last edited | 2027-01-02T12:50:20+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -228,6 +228,32 @@ python3 identity.py connect dav-admin --host dav.example.org --keys FOLDER --yes
 - **Being signed in is not enough.** DAV's own settings on the server name the administrators. Nobody can change that from the page or from here.
 - **An address may have a port** from 1024 up, such as `dav.example.org:8443`, for a server that shares its name with others.
 
+## GoreeCloud Contacts
+
+The contacts app in a browser. People who keep contacts in DAV sign in here, and Contacts then makes a DAV password for itself. Connect GoreeCloud DAV Connect first, because that brings the server and the permission.
+
+```sh
+python3 identity.py connect contacts --host contacts.example.org --keys FOLDER --yes     # FOLDER holds contacts-web.json, the public key of the web app's server
+```
+
+- **Contacts learns** only which account signed in, as a number that stays the same. Name and email address are not given to it.
+- **The token** names only DAV, lasts 5 minutes, and allows only `dav.devices.manage`. It opens no calendar and no contact.
+- **DAV must allow it too.** Its settings name the apps that may bring such a token.
+- **`disconnect contacts` leaves the permission in place,** because DAV Connect brings it and still uses it.
+
+## GoreeCloud Work
+
+Projects, work items and the people who work on them, in a browser. Work signs people in by itself, with a key of its own.
+
+```sh
+python3 identity.py connect work --host work.example.org --keys FOLDER --yes     # FOLDER holds work-web.json, the public key of Work's server
+python3 identity.py allow casey work
+```
+
+- **Two doors.** Identity turns away everybody whom you did not allow. Work also lets in only people who have an account there, and its own guide says how to make one. `people --ids` shows the ID that it needs.
+- **Work learns** only which account signed in, as a number that stays the same. It gets no name and no email address, and no service accepts its token.
+- **Signing out of Identity does not end an open page in Work at once.** That session ends after 12 hours at the latest, or when Work stops letting the person in.
+
 ## GoreeCloud AI
 
 A person's chats, projects, files, agents and tasks, kept on your own GoreeCloud AI server and the same on every phone.
@@ -274,7 +300,7 @@ python3 identity.py people                    # shows who may use what
 
 ### When the app itself cannot tell
 
-Notify, GoreeCloud AI and GoreeShield do not know who may use them. For these, Identity itself turns people away. Their record carries a mark, and without the role `identityUse` of exactly that app, Identity refuses the sign-in, a code from before, the renewal on a phone and a service's check of a token. An unknown mark, or a missing role, lets nobody in.
+Notify, GoreeCloud AI, GoreeShield and Work leave it to Identity who may use them. For these, Identity itself turns people away. Their record carries a mark, and without the role `identityUse` of exactly that app, Identity refuses the sign-in, a code from before, the renewal on a phone and a service's check of a token. An unknown mark, or a missing role, lets nobody in.
 
 ```sh
 python3 identity.py restrict notify           # shows what would happen; --yes does it
@@ -282,9 +308,9 @@ python3 identity.py disallow casey notify
 ```
 
 - **From an older installation:** these apps were open to everyone with an account, and `check` says so until you run `restrict` for each one. Until then Identity Admin shows "No" for them, although everyone still gets in. Who has an account at that moment keeps the app and stays signed in. A new person does not have it.
-- **The app hears only "access denied".** What it then shows is up to the app.
+- **Somebody without the app** sees a page that says so, and whom to ask. Its button goes back to the app, which then hears only "access denied". What it shows is up to the app.
 - **The way back** is `restrict notify --undo --yes`. It opens the app to everyone again and forgets who was chosen. Do this before you go back to an older Identity: an older one ignores the mark and lets everybody in. `check` notices that too.
-- **Search, DAV Connect, DAV Admin and Mesh** keep lists of their own, and nothing changes for them.
+- **Search, DAV Connect, DAV Admin and Mesh** keep lists of their own, and nothing changes for them. Contacts goes by the list of DAV.
 
 ### Programs that use Drive
 
