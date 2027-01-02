@@ -205,7 +205,7 @@ async function person(id) {
     }
 }
 
-const separate = a => ["search-web", "dav-admin", "dav-connect-android", "mesh-claude"].includes(a.client);
+const separate = a => ["search-web", "dav-admin", "dav-connect-android", "mesh-claude", "aimesh-android"].includes(a.client);
 
 function choice(p, a, picked) {
     const name = `${a.name}-${p?.id ?? "new"}`, now = (p ? p.apps : picked)[a.name] ?? "";

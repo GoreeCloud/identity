@@ -271,5 +271,32 @@
         "stays": "about two weeks"
       }
     }
+  },
+  "aimesh": {
+    "title": "Mesh in GoreeCloud AI",
+    "about": "Lets your assistant look things up",
+    "may": [
+      "look things up through GoreeCloud Mesh, and change nothing",
+      "be used only by the one person whom Mesh's own settings name",
+      "stay signed in on the phone, until 30 days without use"
+    ],
+    "scopes": [
+      "aimesh.tools.read"
+    ],
+    "clients": {
+      "aimesh-api": {
+        "kind": "api",
+        "service": "aimesh"
+      },
+      "aimesh-android": {
+        "kind": "phone",
+        "package": "com.goreecloud.ai.preview.connected",
+        "callback": "/signed-in",
+        "account_name": false,
+        "scopes": [
+          "aimesh.tools.read"
+        ]
+      }
+    }
   }
 }

@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.12 |
+| Internal document revision | rev.13 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2026-12-30T14:31:38+00:00 |
+| Last edited | 2027-01-01T20:15:08+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -243,6 +243,18 @@ python3 identity.py connect ai --keys FOLDER --yes     # FOLDER holds ai-api.jso
 - **The phone app stays signed in** until it was not used for 30 days, or until the person ends it.
 - **The package name is the one of the development app.** When the app gets its final name, this record changes with it.
 - **After `disconnect`, what people saved stays on the AI server.** Remove it there.
+
+### GoreeCloud AI at Mesh
+
+The assistant can look things up through GoreeCloud Mesh. This is a record of its own, so a person can end it and keep the assistant.
+
+```sh
+python3 identity.py connect aimesh --keys FOLDER --yes     # FOLDER holds aimesh-api.json, the public key of Mesh's entrance for the app
+```
+
+- **It only reads.** The token names only that entrance, lasts 5 minutes, and allows only `aimesh.tools.read`. The entrance asks Identity about it each time.
+- **One person.** Identity lets everyone with an account sign in. Mesh's own settings name the one person who gets an answer.
+- **It shows the assistant's icon,** because the assistant is what the person allows here.
 
 ## An app for the people you choose
 
