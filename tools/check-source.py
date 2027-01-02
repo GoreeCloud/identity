@@ -101,8 +101,8 @@ adapted = {
     "keycloak.v2/login/webauthn-register.ftl": "6d14779fc5fedec2e22032520edc4df0f3b566fc17bea38acdd113c456ea5e26",
 }
 own = root / "deploy/theme/goreecloud/login"
-# This one is new. The engine has no page like it.
-made_here = {"opening.ftl"}
+# These are new. The engine has no page like them.
+made_here = {"opening.ftl", "no-app.ftl"}
 assert {path.name for path in own.glob("*.ftl")} == {name.rsplit("/", 1)[1] for name in adapted} | made_here
 for name, want in adapted.items():
     assert hashlib.sha256((theme / name).read_bytes()).hexdigest() == want, "compare with the engine's new " + name

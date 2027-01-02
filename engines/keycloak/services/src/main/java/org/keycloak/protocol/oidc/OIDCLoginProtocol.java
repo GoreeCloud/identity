@@ -38,6 +38,7 @@ import org.keycloak.events.Details;
 import org.keycloak.events.Errors;
 import org.keycloak.events.EventBuilder;
 import org.keycloak.events.EventType;
+import org.keycloak.forms.login.LoginFormsProvider;
 import org.keycloak.models.AuthenticatedClientSessionModel;
 import org.keycloak.models.ClientModel;
 import org.keycloak.models.ClientSessionContext;
@@ -71,6 +72,7 @@ import org.keycloak.services.managers.AuthenticationSessionManager;
 import org.keycloak.services.managers.ResourceAdminManager;
 import org.keycloak.services.messages.Messages;
 import org.keycloak.sessions.AuthenticationSessionModel;
+import org.keycloak.theme.Theme;
 import org.keycloak.util.TokenUtil;
 
 import org.jboss.logging.Logger;
@@ -229,7 +231,7 @@ public class OIDCLoginProtocol implements LoginProtocol {
     public Response authenticated(AuthenticationSessionModel authSession, UserSessionModel userSession, ClientSessionContext clientSessionCtx) {
         if (!PersonAccess.allowed(authSession.getClient(), userSession.getUser())) {
             event.error(Errors.ACCESS_DENIED);
-            return sendError(authSession, Error.CONSENT_DENIED, "Access to this application has not been granted.");
+            return notGranted(authSession, userSession);
         }
         // Authorization servers that enforce one-time use of request_uri values do so at the point of authorization,
         // not at the point of visiting the authorization endpoint (RFC 9126 §4).
@@ -422,6 +424,41 @@ public class OIDCLoginProtocol implements LoginProtocol {
         new AuthenticationSessionManager(session).removeTabIdInAuthenticationSession(realm, authSession);
 
         return buildRedirectUri(redirectUri, authSession, null, null, null, error);
+    }
+
+    /**
+     * GoreeCloud Identity: a person without the app sees a page that says so. Its button carries the same answer to the
+     * app that the app would get at once otherwise. The app gets it at once where nobody would see or could use a page:
+     * in a silent check, for a device that waits elsewhere, for an answer that is no address, and with a theme that has no such page.
+     */
+    private Response notGranted(AuthenticationSessionModel authSession, UserSessionModel userSession) {
+        String reason = "Access to this application has not been granted.";
+        if (!isOAuth2DeviceVerificationFlow(authSession)
+                && !TokenUtil.hasPrompt(authSession.getClientNote(OIDCLoginProtocol.PROMPT_PARAM), OIDCLoginProtocol.PROMPT_VALUE_NONE)
+                && hasPage(PersonAccess.PAGE)) {
+            setupResponseTypeAndMode(authSession.getClientNote(OIDCLoginProtocol.RESPONSE_TYPE_PARAM), authSession.getClientNote(OIDCLoginProtocol.RESPONSE_MODE_PARAM));
+            URI back = buildErrorRedirectUri(authSession.getRedirectUri(), authSession.getClientNote(OIDCLoginProtocol.STATE_PARAM), Error.CONSENT_DENIED, reason)
+                    .build().getLocation();
+            if (back != null) {
+                return session.getProvider(LoginFormsProvider.class)
+                        .setAuthenticationSession(authSession)
+                        .setUser(userSession.getUser())
+                        .setAttribute("backToApp", back.toString())
+                        .setAttribute("person", userSession.getUser().getUsername())
+                        .setStatus(Response.Status.FORBIDDEN)
+                        .createForm(PersonAccess.PAGE);
+            }
+        }
+        return sendError(authSession, Error.CONSENT_DENIED, reason);
+    }
+
+    private boolean hasPage(String name) {
+        try {
+            return session.theme().getTheme(Theme.Type.LOGIN).getTemplate(name) != null;
+        } catch (IOException e) {
+            logger.warnf(e, "The theme could not be read, so the app gets the answer at once");
+            return false;
+        }
     }
 
     private OIDCRedirectUriBuilder buildErrorRedirectUri(String redirect, String state, Error error, String errorMessage) {

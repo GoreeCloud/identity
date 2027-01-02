@@ -1469,19 +1469,36 @@ def check_chosen_people(web, on, device):
         status, _, body = web.ask(asset + "token", "POST", urllib.parse.urlencode({"client_id": app, **form}), {"Content-Type": "application/x-www-form-urlencoded"})
         return status, json.loads(body)
 
-    def sign_in(**more):
+    def begin(**more):
         on.visit(who, asset + "auth?" + urllib.parse.urlencode({"client_id": app, "response_type": "code", "scope": "openid offline_access notify.inbox.read", "redirect_uri": back,
                                                                 "state": "mine", "code_challenge": challenge, "code_challenge_method": "S256", **more}))
+
+    def answered():
         landed = urllib.parse.urlsplit(on.ask("wait", who)["landed"])
         answer = {n: v[0] for n, v in urllib.parse.parse_qs(landed.query).items()}
         assert f"{landed.scheme}://{landed.netloc}{landed.path}" == back and answer["state"] == "mine", (landed.path, sorted(answer))
         return answer
 
+    def sign_in(**more):
+        begin(**more)
+        return answered()
+
+    def told():
+        """What somebody without the app sees, before the app hears anything."""
+        begin()
+        seen = on.on(who, "body[data-page-id=login-no-app] .waiting img")
+        assert all(part in seen for part in ("You do not have GoreeCloud Notify yet", "Ask the person who runs this server", "Signed in as alex")), seen
+
     def trade(answer):
         return token(grant_type="authorization_code", redirect_uri=back, code_verifier=verifier, code=answer["code"])
 
-    def turned_away(**more):
-        answer = sign_in(**more)
+    def turned_away(silent=False):
+        if silent:
+            answer = sign_in(prompt="none")
+        else:
+            told()
+            on.press(who, "#backToApplication")
+            answer = answered()
         assert answer.get("error") == "access_denied" and "code" not in answer, {n: answer[n] for n in answer if n.startswith("error")} or sorted(answer)
 
     def renew():
@@ -1531,11 +1548,12 @@ def check_chosen_people(web, on, device):
     status, answer = trade(late)
     assert (status, answer.get("error"), answer.get("error_description")) == (400, "invalid_grant", "Application access denied"), (status, sorted(answer))
     turned_away()
-    turned_away(prompt="none")
+    turned_away(silent=True)
     on.visit(who)
     on.on(who, SIGNED_IN)  # Everything else stays open to her.
     admin(mine, payload=[roles[identity.MAY_USE]], expected=(204,))
     assert active() and renew() == 200 and trade(sign_in())[0] == 200, "she does not get it back"
+    passed("somebody without the app sees why, and a button takes the refusal to the app; a silent check gets it at once")
     passed("without the permission, Identity refuses the sign-in, a code from before, the renewal and the check of a token, and nothing else")
 
     assert "open to everybody" in tool("restrict", "notify", "--undo", "--yes")
@@ -1553,6 +1571,16 @@ def check_chosen_people(web, on, device):
     tool("allow", "alex", "notify")
     assert trade(sign_in())[0] == 200
     passed("the owner can undo it, take the app from one person without touching another, and give it back")
+    tool("disallow", "alex", "notify")
+    told()
+    on.press(who, "#myAccount")
+    on.on(who, ".side > svg.print")
+    told()
+    on.press(who, "#reset-login")
+    on.on(who, FORM)  # Somebody else can sign in to the same app, and nobody is signed in any more.
+    on.visit(who)
+    on.on(who, FORM)
+    passed("from that page, somebody can look at the account, or let another person sign in")
 
     _, jamie = identity.find(admin, "jamie")
     admin(jamie, method="DELETE", expected=(204,))
