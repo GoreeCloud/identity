@@ -25,6 +25,7 @@ from access_token_fixture import payload
 from shield_choices_fixture import new_key
 
 READ, WRITE, OTHER_SERVICE = "ai.data.read", "ai.data.write", "mesh.status.read"
+LOOK_UP, MESH_APP = "aimesh.tools.read", "aimesh-android"
 BOTH = f"openid {READ} {WRITE}"
 APP = "ai-android"
 RETURN = approved_apps()["ai"]["clients"][APP]["package"] + ":/signed-in"
@@ -100,6 +101,11 @@ def qualify_ai_accounts(request, new_opener, LoginForm, challenge, base, fresh_a
             for scope in (READ, WRITE, OTHER_SERVICE):
                 admin(realm, "/client-scopes", expected=201, payload=scopes.get(scope) or build_scope(scope))
             admin(realm, "/clients", expected=201, payload=clients[APP])
+            scopes, clients = app_records(approved_apps()["aimesh"], None, {"aimesh-api": new_key(folder / (realm + "-mesh.key"))})
+            assert set(scopes) == {LOOK_UP} and set(clients) == {"aimesh-api", MESH_APP}
+            admin(realm, "/clients", expected=201, payload=clients["aimesh-api"])
+            admin(realm, "/client-scopes", expected=201, payload=scopes[LOOK_UP])
+            admin(realm, "/clients", expected=201, payload=clients[MESH_APP])
             # Another app that Identity knows, but that GoreeCloud AI does not accept.
             admin(realm, "/clients", expected=201, payload={
                 **build_person_client("ai-stranger", "native", CALLBACK, [READ, WRITE, OTHER_SERVICE]), "enabled": True})
@@ -191,6 +197,19 @@ def qualify_ai_accounts(request, new_opener, LoginForm, challenge, base, fresh_a
             assert len(chats(alex)) == 1
             print(LABEL + "a program, an app that was not approved, and ID, refresh, sign-in-only, other-service, two-service "
                   "and other-Space tokens are refused.", flush=True)
+
+            # The same app at Mesh: a second sign-in, for reading only. Neither token opens the other service.
+            mesh = sign_in("alex", f"openid offline_access {LOOK_UP}", client=MESH_APP)
+            about = payload(mesh["access_token"])
+            assert about["aud"] == "aimesh-api" and about["client_id"] == MESH_APP and LOOK_UP in about["scope"].split() and about["exp"] - about["iat"] <= 300
+            assert not {"preferred_username", "name", "email"} & (set(about) | set(payload(mesh["id_token"]))), "Mesh learned who this is"
+            ai("GET", "", mesh["access_token"], 401)
+            save(mesh["access_token"], 401)
+            for client, scope in ((MESH_APP, READ), (MESH_APP, WRITE), (APP, LOOK_UP)):
+                _, headers = request(endpoint(MAIN, "auth") + "?" + ask_for("openid " + scope, client, RETURN, "s", "n", "v" * 64),
+                                     client=new_opener(), accept="text/html", expected=302, with_headers=True)
+                assert "error=invalid_scope" in headers["Location"], (client, scope)
+            print(LABEL + "the app's sign-in at Mesh only reads, opens nothing at the AI server, and names nobody.", flush=True)
 
             # The phone stays signed in without the password, until the person signs out.
             stays = sign_in("alex", BOTH + " offline_access")
