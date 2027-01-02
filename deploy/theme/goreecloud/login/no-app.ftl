@@ -8,7 +8,7 @@
         ${msg("noAppTitle", client.name?has_content?then(client.name, client.clientId))}
     <#elseif section = "form">
         <p class="lead">${msg("noAppLead")}</p>
-        <p class="who">${msg("signedInAs")} <strong>${person}</strong> <a id="notYou" href="/realms/${realm.name?url}/protocol/openid-connect/logout?client_id=${client.clientId?url}">${msg("notYou")}</a></p>
+        <p class="who">${msg("signedInAs")} <strong>${person}</strong> <a id="notYou" href="/realms/${realm.name?url('UTF-8')}/protocol/openid-connect/logout?client_id=${client.clientId?url('UTF-8')}">${msg("notYou")}</a></p>
         <a id="backToApplication" class="main" href="${backToApp}">${msg("backToApplication")}</a>
         <a id="myAccount" class="quiet" href="/account/">${msg("lookAtAccount")}</a>
         <div class="waiting" aria-hidden="true">
