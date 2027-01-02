@@ -318,6 +318,32 @@ class Apps(unittest.TestCase):
             for scope in app["scopes"]:
                 self.assertTrue(any(how.get("service") == scope.split(".")[0] for other in self.apps.values() for how in other["clients"].values()) or (identity.outside(app) and scope in app["permissions"]), scope)
 
+    def test_an_upgrade_corrects_a_name_and_nothing_else(self):
+        """Programs got names of their own after they had been connected on older installations."""
+        app = self.apps["drive"]
+        keys = {client: {"keys": [key(chr(65 + n))]} for n, client in enumerate(identity.with_keys(app))}
+        live = Live(*identity.app_records(app, "app.example.org", keys), app["roles"])
+        for entry in live.answers["/clients"]:
+            if entry["clientId"] in identity.program_parts(app):
+                entry["name"] = app["title"]
+        before, sent = live.get("/clients"), []
+
+        class Admin:
+            get = staticmethod(live.get)
+
+            def __call__(self, path, payload=None, method=None, expected=None):
+                sent.append((method, path.split("/")[-1]))
+                live.answers["/clients"] = [payload if c["id"] == payload["id"] else c for c in live.answers["/clients"]]
+        with unittest.mock.patch.object(identity, "approved_apps", lambda: {"drive": app}), unittest.mock.patch.object(identity, "tells_where", lambda _: []):
+            self.assertEqual(identity.app_state(live, "drive")[1], ["drive-programs: name", "drive-home-server: name"])
+            self.assertEqual(identity.correct_names(Admin()), ["drive-programs", "drive-home-server"])
+            self.assertEqual((sent, identity.app_state(live, "drive")[1]), ([("PUT", "drive-programs"), ("PUT", "drive-home-server")], []))
+            self.assertEqual([{**c, "name": ""} for c in live.get("/clients")], [{**c, "name": ""} for c in before])
+            self.assertEqual(identity.correct_names(Admin()), [])
+            # Something else that is wrong is not touched: a person has to look.
+            live.answers["/clients"][-1].update(name="Another", publicClient=True)
+            self.assertEqual(identity.correct_names(Admin()), [])
+
     def test_dav_gets_one_short_sign_in(self):
         live = self.live("dav")
         phone = next(c for c in live.answers["/clients"] if c["clientId"] == "dav-connect-android")
