@@ -45,12 +45,12 @@ import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.UserSessionModel;
 import org.keycloak.models.utils.SessionExpirationUtils;
+import org.keycloak.protocol.oidc.PersonAccess;
 import org.keycloak.representations.account.ClientRepresentation;
 import org.keycloak.representations.account.DeviceRepresentation;
 import org.keycloak.representations.account.SessionRepresentation;
 import org.keycloak.services.managers.Auth;
 import org.keycloak.services.managers.AuthenticationManager;
-import org.keycloak.services.managers.UserSessionManager;
 
 import org.jboss.resteasy.reactive.NoCache;
 
@@ -202,9 +202,7 @@ public class SessionResource {
         if (client == null) {
             throw new NotFoundException();
         }
-        AuthenticationManager.backchannelLogoutUserFromClient(session, realm, user, client,
-                session.getContext().getUri(), session.getContext().getRequestHeaders());
-        new UserSessionManager(session).revokeOfflineToken(user, client);
+        PersonAccess.signOut(session, realm, user, client);
         event.event(EventType.LOGOUT).client(client).user(user).success();
         return Response.noContent().build();
     }

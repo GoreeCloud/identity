@@ -194,6 +194,7 @@ type human struct {
 	Enabled  bool     `json:"enabled"`
 	Steps    []string `json:"requiredActions"`
 
+	More map[string][]string `json:"attributes"`
 	held []credential
 }
 

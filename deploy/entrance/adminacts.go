@@ -57,7 +57,15 @@ type shown struct {
 	TriedAt  int64             `json:"triedAt,omitempty"`
 	Closed   bool              `json:"closed,omitempty"`
 	Apps     map[string]string `json:"apps"`
+	Until    map[string]ending `json:"until,omitempty"`
 	You      bool              `json:"you,omitempty"`
+}
+
+// ending is when somebody's time with an app began and when it ends, in milliseconds.
+type ending struct {
+	Begin int64 `json:"begin"`
+	End   int64 `json:"end"`
+	Let   bool  `json:"let,omitempty"`
 }
 
 func (a *admin) show(ctx context.Context, h *human, you string) (*shown, error) {
@@ -104,6 +112,16 @@ func (a *admin) show(ctx context.Context, h *human, you string) (*shown, error) 
 			if held[role] != nil && one.Apps[app.Name] != "admin" {
 				one.Apps[app.Name] = as
 			}
+		}
+		if w, ok := h.window(app); ok && one.Apps[app.Name] != "" {
+			if w.over(a.now()) {
+				one.Apps[app.Name] = "" // Identity lets nobody in any more. The role goes within a minute.
+				continue
+			}
+			if one.Until == nil {
+				one.Until = map[string]ending{}
+			}
+			one.Until[app.Name] = ending{w.Begin * 1000, w.End * 1000, w.Let}
 		}
 	}
 	return one, nil
@@ -364,6 +382,14 @@ func (a *admin) give(ctx context.Context, s *sittingHere, h *human, app offered,
 	if as != "" && roles[wanted] == nil {
 		return errIdentity
 	}
+	// A choice made now has no end, until somebody sets one. After an end, this is what gives the app again.
+	ended := false
+	if w, ok := h.window(app); ok {
+		ended = w.over(a.now())
+		if err := a.setWindow(ctx, h.ID, app, nil); err != nil {
+			return err
+		}
+	}
 	before, old := "", []map[string]any{}
 	for name, role := range holds {
 		for word, one := range app.Roles {
@@ -374,6 +400,9 @@ func (a *admin) give(ctx context.Context, s *sittingHere, h *human, app offered,
 		if name != wanted {
 			old = append(old, role)
 		}
+	}
+	if ended {
+		before = "" // Identity let nobody in any more, only the role was still there.
 	}
 	if before == as && len(old) == 0 {
 		return nil

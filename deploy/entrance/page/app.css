@@ -162,6 +162,9 @@ li a { display: flex; align-items: center; gap: 1rem; flex: 1; padding: .875rem 
 /* What an app knows, see lens.js. */
 .lens { width: 11rem; }
 .lens + h1 { margin-top: 1.75rem; }
+.past { stroke: var(--rest); }
+.ends { display: block; color: var(--good); font-size: .9375rem; font-weight: 600; }
+.may-do a.quiet { margin-top: .75rem; }
 .rim { fill: none; stroke: var(--rim, transparent); stroke-width: .8; }
 .bar { width: .5625rem; height: 2.375rem; flex-shrink: 0; }
 .knows { margin-top: 1.625rem; }
@@ -270,7 +273,7 @@ li:has(+ .tip) { border-color: transparent; }
     .knowing .notice, .may-do { grid-column: 1 / -1; }
     .knowing .notice:empty { display: none; }
     .may-do { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 0; }
-    .may-do .main, .may-do .quiet { width: auto; min-width: 13rem; margin: 0; }
+    .may-do .main, .may-do .quiet, .may-do a.quiet { width: auto; min-width: 13rem; margin: 0; }
     .may-do .give { margin: 0 0 0 .5rem; }
     .fit { width: auto; }
     .wait { grid-column: 1 / -1; }

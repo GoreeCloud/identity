@@ -19,6 +19,7 @@ Exact development revision `e9725a4497e40b72ec43640dd2d3105500507ab4` passed bot
 | Refresh rotation and online token revocation | Disposable realm, replay denial, RFC 7009 and administrative logout |
 | Embedded and MariaDB persistence | Hosted isolated database tests and MariaDB restart evidence |
 | Sign In with Identity SSO | Native and confidential web fixtures; shared login, signed tokens and client isolation |
+| Access with an end | The owner gives an app until a certain moment. The engine itself refuses everything after that second; the person sees the days that are left, and a page afterwards; the administrator is asked before it ends; see [Until a certain moment](../deploy/README.md#until-a-certain-moment) |
 | What an app knows | My account shows for each app what it learns, what it never learns and what it may do, in the lines of the print; a person signs out of one app everywhere, or gives it up alone; only an administrator gives it back; see [My account](../deploy/README.md#my-account) |
 | Client registration and disablement | Offline disabled generator, isolated activation/readback, privilege and minimal disclosure tests |
 | Centralized logout | RP-initiated logout, exact redirect and online session/token denial; not instant offline JWT revocation |

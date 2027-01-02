@@ -294,6 +294,7 @@ Some apps, such as GoreeCloud Drive, are not for everyone with an account. Ident
 ```sh
 python3 identity.py connect drive --host drive.example.org --yes
 python3 identity.py allow alex drive          # --admin also lets the person administer it
+python3 identity.py allow alex drive --days 7 # only for a week from now
 python3 identity.py disallow alex drive       # also signs the person out everywhere
 python3 identity.py people                    # shows who may use what
 ```
@@ -316,6 +317,18 @@ python3 identity.py disallow casey notify
 - **Somebody without the app** sees a page that says so, and whom to ask. Its button goes back to the app, which then hears only "access denied". What it shows is up to the app.
 - **The way back** is `restrict notify --undo --yes`. It opens the app to everyone again and forgets who was chosen. Do this before you go back to an older Identity: an older one ignores the mark and lets everybody in. `check` notices that too.
 - **Search, DAV Connect, DAV Admin and Mesh** keep lists of their own, and nothing changes for them. Contacts goes by the list of DAV.
+
+### Until a certain moment
+
+Identity Admin can give somebody an app for today, a week, 30 days or until a day and time that you choose. On the server, `allow NAME APP --days N` does the same.
+
+- **The engine keeps the moment itself.** From that second on it refuses the sign-in, the renewal, each check of a token, and an app that asks who somebody is. Nothing else has to run for that. Within a minute or two the admin app also takes the role away, ends the app's sign-ins on every device and writes it into the record of changes. Every other app stays signed in.
+- **The person sees it** in My account: the line into the app is cut into days, and the passed ones are dark. Afterwards, the sign-in page says that the time is over and whom to ask. Nothing that somebody made in the app is deleted.
+- **In the last three days** Identity Admin asks whether you want to give one more week or let it end. It does not ask when the whole time was three days or less.
+- **It is kept with the account,** in `access-ends`, as client, end and beginning. The person may read it, and only an administrator may change it. `update-rules` prepares an older installation for it, and `check` notices a change. What cannot be read counts as over.
+- **Somebody who administers an app has it without an end,** so that it never has nobody.
+- **An app behind the [sign-in gate](../gate/README.md)** keeps an open page for up to 8 hours after the end.
+- **An older Identity ignores the end.** Before you go back to one, take the app from everybody whose time should not go on: `people` names them.
 
 ### Programs that use Drive
 

@@ -100,6 +100,7 @@ internal fun short(c: Change): String = when (c.kind) {
     "username" -> "A new username"
     "name" -> "A new name"
     "created" -> "Your account was created"
+    "until" -> "The time you have ${c.about} changed"
     "app" -> if (c.by == "person" && c.after.isEmpty()) "You gave up ${c.about}" else "${c.about.ifEmpty { "An app" }} was ${if (c.after.isEmpty()) "closed" else if (c.before.isEmpty()) "opened" else "changed"} for you"
     "started-over" -> "Your account was started over"
     "protected" -> "Your account was protected"

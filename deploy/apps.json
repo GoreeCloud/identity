@@ -120,7 +120,7 @@
       ["Manage your own devices and choices", "Which device gets an alert, and who may send one"],
       ["Keep you signed in on your phone", ""]
     ],
-    "after": "Your choices stay there, but no alert reaches you any more.",
+    "after": "Your choices stay there.",
     "scopes": [
       "notify.inbox.read",
       "notify.inbox.delete",

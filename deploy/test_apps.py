@@ -136,7 +136,7 @@ class Engine:
     """Keeps what it is told, for the few requests that say who may use an app."""
 
     def __init__(self, *people, **clients):
-        self.people, self.roles, self.held, self.steps, self.out = list(people), {}, {}, [], []
+        self.people, self.roles, self.held, self.steps, self.out, self.more, self.forgets = list(people), {}, {}, [], [], {}, False
         self.clients = {name.replace("_", "-"): attributes for name, attributes in clients.items()}
 
     def get(self, path):
@@ -156,6 +156,12 @@ class Engine:
         parts = path.split("/")[2:]
         if parts == ["paused"]:
             return '{"disabled": false}'
+        if parts[0] == "users" and len(parts) == 2:
+            if method == "PUT":
+                self.steps.append("end")
+                self.more[parts[1]] = {} if self.forgets else payload["attributes"]
+                return ""
+            return json.dumps({"id": parts[1], "username": parts[1], "requiredActions": [], "attributes": self.more.get(parts[1], {})})
         if parts[0] == "users" and parts[2] == "logout":
             self.out.append(parts[1])
         elif parts[0] == "users":
@@ -238,6 +244,47 @@ class Chosen(unittest.TestCase):
         self.assertIn("robin may use", self.do(engine, "allow", name="robin"))
         self.assertIn("may not use", self.do(engine, "disallow", name="casey"))
         self.assertEqual((engine.held["casey", "notify-android"], engine.out), (set(), ["casey"]))
+
+    def test_an_end_is_set_moved_and_taken_away(self):
+        engine, now = Engine("alex", goreecloud_drive={}), int(time.time())
+        engine.roles["goreecloud-drive"], engine.more["alex"] = {"driveUser", "driveAdmin"}, {"locale": ["en"], identity.ENDS: ["ai-android 99 1"]}
+        for days in (0, 731, -1):
+            self.assertIn("from 1 to 730", self.do(engine, "allow", app="drive", name="alex", days=days))
+        self.assertIn("without an end", self.do(engine, "allow", app="drive", name="alex", days=5, admin=True))
+        self.assertEqual(engine.steps, [])
+        self.assertIn("for 7 days from now", self.do(engine, "allow", app="drive", name="alex", days=7))
+        self.assertEqual(engine.steps, ["end", "give"], "the end comes first")
+        first, *both = engine.more["alex"][identity.ENDS]
+        self.assertEqual((first, [one.split()[0] for one in both], engine.more["alex"]["locale"]), ("ai-android 99 1", ["goreecloud-drive", "drive-android"], ["en"]))
+        self.assertTrue(all(0 <= int(one.split()[1]) - now - 7 * 86400 < 60 for one in both))
+        self.assertIn("for 1 day from now", self.do(engine, "allow", app="drive", name="alex", days=1))
+        self.assertIn("The end is gone", self.do(engine, "allow", app="drive", name="alex"))
+        self.assertEqual(engine.more["alex"][identity.ENDS], ["ai-android 99 1"])
+        self.assertIn("Nothing to change", self.do(engine, "allow", app="drive", name="alex"))
+        # An installation that drops it must not pretend that there is an end.
+        engine.forgets = True
+        self.assertIn("the end was not kept", self.do(engine, "allow", app="drive", name="alex", days=7))
+        self.assertEqual(identity.ends_of({"attributes": {identity.ENDS: ["a 5 1", "a 3 1", "b soon", "c", "d 9 1 let"]}}), {"a": 3, "b": 0, "c": 0, "d": 9})
+
+    def test_only_an_administrator_may_write_an_end(self):
+        class Engine(dict):
+            def get(self, path):
+                assert path == "/users/profile"
+                return copy.deepcopy(self["profile"])
+
+            def __call__(self, path, payload, method):
+                assert (path, method) == (f"/{identity.SPACE}/users/profile", "PUT")
+                self["profile"] = payload
+        names = [{"name": "username", "permissions": {"view": ["admin", "user"], "edit": ["admin", "user"]}}, {"name": "email"}]
+        engine = Engine(profile={"attributes": names, "groups": [{"name": "x"}]})
+        self.assertEqual(identity.profile_differences(engine), [identity.ENDS])
+        identity.put_profile(engine)
+        self.assertEqual((engine["profile"]["attributes"][:2], engine["profile"]["groups"], identity.profile_differences(engine)), (names, [{"name": "x"}], []))
+        self.assertEqual(engine["profile"]["attributes"][2]["permissions"], {"view": ["admin", "user"], "edit": ["admin"]})
+        engine["profile"]["attributes"][2]["permissions"]["edit"].append("user")
+        self.assertEqual(identity.profile_differences(engine), [identity.ENDS], "a person could give more time alone")
+        identity.put_profile(engine)
+        self.assertEqual((len(engine["profile"]["attributes"]), identity.profile_differences(engine)), (3, []))
 
     def test_the_way_back(self):
         engine = Engine("alex", notify_android=dict(identity.ONLY_CHOSEN, other="stays"))

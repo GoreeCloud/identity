@@ -110,6 +110,7 @@ import org.keycloak.representations.idm.UserRepresentation;
 import org.keycloak.representations.idm.UserSessionRepresentation;
 import org.keycloak.services.ErrorResponse;
 import org.keycloak.services.ErrorResponseException;
+import org.keycloak.protocol.oidc.PersonAccess;
 import org.keycloak.services.ServicesLogger;
 import org.keycloak.services.Urls;
 import org.keycloak.services.managers.AuthenticationManager;
@@ -830,6 +831,21 @@ public class UserResource {
                 .toList() // collect to avoid concurrent modification as backchannelLogout removes the user sessions.
                 .forEach(userSession -> AuthenticationManager.backchannelLogout(session, realm, userSession,
                         session.getContext().getUri(), clientConnection, headers, true));
+        adminEvent.operation(OperationType.ACTION).resourcePath(session.getContext().getUri()).success();
+    }
+
+    // GoreeCloud Identity extension.
+    /** Ends this person's sessions of one client. Every other client stays signed in. */
+    @Path("logout/{client}")
+    @POST
+    @Operation(hidden = true)
+    public void logoutFromClient(@PathParam("client") String clientId) {
+        auth.users().requireManage(user);
+        ClientModel client = realm.getClientByClientId(clientId);
+        if (client == null) {
+            throw new NotFoundException("Client not found");
+        }
+        PersonAccess.signOut(session, realm, user, client);
         adminEvent.operation(OperationType.ACTION).resourcePath(session.getContext().getUri()).success();
     }
 

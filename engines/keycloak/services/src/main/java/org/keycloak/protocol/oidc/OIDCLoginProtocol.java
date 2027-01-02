@@ -445,6 +445,9 @@ public class OIDCLoginProtocol implements LoginProtocol {
                         .setUser(userSession.getUser())
                         .setAttribute("backToApp", back.toString())
                         .setAttribute("person", userSession.getUser().getUsername())
+                        // When it ended, in seconds as text. Nothing, if this person never had the app or does not have it for another reason.
+                        .setAttribute("ended", PersonAccess.over(authSession.getClient(), userSession.getUser())
+                                ? String.valueOf(PersonAccess.end(authSession.getClient(), userSession.getUser())) : null)
                         .setStatus(Response.Status.FORBIDDEN)
                         .createForm(PersonAccess.PAGE);
             }

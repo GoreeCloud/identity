@@ -38,6 +38,7 @@ type office struct {
 	calls       []string
 	nonce       string
 	silent      bool
+	forgets     bool // Drops what an account may hold beside the name, as without the approved profile.
 	at          time.Time
 	afterCreate func() // pause the synthetic engine after its write, before responding
 }
@@ -151,6 +152,9 @@ func (o *office) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case len(parts) == 2 && r.Method == http.MethodPut:
 		var one map[string]any
 		json.NewDecoder(r.Body).Decode(&one)
+		if o.forgets {
+			delete(one, "attributes")
+		}
 		o.people[parts[1]] = one
 	case len(parts) == 2:
 		answer(o.people[parts[1]])
@@ -880,7 +884,7 @@ func TestTheKeyFileMustBePrivate(t *testing.T) {
 
 func TestTheAdminPageHasItsFiles(t *testing.T) {
 	d := newDesk(t)
-	for path, kind := range map[string]string{"/": "text/html", "/admin.js": "text/javascript", "/parts.js": "text/javascript", "/doorway.js": "text/javascript", "/app.css": "text/css", "/icon.svg": "image/svg+xml", "/favicon.ico": "image/x-icon", "/apple-touch-icon.png": "image/png", "/icon-maskable-512.png": "image/png", "/icon-one-color.svg": "image/svg+xml", "/manifest.webmanifest": "application/manifest"} {
+	for path, kind := range map[string]string{"/": "text/html", "/admin.js": "text/javascript", "/parts.js": "text/javascript", "/doorway.js": "text/javascript", "/app.css": "text/css", "/icon.svg": "image/svg+xml", "/icons/drive.svg": "image/svg+xml", "/favicon.ico": "image/x-icon", "/apple-touch-icon.png": "image/png", "/icon-maskable-512.png": "image/png", "/icon-one-color.svg": "image/svg+xml", "/manifest.webmanifest": "application/manifest"} {
 		w := d.ask("GET", path, "", nil)
 		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) || w.Header().Get("Content-Security-Policy") == "" {
 			t.Error(path, w.Code, w.Header())

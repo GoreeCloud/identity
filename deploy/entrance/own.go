@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"maps"
 	"net/http"
 	"net/netip"
@@ -46,6 +47,7 @@ type ownChange struct {
 	NewDevice bool   `json:"newDevice,omitempty"`
 	Mine      string `json:"mine,omitempty"`
 	Asks      bool   `json:"asks,omitempty"`
+	Until     int64  `json:"until,omitempty"`
 	Key       string `json:"key,omitempty"` // Only the entrance reads it.
 }
 
@@ -206,6 +208,10 @@ func (a *admin) givenUp(ctx context.Context, token, client string) error {
 	if err != nil {
 		return errHalf
 	}
+	if a.setWindow(ctx, person, app, nil) != nil {
+		// Without the role, the end says nothing. Only the sign-in page would name it later on.
+		log.Print("the end of an access that was given up stays noted")
+	}
 	device := a.record.devices(ctx, []string{claims.Sitting})[claims.Sitting]
 	logins, _ := a.engine.events(ctx, 0, person, "LOGIN")
 	return a.record.add(h, appChanged, "", func(c *change) {
@@ -245,7 +251,7 @@ func (a *admin) ownAnswer(ctx context.Context, token, id, mine string) (any, err
 	found, names := []ownChange{}, map[string]string{}
 	for _, c := range list[:min(len(list), mostOwn)] {
 		one := ownChange{ID: c.ID, At: c.At, Kind: c.Kind, By: c.By, About: c.About, Before: c.Before, After: c.After, Device: c.Device, NewDevice: c.NewDevice,
-			Mine: c.Mine, Asks: asks(&c, began, a.now()), Key: c.Key}
+			Mine: c.Mine, Asks: asks(&c, began, a.now()), Until: c.Until, Key: c.Key}
 		if c.By == byAdmin && c.Admin != "" && c.Admin != person {
 			if _, known := names[c.Admin]; !known {
 				names[c.Admin] = ""

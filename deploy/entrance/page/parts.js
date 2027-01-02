@@ -41,6 +41,35 @@ export function ago(seconds) {
     return minutes < 2 ? "Used just now" : minutes < 60 ? `Last used ${minutes} minutes ago` : hours < 24 ? `Last used ${hours === 1 ? "an hour" : hours + " hours"} ago` : `Last used ${date(seconds * 1000)}`;
 }
 
+// A moment that is still to come, for the end of somebody's time with an app.
+const DAY = 86400000, midnight = at => new Date(at).setHours(0, 0, 0, 0), dayName = new Intl.DateTimeFormat("en", { weekday: "long" }), hour = new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" });
+export const ahead = at => Math.round((midnight(at) - midnight(Date.now())) / DAY);
+export const clock = at => hour.format(at);
+export const day = at => `${dayName.format(at)}, ${date(at)}`;
+// The shortest name of that day: "today", "Saturday" or "January 30".
+export const dayWord = at => ahead(at) < 1 ? "today" : ahead(at) === 1 ? "tomorrow" : ahead(at) < 7 ? dayName.format(at) : date(at);
+const NUMBER = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+// The line into an app is cut into days. Of a longer time, each piece is a tenth.
+export function pieces(begin, end, now = Date.now()) {
+    const all = Math.max(1, Math.round((end - begin) / DAY)), left = Math.max(1, Math.ceil((end - now) / DAY)), days = all <= 14;
+    return { all: days ? all : 10, lit: Math.min(days ? all : 10, days ? left : Math.max(1, Math.ceil(10 * (end - now) / (end - begin)))),
+        words: left === 1 && all > 1 ? "The last day has begun." : all === 1 ? "" : days ? `Each piece of the line is a day: ${NUMBER[left] ?? left} ${left === 1 ? "is" : "are"} left.` : `${left} of ${all} days are left.`, short: left === 1 ? "The last day has begun." : `${left} days are left.` };
+}
+
+// A print whose lines run on into an app. "learns" says which ones, and "time" cuts them into pieces.
+const LINES = [["photo", 24.5, 86], ["name", 40, 92], ["username", 64, 92], ["email", 88, 92], ["password", 103.5, 86]], COUNT = ["No line", "One line", "Two lines", "Three lines"];
+export const sign = (icon, x, y, size) => [draw("image", { href: `${document.documentElement.dataset.icons ?? "/account/icons"}/${icon}.svg`, x, y, width: size, height: size }), draw("rect", { class: "rim", x: x + .4, y: y + .4, width: size - .8, height: size - .8, rx: size * .235 })];
+export function reaching(app, learns, time) {
+    const lit = LINES.filter(([what]) => learns.includes(what)), aim = what => 64 + (lit.findIndex(([one]) => one === what) - (lit.length - 1) / 2) * 12.5;
+    const line = (x, to, more) => draw("path", { d: `M${x} 74V90C${x} 116 ${to} 110 ${to} ${time ? 134 : 138}`, ...more });
+    return draw("svg", { viewBox: "14 15 100 166", class: "print lens", role: "img", "aria-label": `${COUNT[lit.length]} of the print ${lit.length > 1 ? "run" : "runs"} on into ${app.title}.` },
+        draw("path", { class: "arch", d: "M24.5 68v-8a39.5 39.5 0 0 1 79 0v8M40 68v-8a24 24 0 0 1 48 0v8" }), draw("path", { class: "lit", d: "M59.5 68v-8a4.5 4.5 0 0 1 9 0v8z" }),
+        ...LINES.flatMap(([what, x, end]) => !learns.includes(what) ? [draw("path", { class: "dim", d: `M${x - 4.5} 74h9v${end - 78.5}a4.5 4.5 0 0 1-9 0z` })]
+            : !time ? [line(x, aim(what), { class: "arch" })]
+                : [line(x, aim(what), { class: "arch past", pathLength: time.all, "stroke-dasharray": ".8 .2" }), line(x, aim(what), { class: "arch", pathLength: time.all, "stroke-dasharray": `${".8 .2 ".repeat(time.lit)}0 ${2 * time.all}` })]),
+        ...sign(app.icon, 41, 134, 46));
+}
+
 export function show(title, side, ...body) {
     document.title = `${title} - ${document.documentElement.dataset.product}`;
     root.replaceChildren(make("div", { class: "side" }, side), make("div", { class: "body" }, body));

@@ -1002,6 +1002,66 @@ class AppSignIn:
         return self.web.ask(AT + "/protocol/openid-connect/userinfo", headers={"Authorization": "Bearer " + self.held["access_token"]})[0]
 
 
+def check_end(web, on, who, mine, page, app):
+    """Access that ends by itself: an administrator sets it, the person sees it, and the engine keeps it."""
+    def admin_page(to, wants):
+        on.ask("go", who, url="about:blank")
+        on.ask("go", who, url=f"https://{ADMIN_HOST}/sign-in?" + urllib.parse.urlencode({"again": 1, "to": to}))
+        return admin_sees(wants)
+
+    def admin_sees(wants):
+        end = time.monotonic() + 25
+        while wants not in (text := on.ask("wait", who, selector="main:not([aria-busy]) h1", seconds=3).get("text", "")):
+            if on.ask("has", who, selector=PASSKEY_BUTTON)["found"]:
+                on.service.ask({"do": "press", "name": who, "selector": PASSKEY_BUTTON, "fields": {}})
+            assert time.monotonic() < end, (wants, text[:800])
+            time.sleep(0.3)
+        return text
+
+    def says():
+        return re.search(r"^alex: .*; GoreeCloud Drive: ([^;]+)", tool("people"), re.M)[1].strip()
+
+    admin = identity.operator()
+    person, at = identity.find(admin, "alex")
+    admin_page(f"until={person['id']}_drive", "How long may Alex use Drive?")
+    on.press(who, "input[value=month]")
+    on.press(who, "form [type=submit]", text="Give Alex 30 days")
+    assert "Until " in admin_sees("Apps Alex may use")
+    assert says().startswith("user, until 20") and page.known() == 200 and app.renew() == 200, says()
+    text = mine.open(who, "Drive is yours until", "until", "/account/#app=" + page.client)
+    assert "30 days are left" in text and "Your files stay there" in text and "Yours until" in mine.open(who, "Your apps", None, "/account/#apps"), text
+    passed("an administrator gives an app for 30 days, and the person sees until when")
+
+    # Only the moment changes here, so that nobody has to wait for 30 days.
+    record = json.loads(admin(at))
+    now = int(time.time())
+    admin(at, method="PUT", payload={**record, "attributes": {**record["attributes"], identity.ENDS: [f"{client} {now + 4} {now - 86400}" for client in (page.client, app.client)]}}, expected=(204,))
+    assert page.known() == 200 and app.known() == 200, "it ended too early"
+    time.sleep(max(0, now + 5 - time.time()))
+    assert (page.known(), app.known(), page.renew(), app.renew()) == (401, 401, 400, 400), "the time is over, and Drive is still open"
+    on.visit(who, AT + "/protocol/openid-connect/auth?" + urllib.parse.urlencode({"client_id": page.client, "response_type": "code", "scope": "openid", "redirect_uri": page.back, "code_challenge": "A" * 43, "code_challenge_method": "S256"}))
+    seen = on.on(who, "body[data-page-id=login-no-app] .waiting img")
+    assert all(part in seen for part in ("Your time with GoreeCloud Drive is over", "It ended on", "Your files stay there", "Signed in as alex")), seen
+    on.visit(who)
+    on.on(who, SIGNED_IN)
+    end = time.monotonic() + 150
+    while says() != "no":
+        assert time.monotonic() < end, says()
+        time.sleep(3)
+    last = [json.loads(line)["add"] for line in identity.state("admin/changes.jsonl").read_text().splitlines() if '"add"' in line][-1]
+    assert (last["kind"], last["about"], last["by"], last["how"]) == ("app", "Drive", "server", "time"), last
+    passed("when the time is over, the engine closes the app at that second; the page says so, and the role goes a moment later")
+
+    tool("allow", "alex", "drive", "--days", "0", refused="from 1 to 730")
+    tool("allow", "alex", "drive", "--admin", "--days", "5", refused="without an end")
+    assert "for 2 days from now" in tool("allow", "alex", "drive", "--days", "2") and says().startswith("user, until ")
+    assert "The end is gone" in tool("allow", "alex", "drive") and says() == "user"
+    page.sign_in()
+    app.sign_in()
+    assert (page.known(), app.renew()) == (200, 200)
+    passed("the owner can give it again on the server, for some days or without an end")
+
+
 def check_lens(web, on, who):
     """A person sees what an app knows, signs out of that app alone, and gives it up."""
     mine, drive, search = MyAccount(web, on), identity.approved_apps()["drive"], identity.approved_apps()["search"]
@@ -1031,6 +1091,8 @@ def check_lens(web, on, who):
     app.sign_in()
     assert (page.known(), app.renew()) == (200, 200), "Drive does not get back in"
     passed("signing out of one app ends it on every device, and nothing else")
+
+    check_end(web, on, who, mine, page, app)
 
     # This sign-in is old. First somebody has to show that it is the same person.
     token = mine.token(who)

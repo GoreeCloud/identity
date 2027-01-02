@@ -263,7 +263,7 @@ async function knows(client) {
     // The newest entry says since when. Without the record, the page says only that it was given.
     const given = !app.chosen ? null : await ask("changes").then(({ changes }) => changes.find(c => c.kind === "app" && c.about === app.title), () => null);
     if (location.hash !== "#app=" + client) return;
-    lens.knows({ me, app, given: given?.after ? given : null, brand, notice: told(), signOut: event => attempt(event, async () => {
+    lens.knows({ me, app, given: given?.after ? given : null, brand, notice: told(), more: me.contact && mail(`More time with ${app.name}`, `I would like to use ${app.name} for longer.\n\n`), signOut: event => attempt(event, async () => {
         await ask("sign-out-app", { id: client });
         await anew(`You are signed out of ${app.title} everywhere. A browser that is still signed in to Identity can open it again.`);
     }) });

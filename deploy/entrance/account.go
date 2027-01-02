@@ -524,6 +524,9 @@ type myApp struct {
 	Lasts  bool        `json:"lasts"`  // See app.
 	Chosen bool        `json:"chosen"` // The person who runs this GoreeCloud gave it.
 	Yours  bool        `json:"yours"`  // The person may give it up alone.
+	// When the person's time with it began and ends, in milliseconds.
+	Since int64 `json:"since,omitempty"`
+	Until int64 `json:"until,omitempty"`
 }
 
 // holds says whether the person uses this app, and whether as somebody who looks after it.
@@ -571,10 +574,14 @@ func (p *person) me() (any, error) {
 		First    string `json:"firstName"`
 		Last     string `json:"lastName"`
 		Email    string `json:"email"`
+		More     struct {
+			Ends []string `json:"access-ends"`
+		} `json:"attributes"`
 	}
 	if err := p.ask(http.MethodGet, "", &profile); err != nil {
 		return nil, err
 	}
+	ends := windows(profile.More.Ends)
 	ways, err := p.ways()
 	if err != nil {
 		return nil, err
@@ -589,8 +596,9 @@ func (p *person) me() (any, error) {
 		if chosen {
 			allowed, more = p.holds(&one)
 		}
-		if allowed {
-			apps = append(apps, myApp{Title: one.Title, About: one.About, Icon: one.Icon, URL: one.URL, Client: one.Client, Name: one.Name, Learns: append([]string{}, one.Learns...), Can: append([][2]string{}, one.Can...),
+		w, limited := ends[one.Client]
+		if allowed && !(limited && w.over(p.now())) {
+			apps = append(apps, myApp{Since: w.Begin * 1000, Until: w.End * 1000, Title: one.Title, About: one.About, Icon: one.Icon, URL: one.URL, Client: one.Client, Name: one.Name, Learns: append([]string{}, one.Learns...), Can: append([][2]string{}, one.Can...),
 				After: one.After, Open: used[one.Client], Lasts: one.Lasts, Chosen: chosen, Yours: chosen && !more && p.record != ""})
 		}
 	}
