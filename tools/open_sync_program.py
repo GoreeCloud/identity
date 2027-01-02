@@ -22,6 +22,7 @@ from open_sync_consent import CLEANER, CONSENT, ORIGIN, PURPOSE, WITHDRAWALS
 INSTANCE = "fixture-home"
 SETTINGS = {"app": "browser", "profile": "default", "name": "settings"}
 FENCE, GATEWAY, OPERATOR = "open-sync-fence", "open-sync-gateway", "open-sync-operator"
+EXCHANGE = "exchange"  # Open Sync's sealing library, for tests.
 MANAGE = "opensync.devices.manage"
 SIGNED_IN = ("approve-device", "remove-device", "release")
 SIGN_IN_PORT = 18773  # The app's registered return address in open_sync_fixture.py.
@@ -40,17 +41,48 @@ class LocalHttp(http.client.HTTPConnection):
         self.sock.connect(self.path)
 
 
+class Lock:
+    """What an app on one device does with a person's sync code, through Open Sync's own library."""
+
+    def __init__(self, program, code=None):
+        self.program = program
+        self.code = code or self.run(ask="code")
+        self.keys = self.run(ask="keys", code=self.code, app=SETTINGS["app"])
+
+    def run(self, **ask):
+        done = subprocess.run([self.program], input=json.dumps(ask) + "\n", capture_output=True, text=True,
+                              check=True, timeout=20, env={})
+        return json.loads(done.stdout)
+
+    def at(self, record, revision):
+        return {"keys": self.keys, "app": SETTINGS["app"], "profile": SETTINGS["profile"],
+                "collection": SETTINGS["name"], "record": record, "revision": revision, "schema": 1}
+
+    def seal(self, record, revision, content):
+        return bytes.fromhex(self.run(ask="seal", content=content.hex(), **self.at(record, revision))["value"])
+
+    def open(self, change):
+        """The content, or None if it is not locked for exactly this place with this code."""
+        value = base64.b64decode(change["op"]["put"]).hex()
+        found = self.run(ask="open", value=value, **self.at(change["record"], change["revision"]))
+        return bytes.fromhex(found["current"]) if "current" in found else None
+
+
 @contextlib.contextmanager
 def disposable_database(checkout):
-    """Open Sync's own network-less test database. It removes itself when this ends."""
-    script = 'set -euo pipefail; . "$1"; echo "ready $socket"; read -r _ || true'
+    """Open Sync's own network-less test database: its socket, and a way to read all that it
+    keeps. It removes itself when this ends."""
+    script = 'set -euo pipefail; . "$1"; echo "ready $socket $cid"; read -r _ || true'
     child = subprocess.Popen(["bash", "-c", script, "bash", str(checkout / "adapters/postgres/disposable.sh")],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         # The image prints progress lines first on some versions, so look for ours.
         for line in child.stdout:
             if line.startswith("ready "):
-                yield line.split(maxsplit=1)[1].strip()
+                _, place, container = line.split()
+                yield place, lambda: subprocess.run(
+                    ["docker", "exec", container, "pg_dump", "-U", "postgres", "--data-only", "--schema=open_sync",
+                     "opensync_fixture"], check=True, capture_output=True, text=True, timeout=40).stdout
                 break
         else:
             raise AssertionError("Open Sync's disposable database did not start")
@@ -62,7 +94,7 @@ def disposable_database(checkout):
 
 def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, center, browse, sessions, revoke, say):
     checkout, storage = Path(checkout), Path(checkout) / "storage/sqlite"
-    with tempfile.TemporaryDirectory(prefix="osp-") as folder, disposable_database(checkout) as database:
+    with tempfile.TemporaryDirectory(prefix="osp-") as folder, disposable_database(checkout) as (database, stored):
         root = Path(folder)
         for name in ("ledger", "witness", "run", "bin"):
             (root / name).mkdir(mode=0o700)
@@ -97,7 +129,9 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, cen
                              "key_file": str(key), "roots_file": str(cert)},
                 "consent": {"address": ORIGIN, "audience": "shield-api", "scope": CONSENT, "roots_file": str(cert),
                             "purposes": {SETTINGS["app"]: PURPOSE}},
-                "withdrawals": {"client": CLEANER, "scope": WITHDRAWALS, "key_file": str(keys / (CLEANER + ".key"))}}))
+                "withdrawals": {"client": CLEANER, "scope": WITHDRAWALS, "key_file": str(keys / (CLEANER + ".key"))},
+                # No app may leave content here that it did not lock.
+                "locked_by_app": []}))
             config.chmod(0o600)
 
         def operator(command, expected, *more, token=None, code=0):
@@ -160,9 +194,16 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, cen
             assert said and said["state"] == "serving", said
             return child, said["authority_epoch"]
 
+        locks = {person: Lock(Path(programs) / EXCHANGE) for person in ("alex", "blair")}
+
         class Device:
             def __init__(self, person, name, token):
                 self.person, self.name, self.token, self.secret = person, name, token, secrets.token_hex(32)
+                # The person types the same code on each of their devices.
+                self.lock = Lock(Path(programs) / EXCHANGE, locks[person].code)
+
+            def content(self, record):
+                return f"https://example.invalid/{self.person}/{record}".encode()
 
             def details(self):
                 return ("--subject", subjects[self.person], "--account", self.person, "--device", self.name,
@@ -190,12 +231,16 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, cen
                     return found
                 assert not found["ok"]["more"]
                 assert self.ask({"acknowledge": {"collection": SETTINGS, "at": found["ok"]["next"]}}) == {"ok": {}}
-                return [change["record"] for change in found["ok"]["changes"]]
+                changes = found["ok"]["changes"]
+                for change in changes:
+                    assert self.lock.open(change) == self.content(change["record"]), change["record"]
+                return [change["record"] for change in changes]
 
-            def write(self, record, epoch):
+            def write(self, record, epoch, body=None):
+                body = body or self.lock.seal(record, 1, self.content(record))
                 return self.ask({"push": {"collection": SETTINGS, "epoch": epoch, "changes": [
                     {"id": record, "record": record, "base": 0, "schema": 1,
-                     "op": {"put": base64.b64encode(b"synthetic").decode()}}]}})
+                     "op": {"put": base64.b64encode(body).decode()}}]}})
 
         try:
             configure(keys / "opensync.key")
@@ -225,6 +270,18 @@ def check_program(checkout, programs, issuer, cert, keys, sign_in, subjects, cen
             assert phone.read() == ["from-phone", "from-laptop"] and blair.read() == ["from-blair"]
             assert child.poll() is None
             say("the whole program syncs one person's devices, and one command adds a device while it runs.")
+
+            # Content that an app forgot to lock is refused, and the server cannot read the rest.
+            assert phone.write("forgotten", epoch, phone.content("forgotten")) == {"error": "not_locked"}
+            assert phone.read() == ["from-phone", "from-laptop"]
+            kept = stored()
+            assert b"GCSYNC".hex() in kept
+            for secret in (b"example.invalid", phone.lock.code.encode(), phone.lock.code.replace("-", "").encode()):
+                assert secret.decode() not in kept and secret.hex() not in kept, "The server kept something readable"
+            pulled = phone.ask({"pull": {"collection": SETTINGS, "limit": 100}})["ok"]["changes"]
+            assert len(pulled) == 2 and [blair.lock.open(change) for change in pulled] == [None, None]
+            say("the server refuses content that is not locked and keeps nothing readable, "
+                "and one person's sync code opens nothing of another's.")
 
             center.decide("alex", False)
             for device in (phone, laptop):
