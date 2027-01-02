@@ -200,7 +200,7 @@ class Chosen(unittest.TestCase):
         return "\n".join(said)
 
     def test_no_app_is_open_to_everybody(self):
-        own_list = {"search", "dav", "dav-admin", "mesh", "aimesh"}
+        own_list = {"search", "dav", "dav-admin", "contacts", "mesh", "aimesh"}  # Contacts goes by the list of DAV.
         for name, app in identity.approved_apps().items():
             if identity.only_programs(app):
                 continue
@@ -354,7 +354,7 @@ class Apps(unittest.TestCase):
 
     def test_dav_admin_has_a_key_and_calls_only_dav(self):
         app, keys = self.apps["dav-admin"], {"dav-admin": {"keys": [key("A")]}}
-        self.assertEqual({name: identity.other_services(other) for name, other in self.apps.items() if identity.other_services(other)}, {"dav-admin": ["dav-api"]})
+        self.assertEqual({name: identity.other_services(other) for name, other in self.apps.items() if identity.other_services(other)}, {"dav-admin": ["dav-api"], "contacts": ["dav-api"]})
         scopes, clients = identity.app_records(app, "dav.example.org", keys)
         page = clients["dav-admin"]
         self.assertEqual((page["redirectUris"], page["optionalClientScopes"], page["publicClient"], page["clientAuthenticatorType"]),
@@ -368,6 +368,50 @@ class Apps(unittest.TestCase):
             live = Live(scopes, {"dav-admin": {**page, **change}})
             with self.subTest(change):
                 self.assertTrue(identity.app_state(live, "dav-admin")[1])
+
+    def test_contacts_has_a_key_and_learns_only_which_account_it_is(self):
+        app, keys = self.apps["contacts"], {"contacts-web": {"keys": [key("A")]}}
+        scopes, clients = identity.app_records(app, "contacts.example.org", keys)
+        page = clients["contacts-web"]
+        self.assertEqual((page["redirectUris"], page["optionalClientScopes"], page["publicClient"], page["clientAuthenticatorType"]),
+                         (["https://contacts.example.org/sign-in/dav/callback"], ["dav.devices.manage"], False, "client-jwt"))
+        self.assertEqual(len(page["protocolMappers"]), 1, "neither the account name nor the person's name or email address")
+        # The same permission as DAV Connect, letter for letter. Otherwise connecting the second app would be refused.
+        self.assertEqual(scopes, identity.app_records(self.apps["dav"], None, {"dav-api": {"keys": [key("B")]}})[0])
+        self.assertEqual(identity.app_state(Live(scopes, clients), "contacts"), ("contacts.example.org", []))
+        for change in ({"redirectUris": ["https://contacts.example.org/*"]}, {"optionalClientScopes": ["dav.devices.manage", "dav.server.manage"]}, {"publicClient": True}, {"clientAuthenticatorType": "client-secret"}):
+            with self.subTest(change):
+                self.assertTrue(identity.app_state(Live(scopes, {"contacts-web": {**page, **change}}), "contacts")[1])
+        for host in (None, "localhost:8787", "contacts.example.org:443", "https://contacts.example.org"):
+            with self.subTest(host), self.assertRaises(ValueError):
+                identity.app_records(app, host, keys)
+
+    def test_a_borrowed_permission_stays_when_its_borrower_goes(self):
+        self.assertEqual({name: found for name in self.apps if (found := identity.borrowed(name))}, {"contacts": {"dav.devices.manage"}})
+        dav = identity.app_records(self.apps["dav"], None, {"dav-api": {"keys": [key("B")]}})
+        contacts = identity.app_records(self.apps["contacts"], "contacts.example.org", {"contacts-web": {"keys": [key("A")]}})
+
+        def leave(app, *present):
+            live, gone = Live(dav[0], {name: record for records in present for name, record in records[1].items()}), []
+
+            class Admin:
+                get = staticmethod(live.get)
+
+                def __call__(self, path, method="GET", **_):
+                    gone.append((method, path.rsplit("/", 2)[-2:]))
+
+            full = unittest.mock.MagicMock()
+            full.return_value.__enter__.return_value = Admin()
+            with unittest.mock.patch.object(identity, "operator", lambda: live), unittest.mock.patch.object(identity, "full_access", full), \
+                    unittest.mock.patch.object(identity, "show_apps"), unittest.mock.patch("builtins.print"):
+                identity.disconnect(identity.argparse.Namespace(app=app, program=None, yes=True))
+            return gone
+
+        self.assertEqual(leave("contacts", dav, contacts), [("DELETE", ["clients", "contacts-web"])])
+        with self.assertRaises(SystemExit) as refused:
+            leave("dav", dav, contacts)
+        self.assertIn("contacts-web", str(refused.exception.code))
+        self.assertEqual(leave("dav", dav), [("DELETE", ["clients", "dav-api"]), ("DELETE", ["clients", "dav-connect-android"]), ("DELETE", ["client-scopes", "dav.devices.manage"])])
 
     def test_an_app_may_be_on_another_port(self):
         app, keys = self.apps["dav-admin"], {"dav-admin": {"keys": [key("A")]}}
@@ -399,7 +443,8 @@ class Apps(unittest.TestCase):
         self.assertFalse([scope for scope in every["aimesh"]["scopes"] if not scope.endswith(".read")])
 
     def test_apps_do_not_share_names(self):
-        names = [n for app in self.apps.values() for n in (*app["clients"], *app["scopes"])]
+        # A borrowed permission is the one of the app that brings it, and counts there.
+        names = [n for name, app in self.apps.items() for n in (*app["clients"], *(s for s in app["scopes"] if s not in identity.borrowed(name)))]
         self.assertEqual(len(names), len(set(names)))
         self.assertFalse(set(names) & {identity.PAGE, identity.ACCOUNT, identity.OPERATOR, *identity.UNUSED_CLIENTS, "account", "broker", "realm-management"})
 

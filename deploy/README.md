@@ -228,6 +228,19 @@ python3 identity.py connect dav-admin --host dav.example.org --keys FOLDER --yes
 - **Being signed in is not enough.** DAV's own settings on the server name the administrators. Nobody can change that from the page or from here.
 - **An address may have a port** from 1024 up, such as `dav.example.org:8443`, for a server that shares its name with others.
 
+## GoreeCloud Contacts
+
+The contacts app in a browser. People who keep contacts in DAV sign in here, and Contacts then makes a DAV password for itself. Connect GoreeCloud DAV Connect first, because that brings the server and the permission.
+
+```sh
+python3 identity.py connect contacts --host contacts.example.org --keys FOLDER --yes     # FOLDER holds contacts-web.json, the public key of the web app's server
+```
+
+- **Contacts learns** only which account signed in, as a number that stays the same. Name and email address are not given to it.
+- **The token** names only DAV, lasts 5 minutes, and allows only `dav.devices.manage`. It opens no calendar and no contact.
+- **DAV must allow it too.** Its settings name the apps that may bring such a token.
+- **`disconnect contacts` leaves the permission in place,** because DAV Connect brings it and still uses it.
+
 ## GoreeCloud AI
 
 A person's chats, projects, files, agents and tasks, kept on your own GoreeCloud AI server and the same on every phone.
@@ -284,7 +297,7 @@ python3 identity.py disallow casey notify
 - **From an older installation:** these apps were open to everyone with an account, and `check` says so until you run `restrict` for each one. Until then Identity Admin shows "No" for them, although everyone still gets in. Who has an account at that moment keeps the app and stays signed in. A new person does not have it.
 - **Somebody without the app** sees a page that says so, and whom to ask. Its button goes back to the app, which then hears only "access denied". What it shows is up to the app.
 - **The way back** is `restrict notify --undo --yes`. It opens the app to everyone again and forgets who was chosen. Do this before you go back to an older Identity: an older one ignores the mark and lets everybody in. `check` notices that too.
-- **Search, DAV Connect, DAV Admin and Mesh** keep lists of their own, and nothing changes for them.
+- **Search, DAV Connect, DAV Admin and Mesh** keep lists of their own, and nothing changes for them. Contacts goes by the list of DAV.
 
 ### Programs that use Drive
 
