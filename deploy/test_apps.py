@@ -181,7 +181,7 @@ class Engine:
 
 class Chosen(unittest.TestCase):
     """An app that was open to everybody becomes one for the people whom the owner chooses."""
-    APPS = {"ai": "ai-android", "goreeshield": "shield-web", "mail": "mail-web", "notify": "notify-android", "work": "work-web"}
+    APPS = {"ai": "ai-android", "goreeshield": "shield-web", "mail": "mail-web", "notify": "notify-android", "tasks": "tasks-android", "work": "work-web"}
 
     def do(self, engine, command, knows=True, **args):
         said = []
@@ -471,6 +471,17 @@ class Apps(unittest.TestCase):
         self.assertFalse(set(every["ai"]["scopes"]) & set(every["aimesh"]["scopes"]))
         self.assertFalse(set(every["ai"]["clients"]) & set(every["aimesh"]["clients"]))
         self.assertFalse([scope for scope in every["aimesh"]["scopes"] if not scope.endswith(".read")])
+
+    def test_tasks_gets_its_two_rights_and_one_phone_app(self):
+        live = self.live("tasks")
+        phone = next(c for c in live.answers["/clients"] if c["clientId"] == "tasks-android")
+        self.assertEqual((phone["redirectUris"], phone["optionalClientScopes"], phone["publicClient"]),
+                         (["com.goreecloud.tasks:/signed-in"], ["tasks.items.read", "tasks.items.write", "offline_access"], True))
+        # Its server never gets a token, and nobody else's rights reach the phone.
+        server = next(c for c in live.answers["/clients"] if c["clientId"] == "tasks-api")
+        self.assertFalse(server["serviceAccountsEnabled"] or server["standardFlowEnabled"] or server["publicClient"])
+        phone["optionalClientScopes"].append("ai.data.read")
+        self.assertEqual(identity.app_state(live, "tasks"), (None, ["tasks-android: optionalClientScopes"]))
 
     def test_apps_do_not_share_names(self):
         # A borrowed permission is the one of the app that brings it, and counts there.

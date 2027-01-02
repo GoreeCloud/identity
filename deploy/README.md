@@ -2,9 +2,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.15 |
+| Internal document revision | rev.16 |
 | External document version | 0.1 (development draft) |
-| Last edited | 2027-01-02T18:05:00+00:00 |
+| Last edited | 2027-01-02T19:39:04+00:00 |
 | Status | Rehearsed only on disposable machines with made-up people; not deployed; not a release |
 | Owning source | GoreeCloud/identity/deploy/README.md |
 
@@ -266,6 +266,22 @@ python3 identity.py allow casey work
 - **Work learns** only which account signed in, as a number that stays the same. It gets no name and no email address, and no service accepts its token.
 - **Signing out of Identity does not end an open page in Work at once.** That session ends after 12 hours at the latest, or when Work stops letting the person in.
 
+## GoreeCloud Tasks
+
+A person's tasks and lists, kept on your own Tasks server and the same on every phone.
+
+```sh
+python3 identity.py connect tasks --keys FOLDER --yes     # FOLDER holds tasks-api.json, the public key of the Tasks server
+python3 identity.py allow casey tasks
+```
+
+- **The phone app is not built yet,** so there is nothing to connect today. This record was reviewed before the app, as the rule asks.
+- **Two doors.** Identity turns away everybody whom you did not allow. The Tasks server also lets in only people who got a space there with `gc-tasks add-person`. `people --ids` shows the ID that it needs.
+- **The phone app has no key.** It learns the person's account name for its own pages. The Tasks server gets no name or address from Identity, only a number that stays the same.
+- **The token** names only the Tasks server, lasts 5 minutes, and allows only `tasks.items.read` and `tasks.items.write`. The server asks Identity about it each time, so signing out works at once.
+- **The phone app stays signed in** until it was not used for 30 days, or until the person ends it.
+- **After `disconnect`, what people saved stays on the Tasks server.** Remove it there.
+
 ## GoreeCloud AI
 
 A person's chats, projects, files, agents and tasks, kept on your own GoreeCloud AI server and the same on every phone.
@@ -312,7 +328,7 @@ python3 identity.py people                    # shows who may use what
 
 ### When the app itself cannot tell
 
-Notify, GoreeCloud AI, GoreeShield, Mail and Work leave it to Identity who may use them. For these, Identity itself turns people away. Their record carries a mark, and without the role `identityUse` of exactly that app, Identity refuses the sign-in, a code from before, the renewal on a phone and a service's check of a token. An unknown mark, or a missing role, lets nobody in.
+Notify, GoreeCloud AI, GoreeShield, Mail, Tasks and Work leave it to Identity who may use them. For these, Identity itself turns people away. Their record carries a mark, and without the role `identityUse` of exactly that app, Identity refuses the sign-in, a code from before, the renewal on a phone and a service's check of a token. An unknown mark, or a missing role, lets nobody in.
 
 ```sh
 python3 identity.py restrict notify           # shows what would happen; --yes does it

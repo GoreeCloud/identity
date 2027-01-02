@@ -360,5 +360,38 @@
         "own_roles": true
       }
     }
+  },
+  "tasks": {
+    "title": "GoreeCloud Tasks",
+    "about": "Your tasks and lists",
+    "may": [
+      "show the person's account name",
+      "read and change that person's own tasks, and nothing else",
+      "stay signed in on the phone, until 30 days without use",
+      "be used only by people whom the owner allows, and whom Tasks itself has let in"
+    ],
+    "scopes": [
+      "tasks.items.read",
+      "tasks.items.write"
+    ],
+    "roles": {
+      "user": "identityUse"
+    },
+    "clients": {
+      "tasks-api": {
+        "kind": "api",
+        "service": "tasks"
+      },
+      "tasks-android": {
+        "kind": "phone",
+        "package": "com.goreecloud.tasks",
+        "callback": "/signed-in",
+        "account_name": true,
+        "scopes": [
+          "tasks.items.read",
+          "tasks.items.write"
+        ]
+      }
+    }
   }
 }
